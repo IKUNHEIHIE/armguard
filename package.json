@@ -9,6 +9,7 @@
   "scripts": {
     "dev": "npm --prefix frontend run dev",
     "build": "npm --prefix frontend run build",
+    "build:v1": "npm --prefix frontend run build:v1",
     "start": "node backend/dev_server.js",
     "serve": "node backend/dev_server.js",
     "reset-admin": "node backend/scripts/reset_admin.js",

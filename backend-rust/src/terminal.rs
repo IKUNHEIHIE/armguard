@@ -1,0 +1,253 @@
+//! A separate loopback listener for SSH forwarding. The panel never upgrades a socket.
+use crate::{
+    auth,
+    db::{audit, Db},
+};
+use axum::{
+    extract::{
+        ws::{Message, WebSocket, WebSocketUpgrade},
+        State,
+    },
+    http::{header, HeaderMap, StatusCode},
+    response::{IntoResponse, Response},
+    routing::get,
+    Router,
+};
+use portable_pty::{native_pty_system, CommandBuilder, PtySize};
+use serde::Deserialize;
+use std::{
+    fs,
+    io::{self, Read, Write},
+    path::PathBuf,
+    thread,
+    time::{Duration, Instant},
+};
+use tokio::{
+    net::TcpListener,
+    sync::{mpsc, Semaphore},
+    time::{interval, timeout},
+};
+
+static SLOTS: Semaphore = Semaphore::const_new(2);
+const IDLE: Duration = Duration::from_secs(900);
+
+#[derive(Deserialize)]
+struct Size {
+    cols: u16,
+    rows: u16,
+}
+impl Size {
+    fn pty(&self) -> PtySize {
+        PtySize {
+            cols: self.cols.clamp(2, 400),
+            rows: self.rows.clamp(2, 150),
+            ..Default::default()
+        }
+    }
+}
+
+pub async fn serve(db: Db) -> io::Result<()> {
+    let Ok(port) = std::env::var("ARMGUARD_TERMINAL_PORT") else {
+        return std::future::pending().await;
+    };
+    let invalid = || io::Error::other("invalid terminal port or loopback origin");
+    let port = port
+        .parse::<u16>()
+        .ok()
+        .filter(|p| *p > 0)
+        .ok_or_else(invalid)?;
+    let origin = std::env::var("ARMGUARD_TERMINAL_ORIGIN").map_err(|_| invalid())?;
+    origin
+        .strip_prefix("http://127.0.0.1:")
+        .and_then(|s| s.parse::<u16>().ok())
+        .filter(|p| *p > 0)
+        .ok_or_else(invalid)?;
+    let router = Router::new()
+        .route("/api/v1/terminal/ws", get(upgrade))
+        .with_state((db, origin));
+    axum::serve(TcpListener::bind(("127.0.0.1", port)).await?, router).await
+}
+
+async fn upgrade(
+    State((db, origin)): State<(Db, String)>,
+    headers: HeaderMap,
+    ws: WebSocketUpgrade,
+) -> Response {
+    if headers.get(header::ORIGIN).and_then(|s| s.to_str().ok()) != Some(&origin) {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    ws.max_frame_size(65536)
+        .max_message_size(65536)
+        .on_upgrade(move |socket| session(db, socket))
+}
+
+async fn session(db: Db, mut socket: WebSocket) {
+    // A credential is accepted only in the first frame, never in a URL or command.
+    let Ok(Some(Ok(Message::Text(token)))) = timeout(Duration::from_secs(5), socket.recv()).await
+    else {
+        return;
+    };
+    let Ok(user) = auth::authenticate(&db, token.as_str()).await else {
+        return;
+    };
+    if user.admin().is_err() {
+        return;
+    }
+    let Ok(slot) = SLOTS.try_acquire() else {
+        let _ = socket.send(Message::Text("busy".into())).await;
+        return;
+    };
+    let name = user.name.clone();
+    if db
+        .run(move |c| audit(c, &name, "terminal_open", "workspace", "success"))
+        .await
+        .is_err()
+    {
+        return;
+    }
+    let workspace = db.root.join("files");
+    let (output, mut read) = mpsc::channel(16);
+    let (write, input) = mpsc::channel(32);
+    let (resize, sizes) = mpsc::channel(8);
+    // Keep the spawning thread alive for the lifetime of the sandbox. Dropping
+    // the resize handle signals teardown even if a PTY write is blocked.
+    let worker = tokio::task::spawn_blocking(move || {
+        let _slot = slot;
+        if let Err(err) = shell(workspace, output, input, sizes) {
+            eprintln!("terminal startup: {err}");
+        }
+    });
+    let mut check = interval(Duration::from_secs(2));
+    let mut last = Instant::now();
+    let mut started = false;
+    loop {
+        tokio::select! {
+            _=check.tick()=>{
+                if last.elapsed()>=IDLE || auth::authenticate(&db,token.as_str()).await.and_then(|u|u.admin()).is_err(){break}
+            }
+            msg=socket.recv()=>match msg{
+                Some(Ok(Message::Binary(bytes)))=>{
+                    // Bursts of key events can arrive in one TCP packet. Give the
+                    // writer time to drain the bounded queue without blocking Tokio.
+                    if !matches!(timeout(Duration::from_secs(3),write.send(bytes.to_vec())).await,Ok(Ok(()))){break}
+                    last=Instant::now();
+                }
+                Some(Ok(Message::Text(data)))=>{
+                    let Ok(size)=serde_json::from_str::<Size>(&data) else{break};
+                    if !matches!(timeout(Duration::from_secs(3),resize.send(size)).await,Ok(Ok(()))){break}
+                }
+                Some(Ok(Message::Ping(_)|Message::Pong(_)))=>{},
+                _=>break,
+            },
+            chunk=read.recv()=>{
+                let Some(bytes)=chunk else{break};
+                if !started {
+                    if socket.send(Message::Text("ready".into())).await.is_err(){break}
+                    started=true;
+                }
+                if !matches!(timeout(Duration::from_secs(5),socket.send(Message::Binary(bytes.into()))).await,Ok(Ok(()))){break}
+            }
+        }
+    }
+    drop((resize, write, read));
+    let _ = worker.await;
+    let status = if started { "success" } else { "failed" };
+    let _ = db
+        .run(move |c| audit(c, &user.name, "terminal_close", "workspace", status))
+        .await;
+    let _ = socket.send(Message::Close(None)).await;
+}
+
+fn shell(
+    workspace: PathBuf,
+    output: mpsc::Sender<Vec<u8>>,
+    mut input: mpsc::Receiver<Vec<u8>>,
+    mut sizes: mpsc::Receiver<Size>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    fs::create_dir_all(&workspace)?;
+    if !fs::symlink_metadata(&workspace)?.is_dir() {
+        return Err("invalid workspace".into());
+    }
+    let pair = native_pty_system().openpty(Size { rows: 24, cols: 80 }.pty())?;
+    let mut reader = pair.master.try_clone_reader()?;
+    let mut writer = pair.master.take_writer()?;
+    let mut cmd = CommandBuilder::new("/usr/bin/prlimit");
+    cmd.cwd("/");
+    cmd.env_clear();
+    cmd.env("PATH", "/usr/bin:/bin");
+    cmd.env("HOME", "/tmp");
+    cmd.env("LANG", "C.UTF-8");
+    cmd.env("TERM", "xterm-256color");
+    cmd.env("PS1", r"armguard:\w\$ ");
+    cmd.args([
+        "--nproc=48:48",
+        "--nofile=128:128",
+        "--as=134217728:134217728",
+        "--cpu=120:120",
+        "--",
+        "/usr/bin/bwrap",
+        "--unshare-all",
+        "--unshare-user",
+        "--die-with-parent",
+        "--disable-userns",
+        "--cap-drop",
+        "ALL",
+        "--ro-bind",
+        "/usr",
+        "/usr",
+        "--symlink",
+        "usr/bin",
+        "/bin",
+        "--symlink",
+        "usr/lib",
+        "/lib",
+        "--symlink",
+        "usr/lib64",
+        "/lib64",
+        "--proc",
+        "/proc",
+        "--dev",
+        "/dev",
+        "--size",
+        "16777216",
+        "--tmpfs",
+        "/tmp",
+        "--ro-bind",
+    ]);
+    cmd.arg(workspace);
+    cmd.args([
+        "/workspace",
+        "--chdir",
+        "/workspace",
+        "--",
+        "/bin/bash",
+        "--noprofile",
+        "--norc",
+        "-i",
+    ]);
+    let mut child = pair.slave.spawn_command(cmd)?;
+    drop(pair.slave);
+    thread::spawn(move || {
+        let mut buf = [0; 8192];
+        while let Ok(n) = reader.read(&mut buf) {
+            if n == 0 || output.blocking_send(buf[..n].to_vec()).is_err() {
+                break;
+            }
+        }
+    });
+    thread::spawn(move || {
+        while let Some(bytes) = input.blocking_recv() {
+            if writer.write_all(&bytes).is_err() {
+                break;
+            }
+        }
+    });
+    while let Some(size) = sizes.blocking_recv() {
+        if pair.master.resize(size.pty()).is_err() {
+            break;
+        }
+    }
+    let _ = child.kill();
+    child.wait()?;
+    Ok(())
+}

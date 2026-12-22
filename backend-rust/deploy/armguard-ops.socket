@@ -1,0 +1,14 @@
+[Unit]
+Description=ArmGuard container and database operations
+
+[Socket]
+ListenStream=/run/armguard-ops.sock
+SocketUser=root
+SocketGroup=ag-panel
+SocketMode=0660
+Accept=yes
+MaxConnections=6
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target

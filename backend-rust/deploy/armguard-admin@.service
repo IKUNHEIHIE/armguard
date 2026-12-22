@@ -1,0 +1,18 @@
+[Unit]
+Description=ArmGuard root system manager
+PartOf=armguard-v1.service
+
+[Service]
+User=root
+ExecStart=/opt/armguard-v1/armguard-web --system
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+RuntimeMaxSec=245
+TasksMax=16
+MemoryMax=64M
+UMask=0077
+NoNewPrivileges=yes
+ReadOnlyPaths=/sys /proc /dev
+ProtectKernelModules=yes
+ProtectControlGroups=yes

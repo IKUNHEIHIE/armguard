@@ -1,0 +1,71 @@
+<div class="title"><h1>监控与告警</h1><div class="inline toolbar">
+  @for(h of [1,24,168];track h){<button matButton="outlined" [class.selected]="hours===h" [attr.aria-pressed]="hours===h" [disabled]="!!pending()||busy()" (click)="refresh(h,true)">{{h===1?'近 1 小时':h===24?'近 24 小时':'近 7 天'}}</button>}
+</div></div>
+@if(error()){<p class="alert" role="alert">{{error()}}</p>}
+@if(notice()){<p class="notice" role="status">{{notice()}}</p>}
+@if(pending()||(!data()&&!error())){<mat-progress-bar mode="indeterminate" aria-label="读取监控历史"/>}
+@if(data();as d){
+ @let g=graph();
+ @let c=cursor();
+ @let sample=c.point;
+ @let format=hours===1?'HH:mm:ss':'MM-dd HH:mm';
+ @if(g.samples.length){
+  <div class="timeline">
+    <div class="title">
+      <b>{{c.active?'选中':'最新'}} · {{sample.at*1000|date:format}}</b>
+      <small>{{hours===1?'15 秒采样':hours===24?'5 分钟均值':'30 分钟均值'}} · {{g.samples.length}} 个数据点</small>
+      <button matButton="text" [disabled]="!c.active" (click)="inspected.set(null)">回到最新</button>
+    </div>
+    @if(g.samples.length>1){
+      <input type="range" min="0" #timeline [max]="g.samples.length-1" [value]="c.index" (input)="inspect(timeline.valueAsNumber)" aria-label="选择采样时间" [attr.aria-valuetext]="sample.at*1000|date:format">
+      <div class="title"><small>{{g.start*1000|date:format}}</small><small>拖动查看历史</small><small>{{g.end*1000|date:format}}</small></div>
+    }
+  </div>
+  <section class="graphs">
+  @for(r of d.rules;track r.metric){
+   @let series=g[r.metric];
+   @let value=sample[r.metric];
+   <article [attr.data-metric]="r.metric">
+    <div class="title"><h2>{{names[r.metric]}}</h2><span class="status" [class.warn]="r.active" [class.off]="!r.enabled">{{!r.enabled?'告警已关':r.active?'当前告警':'当前正常'}}</span></div>
+    <strong>{{(value|number:'1.0-1')??'—'}}@if(value!=null){<span>%</span>}</strong>
+    <small>区间峰值 {{series.peak==null?'—':(series.peak|number:'1.0-1')+'%'}} · 阈值 {{r.threshold}}%</small>
+    <div class="chart">
+     <svg viewBox="0 0 600 150" preserveAspectRatio="none" role="img" [attr.aria-label]="names[r.metric]+' 使用率趋势'">
+      <defs><linearGradient [attr.id]="'shade-'+r.metric" x1="0" y1="0" x2="0" y2="1"><stop stop-color="currentColor" stop-opacity=".23"/><stop offset="1" stop-color="currentColor" stop-opacity=".02"/></linearGradient></defs>
+      <path d="M0 0H600M0 37.5H600M0 75H600M0 112.5H600M0 150H600" stroke="var(--line)" stroke-dasharray="7 5"/>
+      @if(r.enabled){<path [attr.d]="'M0 '+(150-r.threshold*1.5)+'H600'" stroke="var(--threshold)" stroke-dasharray="5 4" vector-effect="non-scaling-stroke"/>}
+      <path [attr.d]="series.area" [attr.fill]="'url(#shade-'+r.metric+')'"/>
+      <path class="line" [attr.d]="series.line"/>
+     </svg>
+     @if(c.active){<i [style.left.%]="c.x"></i>}
+     @if(value!=null){<em [style.left.%]="c.x" [style.bottom.%]="value"></em>}
+    </div>
+    <div class="title"><small>{{g.start*1000|date:format}}</small><small>{{g.end*1000|date:format}}</small></div>
+   </article>
+  }
+  </section>
+  <article class="network">
+   <div class="title"><h2>网络吞吐</h2><div class="rates"><b>↓ 接收 {{rate(sample.rx)}}</b><b>↑ 发送 {{rate(sample.tx)}}</b></div></div>
+   <div class="chart">
+    <svg viewBox="0 0 600 150" preserveAspectRatio="none" role="img" aria-label="网络接收和发送速率">
+      <path d="M0 0H600M0 50H600M0 100H600M0 150H600" stroke="var(--line)" stroke-dasharray="4 4"/>
+      <path class="line" [attr.d]="g.rx.line"/>
+      <path class="line tx" [attr.d]="g.tx.line"/>
+    </svg>
+    @if(c.active){<i [style.left.%]="c.x"></i>}
+    @if(sample.rx!=null){<em [style.left.%]="c.x" [style.bottom.%]="100*sample.rx/g.scale"></em>}
+    @if(sample.tx!=null){<em class="tx" [style.left.%]="c.x" [style.bottom.%]="100*sample.tx/g.scale"></em>}
+   </div>
+   <div class="title"><small>{{g.start*1000|date:format}}</small><small>上限 {{rate(g.scale)}}</small><small>{{g.end*1000|date:format}}</small></div>
+  </article>
+ }@else{<ag-empty scene="clock" heading="等待首次采样" hint="每 15 秒自动更新。"/>}
+ <article><h2>告警规则</h2><p>连续两次达到阈值时提醒一次，回落 3 个百分点后发送恢复通知。修改后请逐项保存。</p>
+ @for(r of rules;track r.metric){
+  <form class="entry" #form="ngForm" (ngSubmit)="update(r)">
+   <mat-slide-toggle name="enabled" [(ngModel)]="r.enabled">{{names[r.metric]}}</mat-slide-toggle>
+   <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>使用率阈值 %</mat-label><input matInput required type="number" min="1" max="100" [name]="r.metric" [(ngModel)]="r.threshold"></mat-form-field>
+   <button matButton="outlined" [disabled]="busy()||form.invalid">保存{{names[r.metric]}}规则</button>
+  </form>
+ }
+ </article>
+}

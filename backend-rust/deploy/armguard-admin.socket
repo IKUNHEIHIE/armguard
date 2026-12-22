@@ -1,0 +1,13 @@
+[Unit]
+Description=ArmGuard local system management
+PartOf=armguard-v1.service
+StopWhenUnneeded=yes
+
+[Socket]
+ListenStream=/run/armguard-admin.sock
+SocketUser=root
+SocketGroup=ag-panel
+SocketMode=0660
+Accept=yes
+MaxConnections=4
+RemoveOnStop=yes

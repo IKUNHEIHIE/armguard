@@ -1,0 +1,44 @@
+:host{display:flex;flex:none}
+.bell{width:40px;height:40px;border-radius:50%;background:var(--paper)}
+.bell[aria-expanded=true]{background:var(--selected);color:var(--accent)}
+.bell i{position:absolute;top:6px;right:7px;width:10px;height:10px;border-radius:50%;background:#e94235;border:1px solid var(--paper)}
+svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+.inbox{
+  width:min(406px,calc(100vw - 20px));max-height:min(610px,calc(100dvh - 90px));display:flex;flex-direction:column;
+  background:var(--paper);color:var(--fg);border:1px solid var(--line);border-radius:24px;
+  box-shadow:0 12px 46px #0b1f4526,0 2px 6px #0b1f450d;overflow:auto;overscroll-behavior:contain;
+  font:14px/1.5 system-ui,"Microsoft YaHei",sans-serif;
+}
+.head,.event,.retry{display:flex;align-items:center;gap:10px}
+.head{padding:12px 12px 12px 20px;border-bottom:1px solid var(--line)}
+.head b{padding:3px 8px;background:var(--soft);color:var(--accent);font-size:12px;border-radius:20px}
+.head button[matButton]{margin-left:auto}
+.head button[matIconButton]{color:var(--muted);display:grid;place-items:center;padding:0}
+.feed,.foot{overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}
+.feed:focus-visible{outline-offset:-2px}
+.event{margin:0 16px;padding:14px 4px;font-variant-numeric:tabular-nums;--tone:var(--success);--tint:var(--mint)}
+.event+.event{border-top:1px solid var(--line)}
+.event.high{--tone:var(--caution);--tint:var(--amber)}
+.symbol{display:grid;place-items:center;width:36px;height:36px;border-radius:50%;color:var(--tone);background:var(--tint);flex:none}
+.event small{display:block;margin-top:3px;font-size:12px}
+.event strong{font-weight:500}
+.unseen strong{font-weight:650}
+.unseen i{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--accent);margin:0 0 2px 7px}
+.value{margin-left:auto;text-align:right}
+.value b{color:var(--tone);font-size:15px}
+.foot{border-top:1px solid var(--line);flex:none;max-height:35dvh}
+.options{position:relative;padding:10px 20px}
+.options button{position:absolute;top:10px;right:10px}
+summary{width:fit-content;line-height:36px;color:var(--muted);font-weight:550}
+.options p{margin:4px 0 10px}
+.retry{padding:8px 18px;background:var(--rose);color:var(--danger);justify-content:space-between}
+@media(max-width:420px){
+ .head{padding:9px 6px 9px 14px;gap:5px}
+ .inbox button[matButton]{padding-inline:8px;font-size:13px}
+ .event{margin:0 10px;gap:8px}
+ .symbol{width:30px;height:30px}
+ .options{padding-inline:14px}
+}
+@media(max-height:450px){.feed{flex:none}.foot{max-height:none}}
+@media(prefers-reduced-motion:no-preference){.inbox{animation:appear 135ms ease-out}}
+@keyframes appear{from{opacity:0;transform:translateY(-4px)}}

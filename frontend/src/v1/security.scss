@@ -1,0 +1,9 @@
+.settings{grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);margin-bottom:18px}
+.settings form{max-width:none;padding:24px}
+.settings mat-form-field{margin:16px 0 8px}
+.settings mat-slide-toggle{margin:16px 0 24px}
+strong{font-size:40px;color:var(--accent)}
+.limits{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr));gap:0 12px}
+@media(max-width:1050px){.settings{grid-template-columns:minmax(0,1fr)}.settings form{padding:18px}}
+
+code{display:block;padding:16px 0 24px;font-size:16px;overflow-wrap:anywhere;user-select:all}

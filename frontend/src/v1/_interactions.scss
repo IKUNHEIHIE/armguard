@@ -1,0 +1,93 @@
+// The keyed page is replaced on navigation only. Live data never starts this animation.
+@keyframes ag-enter{
+  from{opacity:0;transform:translateY(7px)}
+  to{opacity:1;transform:translateY(0)}
+}
+@media(prefers-reduced-motion:no-preference){
+  .ag-page{animation:ag-enter 175ms cubic-bezier(.2,0,0,1)}
+  .switch button[matButton],.shell nav button[matButton],.shell .identity,.record,.file,.entry{
+    transition:background-color 135ms ease,color 135ms ease;
+  }
+  .shortcuts button .mdc-button__label span{transition:transform 150ms ease}
+  .shortcuts button:is(:hover,:focus-visible) .mdc-button__label span{transform:translate(2px,-2px)}
+}
+@media(hover:hover){
+  .ag-page div.entry:hover,.ag-page .plan:hover{background:color-mix(in srgb,var(--soft) 50%,transparent)}
+}
+.ag-page div.entry,.ag-page .plan{padding-inline:10px;margin-inline:-10px}
+.ag-page .entry:focus-within,.ag-page .plan:focus-within{background:var(--bg)}
+.ag-page mat-paginator{background:transparent;color:var(--muted);letter-spacing:0;font-variant-numeric:tabular-nums}
+.ag-page .mat-mdc-paginator-container{padding-top:10px}
+.ag-page .mat-mdc-paginator-range-actions{flex-wrap:wrap}
+.ag-page .mat-mdc-paginator-range-label{white-space:nowrap}
+@media(max-width:520px){
+  .ag-page .mat-mdc-paginator-container{justify-content:center;gap:2px 10px}
+  .ag-page .mat-mdc-paginator-page-size{margin:0}
+  .ag-page .mat-mdc-paginator-range-actions{justify-content:center}
+  .ag-page .mat-mdc-paginator-range-label{margin:0 4px}
+}
+
+// Each dialog has one scroll surface. Keep its actions reachable above small keyboards.
+.ag-dialog,.ag-confirm{
+  --inset:26px;
+  .mat-mdc-dialog-surface{
+    background:var(--paper);color:var(--fg);border-radius:28px;
+    border:1px solid var(--line);box-shadow:0 18px 60px #0b1f4526;
+    overscroll-behavior:contain;scroll-padding-block:76px 84px;
+    overflow-wrap:anywhere;
+  }
+  h2{letter-spacing:0;font:600 20px/1.45 system-ui;overflow-wrap:anywhere}
+  ag-dialog-icon{display:inline-flex;margin-right:12px;vertical-align:middle}
+  ag-dialog-icon svg{
+    width:42px;height:42px;padding:10px;fill:none;stroke:currentColor;stroke-width:1.85;
+    stroke-linecap:round;stroke-linejoin:round;border-radius:15px;color:var(--accent);background:var(--soft);
+    &[data-icon=warning]{background:var(--rose);color:var(--danger)}
+    &[data-icon=website],&[data-icon=security]{background:var(--mint);color:var(--success)}
+    &[data-icon=database],&[data-icon=log]{background:var(--lilac);color:var(--violet)}
+    &[data-icon=file],&[data-icon=clock]{background:var(--amber);color:var(--caution)}
+  }
+  .controls,.mat-mdc-dialog-actions{gap:10px;justify-content:flex-end}
+  .controls button[matButton],.mat-mdc-dialog-actions button[matButton]{min-height:40px;font-size:14px;padding:0 20px}
+}
+.ag-dialog{
+  .mat-mdc-dialog-surface>form,.mat-mdc-dialog-surface>article,.backup-dialog form{
+    margin:0;flex:none;background:transparent;box-shadow:none;border:0;border-radius:0;max-width:none;
+    padding:var(--inset);width:100%;max-height:none;overflow:visible;
+  }
+  .mat-mdc-dialog-surface .backup-dialog form{padding:0}
+  mat-form-field{width:100%;display:block}
+  form .mat-mdc-form-field-subscript-wrapper{min-height:16px}
+  form textarea[matInput]{min-height:4em;resize:vertical}
+  form>h2,article>h2,.logview>.title:first-child{
+    position:sticky;top:0;background:var(--paper);z-index:3;
+    margin:calc(0px - var(--inset)) calc(0px - var(--inset)) 20px;
+    padding:20px var(--inset) 16px;border-bottom:1px solid var(--line);
+  }
+  .logview>.title h2{min-width:0;flex:1}
+  .mat-mdc-dialog-surface>form>h2:first-child{margin-bottom:22px}
+  .controls:last-child{
+    position:sticky;bottom:0;background:var(--paper);z-index:2;
+    margin:20px calc(0px - var(--inset)) calc(0px - var(--inset));
+    border-top:1px solid var(--line);padding:16px var(--inset);
+  }
+  code{overflow-wrap:anywhere}
+}
+.ag-confirm{
+  .mat-mdc-dialog-container .mat-mdc-dialog-title{font:600 20px/1.4 system-ui;padding:24px var(--inset) 16px;color:var(--fg)}
+  .mat-mdc-dialog-title:before{display:none}
+  .mat-mdc-dialog-container .mat-mdc-dialog-content{font:15px/1.7 system-ui;color:var(--muted);padding:0 var(--inset) 22px;letter-spacing:0}
+  .mat-mdc-dialog-actions{padding:0 var(--inset) 22px;min-height:0}
+}
+@media(max-width:600px){
+  .ag-dialog,.ag-confirm{
+    --inset:18px;
+    .mat-mdc-dialog-surface{border-radius:23px}
+    h2{font-size:18px}
+    ag-dialog-icon svg{width:36px;height:36px;padding:8px;border-radius:13px}
+    .controls button[matButton],.mat-mdc-dialog-actions button[matButton]{flex:1 1 auto;padding-inline:12px}
+  }
+}
+@media(max-height:500px){
+  .ag-dialog form>h2,.ag-dialog article>h2,.ag-dialog .logview>.title:first-child{position:static}
+  .ag-dialog .controls:last-child{position:static}
+}

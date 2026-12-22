@@ -1,0 +1,6 @@
+{
+  "name": "ArmGuard",
+  "smtp": {"host":"smtp.example.org","port":465,"user":"user","password":"replace","from":"admin@example.org","to":"ops@example.org"},
+  "webhook": {"url":"https://example.org/notify","token":"replace"},
+  "telegram": {"token":"replace","chat_id":"replace"}
+}

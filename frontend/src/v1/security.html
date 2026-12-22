@@ -1,0 +1,91 @@
+<div class="title"><h1>面板安全</h1><button matButton="outlined" [disabled]="busy()||!!changed" (click)="request()">刷新</button></div>
+@if(busy()){<mat-progress-bar mode="indeterminate" aria-label="安全设置"/>}
+@if(error()&&!creating()){<p role="alert" class="alert">{{error()}}</p>}
+@if(notice()){<p role="status" class="notice">{{notice()}}</p>}
+@if(info();as settings){
+  <section class="settings">
+    <form #editor="ngForm" (ngSubmit)="save()">
+      <h2>登录策略</h2><p>适用于所有面板账号。锁定期间仍可使用已有会话。</p>
+      <mat-form-field appearance="outline"><mat-label>会话有效期 · 分钟</mat-label><input matInput name="ttl" type="number" min="5" max="1440" required [(ngModel)]="draft.ttl_minutes"><mat-hint>5 至 1440 分钟</mat-hint></mat-form-field>
+      <div class="limits">
+        <mat-form-field appearance="outline"><mat-label>连续失败次数</mat-label><input matInput name="failures" type="number" min="3" max="10" required [(ngModel)]="draft.max_failures"><mat-hint>3 至 10 次</mat-hint></mat-form-field>
+        <mat-form-field appearance="outline"><mat-label>锁定分钟数</mat-label><input matInput name="lock" type="number" min="1" max="60" required [(ngModel)]="draft.lock_minutes"><mat-hint>1 至 60 分钟</mat-hint></mat-form-field>
+      </div>
+      <mat-slide-toggle name="single" [(ngModel)]="draft.single_session">每个账号仅保留一个会话</mat-slide-toggle>
+      <div class="controls"><button type="button" matButton="outlined" (click)="request()" [disabled]="busy()||!changed">撤销更改</button><button matButton="filled" [disabled]="editor.invalid||busy()||!changed">保存策略</button></div>
+    </form>
+    <article>
+      <h2>当前账号</h2><p>包括当前浏览器在内的有效会话</p>
+      <strong>{{settings.sessions}}</strong> 个
+      <dl><dt>当前会话到期</dt><dd>{{settings.expires*1000|date:'MM-dd HH:mm:ss'}}</dd></dl>
+      <button matButton="outlined" class="danger" [disabled]="busy()||settings.sessions<2" (click)="revoke()">注销其他会话</button>
+      <p>需要修改密码时，请前往「账户」。</p>
+    </article>
+  </section>
+  <article>
+    <div class="title"><h2>双因素认证 · {{settings.totp?'已开启':'未开启'}}</h2>
+      <button matButton="outlined" [disabled]="busy()" (click)="error.set('');factor.set(settings.totp?'disable':'begin')">{{settings.totp?'关闭认证':'绑定验证器'}}</button>
+    </div>
+    <p>启用后，管理员登录需同时提供密码和 6 位动态码。每个动态码仅能用一次。</p>
+  </article>
+  <article>
+    <h2>登录设备</h2><p>最近 50 个有效会话。设备类型由浏览器报告，仅供识别。</p>
+    @for(d of settings.devices;track d.key){
+      <div class="entry"><div><b>{{d.client}}</b><small>{{d.since?(d.since*1000|date:'MM-dd HH:mm:ss'):'升级前'}} 登录 · 到期 {{d.until*1000|date:'MM-dd HH:mm:ss'}}</small></div>
+        @if(d.current){<span class="status">当前设备</span>}@else{<button matButton="outlined" [disabled]="busy()" (click)="drop(d)">注销设备</button>}
+      </div>
+    }
+  </article>
+  @if(factor();as mode){
+    <ng-template agDialog="双因素认证" [pending]="busy()||mode==='saved'" (dismissed)="closeFactor()">
+      @if(mode==='saved'){
+        <article>
+        <h2><ag-dialog-icon kind="security"/>保存一次性恢复码</h2><p>请先离线保存。丢失验证器时，使用密码和此码登录会关闭双因素认证，并注销其他会话。</p>
+        <code>{{recovery}}</code>
+        <div class="controls"><button matButton="filled" type="button" (click)="closeFactor()">已妥善保存</button></div>
+        </article>
+      }@else{
+        <form (ngSubmit)="submitFactor()">
+          <h2><ag-dialog-icon kind="security"/>{{mode==='disable'?'关闭双因素认证':'绑定验证器'}}</h2>
+          @if(mode==='confirm'){
+            <p>在验证器中添加基于时间的密钥（SHA1，6 位，每 30 秒更新）。请在 10 分钟内确认，完成后将注销其他会话。</p>
+            <code>{{shared}}</code>
+          }@else{
+            <p>需要验证当前密码。验证失败将注销本次会话。</p>
+            <mat-form-field appearance="outline"><mat-label>当前密码</mat-label><input matInput required type="password" name="factorPassword" autocomplete="current-password" [(ngModel)]="passphrase"></mat-form-field>
+          }
+          @if(mode!=='begin'){
+            <mat-form-field appearance="outline"><mat-label>新动态码</mat-label><input matInput required name="factorCode" inputmode="numeric" maxlength="6" autocomplete="one-time-code" [(ngModel)]="otp"></mat-form-field>
+          }
+          @if(error()){<p class="alert">{{error()}}</p>}
+          <div class="controls"><button type="button" matButton="outlined" [disabled]="busy()" (click)="closeFactor()">取消</button>
+            <button matButton="filled" [disabled]="busy()||(mode!=='confirm'&&!passphrase)||(mode!=='begin'&&otp.length!==6)">{{mode==='begin'?'生成密钥':mode==='confirm'?'确认绑定':'确认关闭'}}</button></div>
+        </form>
+      }
+    </ng-template>
+  }
+  <article>
+    <div class="title"><h2>只读账号 · {{settings.viewers.length}}</h2><button matButton="filled" [disabled]="busy()" (click)="creating.set(true)">新建只读账号</button></div>
+    <p>只读用户可查看主机概览和修改自己的密码。</p>
+    @for(v of settings.viewers;track v.username){
+      <div class="entry">
+        <div><b>{{v.username}}</b><small>{{v.sessions}} 个有效会话</small></div>
+        <div><span class="status" [class.warn]="!v.enabled||locked(v)">{{!v.enabled?'已停用':locked(v)?'已锁定':'已启用'}}</span>
+         @if(locked(v)){<small>解锁时间 {{v.locked_until*1000|date:'HH:mm:ss'}}</small>}</div>
+        <div class="controls"><button matButton="outlined" [disabled]="busy()" (click)="toggle(v)">{{v.enabled?'停用':'启用'}}</button></div>
+      </div>
+    }@empty{<ag-empty class="compact" scene="person" heading="暂无只读账号" hint="需要共享主机概览时，可为其他人创建只读账号。"/>}
+  </article>
+}
+@if(creating()){
+ <ng-template agDialog="新建只读账号" [pending]="busy()" (dismissed)="close()">
+  <form (ngSubmit)="create()"><h2><ag-dialog-icon kind="security"/>新建只读账号</h2>
+    <mat-form-field appearance="outline"><mat-label>用户名</mat-label><input matInput name="viewer" required maxlength="48" [(ngModel)]="username" autocomplete="off"></mat-form-field>
+    <mat-form-field appearance="outline"><mat-label>初始密码</mat-label><input matInput name="secret" type="password" required [(ngModel)]="password" autocomplete="new-password"></mat-form-field>
+    <p>用户名只允许字母、数字和下划线。密码为 12 至 256 字节。</p>
+    @if(error()){<p class="alert" role="alert">{{error()}}</p>}
+    <div class="controls"><button type="button" matButton="outlined" [disabled]="busy()" (click)="close()">取消</button>
+      <button matButton="filled" [disabled]="busy()||!valid">创建账号</button></div>
+  </form>
+ </ng-template>
+}

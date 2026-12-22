@@ -1,0 +1,93 @@
+<div class="title"><h1>应用商店</h1><button matButton="outlined" (click)="refresh()" [disabled]="busy()">刷新</button></div>
+@if(busy()){<mat-progress-bar mode="indeterminate" aria-label="加载应用"/>}
+@if(error()&&!draft()){<p class="alert" role="alert">{{error()}}</p>}
+@if(notice()){<p class="notice" role="status">{{notice()}}</p>}
+@if(data();as catalog){
+  <section class="catalog">
+    @for(t of available;track t.slug){
+      <mat-card appearance="outlined" class="dashboard-card">
+        <div class="head"><div class="icon" [attr.data-kind]="t.slug" [class.redis]="t.slug==='redis'">{{t.title[0]}}</div>
+          <div><h2>{{t.title}}</h2><small>{{t.category}} · {{t.image}}</small></div></div>
+        <p>{{t.description}}</p>
+        <div class="title"><small>{{t.stack?'Compose · '+(t.slug==='wordpress'?2:1)+' 个服务':local(t)?'本地镜像可用':'安装时拉取镜像'}}</small>
+          <button matButton="filled" (click)="open(t)" [disabled]="busy()">安装 {{t.title}}</button></div>
+      </mat-card>
+    }@empty{<ag-empty class="compact" scene="box" heading="没有符合当前镜像策略的模板"/>}
+  </section>
+  <article><h2>应用实例 · {{installed.length+catalog.stacks.length}}</h2>
+    <p>商店应用自动随 Docker 启动，手动停止后保持停止。可在 Docker 页面查看日志和资源用量。</p>
+    @for(s of catalog.stacks;track s.name){
+      <div class="entry">
+        <div><b>{{s.name}} · {{title(s.kind)}}</b><small>{{s.image}}</small><small>127.0.0.1:{{s.port}} · {{s.active}} / {{s.total}} 个服务运行中</small><small>{{s.kind==='wordpress'?'Web + MariaDB · 私有数据库网络':'独立项目网络与数据卷'}}</small></div>
+        <span class="status" [class.warn]="s.active!==s.total">{{s.active===s.total?'运行中':s.active?'部分运行':s.present?'已停止':'保留数据'}}</span>
+        <div class="controls">
+          @if(s.active===s.total){
+            <button matButton="outlined" [disabled]="busy()" (click)="prepare(s)">更新镜像</button>
+            @if(s.previous){<button matButton="text" [disabled]="busy()" (click)="switchImage(s,true)">回退镜像</button>}
+            <button matButton="outlined" (click)="bindPort.emit(s.port)" [disabled]="busy()">绑定域名</button>}
+          @if(s.active<s.total){<button matButton="outlined" [disabled]="busy()" (click)="manage(s,'start')">{{s.present?'启动':'恢复部署'}}</button>}
+          @if(s.active){<button matButton="outlined" [disabled]="busy()" (click)="manage(s,'stop')">停止</button>}
+          @else if(s.present){<button matButton="text" class="danger" [disabled]="busy()" (click)="manage(s,'remove')">卸载</button>}
+          @else{<button matButton="text" class="danger" [disabled]="busy()" (click)="manage(s,'purge')">删除数据</button>}
+        </div>
+      </div>
+    }
+    @for(c of installed;track c.id){
+      <div class="entry">
+        <div><b>{{c.name.slice(4)}}</b><small>{{c.image}} · agv-{{c.app}}</small><small>{{c.ports||'网络已关闭'}}</small></div>
+        <div><span class="status" [class.warn]="c.state!=='running'">{{c.state==='running'?'运行中':c.state==='exited'?'已停止':c.state}}</span></div>
+        <div class="controls">
+          @if(c.state==='running'){
+            <button matButton="outlined" [disabled]="busy()" (click)="change(c,'restart')">重启</button>
+            <button matButton="outlined" [disabled]="busy()" (click)="change(c,'stop')">停止</button>
+          }@else{
+            <button matButton="outlined" [disabled]="busy()" (click)="change(c,'start')">启动</button>
+            <button matButton="text" class="danger" [disabled]="busy()" (click)="change(c,'remove')">卸载</button>
+          }
+        </div>
+      </div>
+    }@if(!installed.length&&!catalog.stacks.length){<ag-empty scene="box" heading="暂无商店应用" hint="从上方模板安装的应用会显示在这里。"/>}
+  </article>
+  @if(draft();as t){
+    <ng-template agDialog="安装应用" [pending]="busy()" (dismissed)="draft.set(null)">
+      <form (ngSubmit)="install(t)">
+        <h2><ag-dialog-icon kind="box"/>安装 {{t.title}}</h2>
+        @if(versions(t.slug).length){
+         <mat-form-field appearance="outline"><mat-label>版本</mat-label><select matNativeControl name="version" [(ngModel)]="version">@for(v of versions(t.slug);track v){<option [value]="v">{{v}}</option>}</select></mat-form-field>
+        }
+        <mat-form-field appearance="outline"><mat-label>实例名</mat-label><input matInput name="instance" required maxlength="26" [(ngModel)]="name"></mat-form-field>
+        @if(!valid){<p class="alert">请填写未占用的名称，以小写字母开头，可含数字和下划线。</p>}
+        @if(!t.stack){<mat-form-field appearance="outline"><mat-label>内存上限</mat-label><select matNativeControl name="memory" [(ngModel)]="memory">
+          @for(n of [96,128,256,512];track n){<option [ngValue]="n">{{n}} MiB</option>}
+        </select></mat-form-field>
+        }
+        @if(t.slug==='nginx'||t.stack){
+          <mat-form-field appearance="outline"><mat-label>访问方式</mat-label><select matNativeControl name="port" [(ngModel)]="port">
+            @if(!t.stack){<option [ngValue]="null">关闭网络</option>}
+            @for(n of ports;track n){<option [ngValue]="n">127.0.0.1:{{n}} → {{t.http||80}}</option>}
+          </select></mat-form-field>
+        }
+        @if(t.stack){
+          <p>自动创建独立网络和数据卷，持久保存{{t.path}}。每个服务最多 384 MiB。请先通过 SSH 转发完成首次设置，再绑定域名。</p>
+          @if(!ports.length){<p class="alert">当前没有空闲的已批准端口。</p>}
+        }@else{<p>将{{reuse?'复用':'创建'}} agv-{{disk}} 并挂载到 {{t.path}}。卸载后可通过同名安装恢复数据。</p>}
+        @if(error()){<p class="alert">{{error()}}</p>}
+        <div class="controls"><button matButton="outlined" type="button" (click)="draft.set(null)" [disabled]="busy()">取消</button>
+          <button matButton="filled" [disabled]="busy()||!valid">确认安装</button></div>
+      </form>
+    </ng-template>
+  }
+}
+
+@if(updating();as s){
+ <ng-template agDialog="更新镜像" (dismissed)="updating.set(null)">
+  <article>
+  <h2><ag-dialog-icon kind="box"/>更新 {{s.name}}</h2><p>当前镜像 {{s.image}}</p>
+  @if(versions(s.kind).length){
+    <mat-form-field appearance="outline"><mat-label>目标版本</mat-label><select matNativeControl name="version" [(ngModel)]="version">@for(v of versions(s.kind);track v){<option [value]="v">{{v}}</option>}</select></mat-form-field>
+  }
+  <p>将拉取批准的 Web 镜像并重建容器。旧镜像保留在本机，数据库和数据卷不会随镜像回退。建议先在备份页面创建副本。</p>
+  <div class="controls"><button matButton="outlined" (click)="updating.set(null)">取消</button><button matButton="filled" (click)="switchImage(s)">确认更新</button></div>
+  </article>
+ </ng-template>
+}

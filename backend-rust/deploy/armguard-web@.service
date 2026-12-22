@@ -1,0 +1,18 @@
+[Unit]
+Description=ArmGuard single website operation
+
+[Service]
+ExecStart=/opt/armguard-v1/armguard-web
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+RuntimeMaxSec=300
+PrivateTmp=yes
+ProtectHome=yes
+NoNewPrivileges=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+ProtectSystem=full
+ReadWritePaths=/etc/nginx/armguard /etc/letsencrypt /etc/armguard-v1
+InaccessiblePaths=-/var/lib/armguard-v1 -/var/backups/armguard-v1
+UMask=0022
