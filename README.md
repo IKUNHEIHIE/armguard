@@ -8,7 +8,7 @@
 
 ## 一键安装
 
-适用于使用 systemd 的 Debian 13、Ubuntu 24.04 及更新版本。安装包包含 ARM64、AMD64 和 ARMv7 hard-float。低配置主机建议先使用核心面板和内置 SQLite。
+适用于使用 systemd 的 Debian 13、Ubuntu 24.04 及更新版本。Ubuntu 24.04 的 ARM64 和 AMD64 均已通过[原生安装与升级验证](https://github.com/IKUNHEIHIE/armguard/actions/runs/50971373679)。安装包另含 ARMv7 hard-float 构建，尚未在真机上验证。低配置主机建议先使用核心面板和内置 SQLite。
 
 **在线安装**　打开 [v1.0.0 安装页](https://github.com/IKUNHEIHIE/armguard/releases/tag/v1.0.0)，复制该版本「一键安装」下的整行命令。需有 Bash、curl、可信 CA 和 root 或 sudo 权限。命令先校验安装器，再由安装器校验对应版本的压缩包。只有已发布的版本才能在线安装，0.x 的脚本不能安装 1.0。
 

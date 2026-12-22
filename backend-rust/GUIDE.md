@@ -2,7 +2,7 @@
 
 ## 选择安装方式
 
-已在 Debian 13 ARM64 和 AMD64 测试机验证安装流程。自动安装入口支持使用 systemd 的 Debian 13 和 Ubuntu 24.04 及更新版本。包内含 ARM64、AMD64 和 ARMv7 程序，ARMv7 仅验证构建，尚未完成真机测试。低配主机可先用核心面板和内置 SQLite。
+Ubuntu 24.04 的 ARM64 和 AMD64 均已通过正式版安装及升级验证，Debian 13 两种架构已实测候选版本。自动安装入口支持使用 systemd 的 Debian 13 和 Ubuntu 24.04 及更新版本。包内含 ARM64、AMD64 和 ARMv7 程序，ARMv7 仅验证构建，尚未完成真机测试。低配主机可先用核心面板和内置 SQLite。
 
 **一键安装**　在 [Releases](https://github.com/IKUNHEIHIE/armguard/releases) 选择已发布的 1.0.0 或更新版本，复制页面「一键安装」的整行命令。命令使用临时目录，先核对安装器 SHA-256，再由安装器校验并解压对应版本的 Linux 包。服务器需要 Bash、curl、可信 CA 和 root 或 sudo 权限。若没有目标版本或网络不通，请使用本地包。
 
