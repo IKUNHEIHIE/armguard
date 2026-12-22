@@ -9,7 +9,7 @@ release_url=''
 release_sha=''
 
 if [[ ${1:-} == --help || ${1:-} == -h ]]; then
-    echo 'ArmGuard 1.0 · bash install.sh check|install|upgrade [FILE_OR_HTTPS SHA256]'
+    echo 'ArmGuard · bash install.sh check|install|upgrade [FILE_OR_HTTPS SHA256]'
     if [[ -n $release_url ]]; then printf 'URL %s\nSHA256 %s\n' "$release_url" "$release_sha"; fi
     exit 0
 fi
@@ -44,7 +44,7 @@ case "$(uname -m):$(dpkg --print-architecture)" in
 esac
 case "$ID" in debian|ubuntu) ;; *) die 'Automatic setup supports Debian and Ubuntu only' ;; esac
 if [[ $action == upgrade && ! -f /opt/$unit/VERSION ]];then
-    die '未检测到可升级的 ArmGuard 1.0 安装。首次安装请使用 install。'
+    die '未检测到可升级的 ArmGuard 1.x 安装。首次安装请使用 install。'
 fi
 if [[ $action == install || ( $action == check && ! -f /opt/$unit/VERSION ) ]]; then
     if [[ -f /opt/$unit/VERSION ]]; then
@@ -115,11 +115,12 @@ fi
 # For old bundles keep the local installer guard before running their scripts.
 if [[ $action != install && -f /opt/$unit/VERSION ]]; then
     python3 -I - "$(cat "/opt/$unit/VERSION")" "$version" <<'PY'
-import sys
+import re,sys
 def order(s):
-    v,_,suffix=s.partition('-')
-    phase,_,n=suffix.partition('.')
-    return tuple(map(int,v.split('.')))+(['alpha','beta','rc',''].index(phase),int(n or 0))
+    match=re.fullmatch(r'([0-9]+)\.([0-9]+)\.([0-9]+)(?:-(alpha|beta|rc)\.([0-9]+))?',s)
+    if not match:sys.exit("版本号无效，请核对安装目录和安装包中的 VERSION 文件。")
+    major,minor,patch,phase,n=match.groups()
+    return int(major),int(minor),int(patch),['alpha','beta','rc',None].index(phase),int(n or 0)
 if order(sys.argv[2])<order(sys.argv[1]):
     sys.exit("Older release refused. Use rollback with a snapshot.")
 PY

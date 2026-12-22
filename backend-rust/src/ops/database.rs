@@ -306,15 +306,21 @@ fn load_file(mysql: bool, info: &Value, input: &[u8]) -> Result<()> {
 pub fn execute(req: &Request, input: &[u8], raw: &mut Vec<u8>) -> Result<Value> {
     let mysql = req.engine == "mysql";
     let engine = if mysql { MYSQL } else { PG };
-    let label = output(&[
+    let unavailable = if mysql {
+        (503, "请先在应用商店安装并启动 MySQL")
+    } else {
+        (503, "请先在应用商店安装并启动 PostgreSQL")
+    };
+    let status = output(&[
         "container",
         "inspect",
         "--format",
-        r#"{{index .Config.Labels "org.armguard.owner"}}"#,
+        super::engine_status::FORMAT,
         engine,
-    ])?;
-    if label != format!("engine-{}", req.engine) {
-        return Err(ENGINE);
+    ])
+    .map_err(|_| unavailable)?;
+    if !super::engine_status::matches(&req.engine, &status) {
+        return Err(unavailable);
     }
     let records = databases(mysql)?;
     if req.action == "list" {
@@ -432,6 +438,7 @@ pub fn execute(req: &Request, input: &[u8], raw: &mut Vec<u8>) -> Result<Value> 
         return Err(MISSING);
     }
     match req.action.as_str() {
+        "edit_cell" => cells::update(req.edit.as_ref().ok_or(BAD)?, mysql, name),
         "tables" | "query" => browse(req, mysql, name),
         "account" => account(
             mysql,
@@ -519,6 +526,7 @@ fn client(mysql: bool, db: &str) -> Command {
             MYSQL,
             "mysql",
             CONFIG,
+            "--default-character-set=utf8mb4",
             "--batch",
             "--binary-mode",
             db,
@@ -568,8 +576,11 @@ fn execute_sql(mut cmd: Command, sql: &str) -> Result<String> {
     if sent.is_err() || read.is_err() || !status.success() {
         return Err(err);
     }
-    Ok(String::from_utf8_lossy(&out).trim_end().to_owned())
+    let text = String::from_utf8_lossy(&out);
+    Ok(text.strip_suffix('\n').unwrap_or(&text).to_owned())
 }
+#[path = "cells.rs"]
+mod cells;
 fn browse(req: &Request, mysql: bool, name: &str) -> Result<Value> {
     let db = format!("ag_{name}");
     let sql = if mysql {
@@ -596,8 +607,17 @@ fn browse(req: &Request, mysql: bool, name: &str) -> Result<Value> {
     } else {
         "BEGIN READ ONLY; SET LOCAL statement_timeout=5000; SET LOCAL search_path=pg_catalog;"
     };
-    let output = execute_sql(client(mysql, &db), &format!("{prefix} {stmt}; ROLLBACK;\n"))?;
-    Ok(json!({"output":output}))
+    let mut command = client(mysql, &db);
+    if !mysql {
+        command.arg("--csv");
+    }
+    let output = execute_sql(command, &format!("{prefix} {stmt}; ROLLBACK;\n"))?;
+    let fields = if stmt.starts_with("SELECT * FROM ") {
+        cells::metadata(mysql, name, &table).ok()
+    } else {
+        None
+    };
+    Ok(json!({"output":output,"csv":!mysql,"table":table,"fields":fields}))
 }
 fn account(mysql: bool, name: &str, access: &str, rotate: bool) -> Result<Value> {
     let mut info = connection(mysql, name)?;

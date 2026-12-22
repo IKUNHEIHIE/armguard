@@ -5,7 +5,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 version=$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml)
 old=$(cat /opt/armguard-v1/VERSION)
-[[ $old == "$version" || $old == 1.0.0-alpha.12 || $old == 1.0.0-beta.1 || $old == 1.0.0-beta.2 || $old == 1.0.0-beta.3 || $old =~ ^1\.0\.0-rc\.[1-5]$ ]]
+[[ $old == "$version" || $old == 1.0.0 || $old == 1.0.0-alpha.12 || $old == 1.0.0-beta.1 || $old == 1.0.0-beta.2 || $old == 1.0.0-beta.3 || $old =~ ^1\.0\.0-rc\.[1-5]$ || $old =~ ^1\.1\.0-rc\.[1-9][0-9]*$ ]]
 checks=(--upgrade)
 if [[ $old == 1.0.0-alpha.12 ]]; then checks+=(--legacy); fi
 cd release
@@ -28,6 +28,16 @@ verify_old
 pid=$(systemctl show -p MainPID --value armguard-v1)
 bash "$candidate/install.sh" check
 test "$pid" = "$(systemctl show -p MainPID --value armguard-v1)"
+# A self-consistent but incomplete archive must fail without stopping the old panel.
+(
+    cd "$candidate"
+    mv deploy/initialize.sh "$stage/initialize.sh"
+    sha256sum armguard-* VERSION install.sh README.md TESTING.md GUIDE.md deploy/* > SHA256SUMS
+    if bash install.sh check > "$stage/incomplete.log" 2>&1; then exit 1; fi
+    grep -F 'deploy/initialize.sh' "$stage/incomplete.log"
+    mv "$stage/initialize.sh" deploy/initialize.sh
+)
+test "$pid" = "$(systemctl show -p MainPID --value armguard-v1)"
 # Recalculate only the internal manifest of the isolated failure fixture.
 (
     cd "$candidate"
@@ -40,3 +50,10 @@ verify_old
 armguard update "$file" "$(cut -d ' ' -f1 "$file.sha256")"
 armguard doctor
 python3 -B ../tests/installed.py "$version" --upgrade
+python3 -I - "$state/panel.sqlite3" <<'PY'
+import sqlite3, sys
+with sqlite3.connect("file:" + sys.argv[1] + "?mode=ro", uri=True) as db:
+    assert db.execute("PRAGMA user_version").fetchone() == (9,)
+    assert "retry_job" in {col[1] for col in db.execute("PRAGMA table_info(schedules)")}
+print("PASS schema 9 and schedule retry field")
+PY

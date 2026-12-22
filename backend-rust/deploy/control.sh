@@ -151,6 +151,16 @@ PY
         [[ -n ${2:-} ]] || die 'Specify the backup filename'
         confirm '将替换面板数据库、注销会话并暂停计划。' RESTORE
         exec bash "$base/restore-panel.sh" "${flags[@]}" "$2" ;;
+    online-update)
+        [[ $# == 4 && $unit == armguard-v1 ]] || die 'Invalid update'
+        # Keep the result across panel restarts, independent of the HTTP connection.
+        printf 'running %s\n' "$4" > /run/armguard-update.status
+        if "$cli" update "$2" "$3" && [[ $(cat "$base/VERSION") == "$4" ]]; then
+            printf 'success %s\n' "$4" > /run/armguard-update.status
+        else
+            printf 'failed %s\n' "$4" > /run/armguard-update.status
+            exit 1
+        fi ;;
     check-update)
         [[ $# == 3 ]] || die 'Usage: armguard check-update FILE_OR_HTTPS SHA256'
         exec bash "$base/setup.sh" "${flags[@]}" check "$2" "$3" ;;

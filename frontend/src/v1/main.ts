@@ -3,9 +3,8 @@ import {EmptyState} from './empty-state'
 import {Backups} from './backups'
 import {Monitor,names} from './monitor'
 import {Notifications,Inbox} from './notifications'
-import {Security} from './security'
-import {Services} from './services'
-import {Store} from './store'
+import {PanelSettings} from './panel-settings'
+import {Store,type ModuleName} from './store'
 import {computed,inject} from '@angular/core'
 import {plotTrend,Reading} from './trend'
 import {MatSidenavModule} from '@angular/material/sidenav'
@@ -14,7 +13,8 @@ import {MatInputModule} from '@angular/material/input'
 import {MatFormFieldModule} from '@angular/material/form-field'
 import {MatProgressBarModule} from '@angular/material/progress-bar'
 import {Dialogs,PanelDialog} from './dialogs'
-import {Job,Records} from './records'
+import {Records} from './records'
+import {JobFeed} from './job-feed'
 import { MatCardModule } from '@angular/material/card'
 import { MatButtonModule } from '@angular/material/button'
 import { Schedules } from './schedules'
@@ -32,11 +32,12 @@ interface User { initial_password?:boolean; username: string; role: 'admin'|'rea
 interface DocumentFile { name:string;path:string;size:number;is_dir:boolean;modified:number }
 interface Removed { id:string;path:string;modified:number }
 interface FileDialog {paths?:string[];action:'mkdir'|'move'|'copy'|'trash'|'restore'|'zip'|'extract';title:string;source:string;target:string}
-type Tab = '概览'|'监控'|'备份'|'文件'|'网站'|'应用商店'|'Docker'|'数据库'|'终端'|'服务'|'任务'|'日志'|'安全'|'账户'
-interface Site { name:string;path:string }
-import {HostFiles,Initialize} from './host'
+import {TaskCenter} from './task-center'
+import {NavigationEnd,provideRouter,Router} from '@angular/router'
+import {routes,paths,pageAt,type Tab} from './routes'
+import {HostFiles} from './host'
 @Component({
-  selector:'ag-console', standalone:true, imports:[DialogIcon,EmptyState,HostFiles,Initialize,Backups,Monitor,Notifications,Security,Services,Store,FormsModule, DatePipe, TerminalView, Websites, Resources, MatCardModule, MatButtonModule, Schedules, MatToolbarModule, MatSidenavModule, MatFormFieldModule, MatInputModule, MatProgressBarModule, PanelDialog, Records],
+  selector:'ag-console', standalone:true, imports:[TaskCenter,DialogIcon,EmptyState,HostFiles,Backups,Monitor,Notifications,PanelSettings,Store,FormsModule, DatePipe, TerminalView, Websites, Resources, MatCardModule, MatButtonModule, Schedules, MatToolbarModule, MatSidenavModule, MatFormFieldModule, MatInputModule, MatProgressBarModule, PanelDialog, Records],
   templateUrl:'./console.html'
 })
 class Console implements OnDestroy {
@@ -99,14 +100,13 @@ class Console implements OnDestroy {
     'Docker':'M12 2 3 7v10l9 5 9-5V7zM3 7l9 5 9-5M12 12v10M8 5l9 5',
     '数据库':'M4 6a8 3 0 1 0 16 0 8 3 0 1 0-16 0M4 6v12a8 3 0 1 0 16 0V6M4 12c0 4 16 4 16 0',
     '终端':'M3 4h18v16H3zM7 9l3 3-3 3M13 15h4',
-    '服务':'M3 3h18v7H3zM3 14h18v7H3zM7 6.5h1M7 17.5h1',
     '任务':'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 7v5l4 2',
     '日志':'M5 2h10l4 4v16H5zM9 9h6M9 13h6M9 17h4',
-    '安全':'M12 2 3 6v6q0 7 9 10 9-3 9-10V6zM8 12l3 3 5-6',
+    '设置':'M12 2 3 6v6q0 7 9 10 9-3 9-10V6zM8 12l3 3 5-6',
     '账户':'M16 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0M4 21v-2c0-7 16-7 16 0v2'
   }
-  jobs = signal<Job[]>([])
-  jobsLoaded=signal(false)
+  readonly feed=new JobFeed(()=>this.api('/tasks'),()=>this.user()?.role==='admin',
+    ()=>!!this.center?.opened()||this.tab()==='任务'&&this.taskHistory)
   private dialogs=inject(Dialogs)
   compact=signal(window.innerWidth<=900)
   drawer=signal(!this.compact())
@@ -126,6 +126,21 @@ class Console implements OnDestroy {
   readonly fileCount=computed(()=>this.files().filter(f=>!f.is_dir).length)
   get folderCount(){return this.files().length-this.fileCount()}
   get ready(){return !!this.name&&this.dirty&&!this.busy()&&!this.dialog()&&this.bytesUsed<=49152}
+  private router=inject(Router)
+  private navigation=this.router.events.subscribe(event=>{
+    if(!(event instanceof NavigationEnd)||!this.user())return
+    const target=pageAt(event.urlAfterRedirects)
+    if(target===this.tab())return
+    if(!this.tabs.includes(target)||this.busy()||this.dialogs.opened){
+      this.syncPath(true)
+      return
+    }
+    this.open(target)
+  })
+  private syncPath(replaceUrl=false){
+    const path='/'+paths[this.tab()]
+    if(this.router.url!==path)void this.router.navigateByUrl(path,{replaceUrl})
+  }
   constructor(){document.documentElement.classList.toggle('night',this.dark())}
   @HostListener('window:resize')
   resize(){
@@ -157,10 +172,6 @@ class Console implements OnDestroy {
   })
   get crumbs(){return this.directory().split('/').filter(Boolean)}
   join(name:string){return [this.directory(),name].filter(Boolean).join('/')}
-  sites=signal<Site[]>([])
-  siteError=signal('')
-  diagnostic=signal('')
-  siteName=''
   tab = signal<Tab>('概览')
   busy = signal(false)
   offline = signal(false)
@@ -177,7 +188,7 @@ class Console implements OnDestroy {
   private generation = 0
 
   get tabs(): Tab[] {
-    return this.user()?.role==='admin' ? ['概览','监控','文件','网站','应用商店','Docker','数据库','终端','服务','备份','任务','日志','安全','账户'] : ['概览','账户']
+    return this.user()?.role==='admin' ? ['概览','监控','文件','网站','应用商店','Docker','数据库','终端','备份','任务','日志','设置','账户'] : ['概览','账户']
   }
   get dirty() { return this.content!==this.saved || (!this.revision && !!this.name) }
   @HostListener('window:beforeunload',['$event'])
@@ -190,8 +201,9 @@ class Console implements OnDestroy {
     const files=this.hostFiles
     if(!files?.unfinished)return true
     const info=files.transfer.meter()
-    const message=info&&!info.upload?'离开会中断下载，未完成的文件需要重新下载。':
-      files.mode()?'宿主机文件还有未保存的修改。离开会放弃修改。':
+    const message=files.batch()?'离开将停止剩余操作，当前项目会继续处理。':
+      info&&!info.upload?'离开会中断下载，未完成的文件需要重新下载。':
+      files.mode()||files.editor?.unfinished?'编辑标签还有未保存的修改。离开会丢失所有未保存的草稿。':
       '离开会结束本次上传队列。已上传的分片会保留，可回到原目录重选文件续传。'
     return this.dialogs.confirm(message,'离开文件管理？')
   }
@@ -204,7 +216,7 @@ class Console implements OnDestroy {
   async api<T>(path:string,method='GET',body?:unknown):Promise<T>{
     const t=this.token
     let r:Response
-    try{r=await fetch('/api/v1'+path,{method,cache:'no-store',signal:AbortSignal.timeout(path==='/copies'||path==='/admin'&&['zip','copy','extract'].includes((body as {op?:string})?.op??'')||path==='/operations'||path.startsWith('/vault')||path==='/files/batch'||path.endsWith('/transfer')?270000:path==='/websites'||path==='/services'||path==='/setup'||path==='/admin'?30000:10000),
+    try{r=await fetch('/api/v1'+path,{method,cache:'no-store',signal:AbortSignal.timeout(path==='/copies'||path==='/admin'&&['zip','copy','extract','remote_download'].includes((body as {op?:string})?.op??'')||path==='/operations'||path.startsWith('/vault')||path==='/files/batch'||path.endsWith('/transfer')?270000:path==='/websites'||path==='/setup'||path==='/admin'?30000:10000),
       headers:{'Content-Type':'application/json',...(t?{Authorization:'Bearer '+t}:{})},
       body:body===undefined?undefined:JSON.stringify(body)})}
     catch(e){
@@ -219,8 +231,9 @@ class Console implements OnDestroy {
     const response = await r.json().catch(()=>null)
     if(!r.ok||response?.code!==0){
       const fallback:Record<number,string>={401:'会话已过期，请重新登录',403:'当前账号没有此操作权限',413:'提交内容过大，请缩小文件或分批操作',429:'操作频繁，请稍后重试',502:'服务未响应，请检查服务状态',503:'服务暂不可用，请稍后刷新',504:'服务响应超时，请刷新核对结果'}
-      throw Error(response?.message||fallback[r.status]||'请求未完成，HTTP '+r.status)
+      throw Object.assign(Error(response?.message||fallback[r.status]||'请求未完成，HTTP '+r.status),{status:r.status})
     }
+    if(method==='POST'&&(response.data?.task_id||path==='/schedules'))void this.feed.refresh()
     return response.data
   }
   async act(fn:()=>Promise<void>){
@@ -233,7 +246,14 @@ class Console implements OnDestroy {
     this.act(async()=>{
       const result=await this.api<{token:string,user:User}>('/auth/login','POST',{username:this.username,password:this.password,code:this.otp.trim()})
       this.otp='';this.password='';this.reveal.set(false);this.token=result.token;this.user.set(result.user)
-      this.drawer.set(!this.compact());this.tab.set('概览');this.refresh(++this.generation)
+      this.drawer.set(!this.compact())
+      const target=pageAt(this.router.url)
+      this.tab.set(this.tabs.includes(target)?target:'概览')
+      this.hostDirectory='';this.workspaceSource='';this.bindPort=null
+      this.moduleTarget=undefined;this.resourcePreset=undefined;this.taskHistory=false
+      this.syncPath(true)
+      void this.feed.refresh()
+      this.refresh(++this.generation)
       this.guide.set(!!result.user.initial_password||this.resumeGuideFor===result.user.username)
       this.resumeGuideFor='';this.capsLock.set(false);this.loginHelp.set(false)
       if(this.guide())void this.inspectSetup()
@@ -246,18 +266,19 @@ class Console implements OnDestroy {
   reset(expired=false){
     this.cancelUpload(true);this.paused.set(null);this.searchOpen.set(false)
     this.inbox.set(null);this.noticeFailed.set(false);this.nextCheck=0;this.lastNotice=-1;this.noticeRequest++;this.seenThrough=0
+    this.feed.reset()
+    if(!expired)void this.router.navigateByUrl('/',{replaceUrl:true})
     this.setupRequest++;this.guide.set(false);this.setup.set(null);this.checking.set(false);this.guideError.set('')
     this.generation++;clearTimeout(this.refreshTimer)
     this.dialogs.closeAll();this.repeatPassword='';this.message.set('');this.drawer.set(false)
     this.otp='';this.token=''; this.user.set(null);this.password='';this.newPassword=''
-    this.host.set(null);this.data.set(null);this.history.set([]);this.lastOverviewAt=0;this.jobs.set([]);this.jobsLoaded.set(false);this.files.set([])
+    this.host.set(null);this.data.set(null);this.history.set([]);this.lastOverviewAt=0;this.files.set([])
     this.hostMode.set(true);this.selected=[];this.findText='';this.filter.set('');this.removed.set([]);this.recycle.set(false);this.dialog.set(null);this.transfer.set('')
     if(!expired||!this.dirty)this.directory.set('')
-    this.sites.set([]);this.diagnostic.set('');this.siteName=''
     if(!expired||!this.dirty)this.clearEditor()
     this.error.set(expired?'登录已过期，请重新登录':'')
   }
-  ngOnDestroy(){this.generation++;clearTimeout(this.refreshTimer)}
+  ngOnDestroy(){this.feed.reset();this.navigation.unsubscribe();this.generation++;clearTimeout(this.refreshTimer)}
   inbox=signal<Inbox|null>(null)
   noticeFailed=signal(false)
   private lastNotice=-1
@@ -296,7 +317,6 @@ class Console implements OnDestroy {
     if(gen!==this.generation)return
     try{
       if(!document.hidden||localStorage.getItem('ag-notify')==='yes')void this.checkNotices()
-      if(!document.hidden&&this.tab()==='任务'&&this.taskHistory)await this.loadJobs()
       if(!document.hidden&&(this.tab()==='概览'||!this.host())){
         const {host,metrics:data}=await this.api<{host:SystemInfo;metrics:RealtimeMonitorData}>('/system/overview')
         if(gen!==this.generation)return
@@ -311,10 +331,11 @@ class Console implements OnDestroy {
         }
       }
     }catch{if(gen===this.generation)this.offline.set(true)}
-    finally{if(gen===this.generation)this.refreshTimer=setTimeout(()=>this.refresh(gen),document.hidden?15000:this.tab()==='概览'?2000:this.tab()==='任务'&&this.taskHistory?4000:15000)}
+    finally{if(gen===this.generation)this.refreshTimer=setTimeout(()=>this.refresh(gen),document.hidden?15000:this.tab()==='概览'?2000:15000)}
   }
   @HostListener('document:visibilitychange')
   resumePolling(){
+    void this.feed.refresh()
     if(!document.hidden&&this.user()){
       clearTimeout(this.refreshTimer);void this.refresh(++this.generation)
     }
@@ -324,9 +345,9 @@ class Console implements OnDestroy {
   cursor=0
   readonly keywords:Record<Tab,string>={
     '概览':'主机 资源 仪表盘 入门 设置向导 dashboard','监控':'CPU 内存 历史 告警规则','文件':'宿主机 上传 下载 编辑器 回收站 ZIP',
-    '网站':'Nginx 域名 证书 SSL HTTPS','应用商店':'应用 安装','Docker':'容器 网络 镜像 数据卷 Compose',
-    '数据库':'MySQL PostgreSQL SQLite SQL 迁移','服务':'systemd 服务管理 初始化 安装','终端':'SSH Shell',
-    '备份':'恢复 副本 异地 迁入 迁移','任务':'计划 定时 执行记录','日志':'审计 操作记录','安全':'二次验证 会话 账号','账户':'密码 登录'
+    '网站':'Nginx 域名 证书 SSL HTTPS','应用商店':'应用 安装 Nginx Docker MySQL PostgreSQL PGSQL','Docker':'容器 网络 镜像 数据卷 Compose',
+    '数据库':'MySQL PostgreSQL SQLite SQL 迁移','终端':'SSH Shell',
+    '备份':'恢复 副本 异地 迁入 迁移','任务':'计划 定时 执行记录','日志':'审计 操作记录','设置':'面板安全 二次验证 会话 账号 域名 端口 更新','账户':'密码 登录'
   }
   get matches(){
     const q=this.searchText.trim().toLowerCase()
@@ -354,33 +375,35 @@ class Console implements OnDestroy {
   isDatabase(name:string){return /\.(db|sqlite|sqlite3)$/i.test(name)}
   taskHistory=false
   resourcePreset?:{engine:string;name:string}
-  open(t:Tab,port:number|null=null,directory='',preset?:{engine:string;name:string}){
+  moduleTarget?:ModuleName
+  openStore(name:ModuleName){
+    this.open('应用商店',null,'',undefined,name)
+  }
+  open(t:Tab,port:number|null=null,directory='',preset?:{engine:string;name:string},moduleTarget?:ModuleName,history=false){
+    if(!this.tabs.includes(t))return
     this.act(async()=>{
-      if(t!=='文件'&&!await this.leaveHost())return
+      if(t!=='文件'&&!await this.leaveHost()){this.syncPath(true);return}
       if(this.compact())this.drawer.set(false)
       if(this.tab()==='账户'){this.password='';this.newPassword='';this.repeatPassword=''}
       this.hostDirectory=t==='文件'?directory.replace(/^\/+/, ''):''
       if(t==='文件'&&(this.hostDirectory||this.tab()!=='文件'))this.hostMode.set(true)
-      this.taskHistory=false;this.resourcePreset=preset
-      this.bindPort=port;this.workspaceSource=directory;this.tab.set(t);document.querySelector('mat-sidenav-content')?.scrollTo(0,0)
+      this.taskHistory=history;this.resourcePreset=preset;this.moduleTarget=moduleTarget
+      if(history)void this.feed.refresh()
+      this.bindPort=port;this.workspaceSource=directory;this.tab.set(t);this.syncPath();document.querySelector('mat-sidenav-content')?.scrollTo(0,0)
       clearTimeout(this.refreshTimer)
       void this.refresh(++this.generation)
       if(t==='文件'&&!this.hostMode())await this.loadFiles()
       if(t==='概览'&&this.guide())void this.inspectSetup()
-      if(t==='服务')await this.services()
     })
   }
   showHistory(show:boolean){
     if(show===this.taskHistory)return
-    this.taskHistory=show;this.resourcePreset=undefined
+    this.taskHistory=show;this.resourcePreset=undefined;void this.feed.refresh()
     clearTimeout(this.refreshTimer)
     void this.refresh(++this.generation)
   }
-  async loadJobs(){
-    const gen=this.generation
-    const rows=await this.api<{list:Job[]}>('/tasks')
-    if(gen===this.generation){this.jobs.set(rows.list);this.jobsLoaded.set(true)}
-  }
+  @ViewChild(TaskCenter) private center?:TaskCenter
+  showJobs(){this.open('任务',null,'',undefined,undefined,true)}
   workspaceFiles(){
     this.act(async()=>{
       if(!await this.leaveHost())return
@@ -601,26 +624,6 @@ class Console implements OnDestroy {
       }finally{this.controller=undefined;this.downloading.set(false);this.transfer.set('')}
     })
   }
-  async services(){
-    this.sites.set([]);this.siteError.set('')
-    try{this.sites.set((await this.api<{list:Site[]}>('/sites')).list)}
-    catch(e){this.siteError.set(e instanceof Error?e.message:'预览服务不可用')}
-  }
-  publish(){this.act(async()=>{
-    await this.api('/sites','POST',{name:this.siteName,html:this.content})
-    this.siteName='';this.message.set('页面已发布至本机预览服务');await this.services()
-  })}
-  async unpublish(name:string){
-    if(await this.dialogs.confirm('确认将 '+name+' 下线并归档？','下线页面'))this.act(async()=>{
-      await this.api('/sites/'+encodeURIComponent(name),'DELETE')
-      this.message.set('页面已下线');await this.services()
-    })
-  }
-  diagnose(cmd:string){this.act(async()=>{
-    this.diagnostic.set('')
-    const r=await this.api<{output:string}>('/diagnostics/'+cmd,'POST')
-    this.diagnostic.set(r.output)
-  })}
   clearEditor(){this.revision=undefined;this.content='';this.saved='';this.name=''}
   async edit(name?:string){
     if(!await this.discard())return
@@ -645,4 +648,4 @@ class Console implements OnDestroy {
     this.reset();this.message.set('密码已更新，请重新登录')
   })}
 }
-bootstrapApplication(Console).catch(console.error)
+bootstrapApplication(Console,{providers:[provideRouter(routes)]}).catch(console.error)

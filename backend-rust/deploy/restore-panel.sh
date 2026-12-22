@@ -33,7 +33,7 @@ with closing(sqlite3.connect('panel.sqlite3')) as dest:
     with closing(sqlite3.connect('file:backups/'+sys.argv[1]+'?mode=ro',uri=True)) as src, closing(sqlite3.connect('')) as staged:
         check(src)
         version=src.execute('PRAGMA user_version').fetchone()[0]
-        if not 4<=version<=8: sys.exit('Unsupported backup schema')
+        if not 4<=version<=9: sys.exit('Unsupported backup schema')
         if src.execute("select count(*) from users where role='admin' and enabled=1").fetchone()[0]<1:sys.exit('Administrator missing')
         src.backup(staged)
         staged.execute('PRAGMA trusted_schema=OFF')
@@ -41,6 +41,7 @@ with closing(sqlite3.connect('panel.sqlite3')) as dest:
         if version>=7:staged.execute('DELETE FROM deliveries')
         if version>=5:staged.execute('DELETE FROM factors WHERE pending_session IS NOT NULL')
         if version>=8:staged.execute('UPDATE schedules SET manual=0')
+        if version>=9:staged.execute('UPDATE schedules SET retry_job=NULL')
         staged.execute('UPDATE schedules SET enabled=0,running=0,attempt=0')
         staged.execute('DELETE FROM schedule_copies')
         staged.execute("INSERT INTO audit(username,action,target,status) VALUES('root','panel_restore',?,'success')",(sys.argv[1],))

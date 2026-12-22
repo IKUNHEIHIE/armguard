@@ -78,7 +78,6 @@ section{display:grid;gap:18px;margin-top:18px}
 .filelist{max-height:52vh;overflow:auto;margin:10px 0}
 .toolbar{margin:0 0 14px}
 @media(max-width:800px){.filelist{max-height:36vh}.toolbar{gap:4px}.toolbar button{padding:7px}}
-.services{grid-template-columns:repeat(auto-fit,minmax(min(425px,100%),1fr))}
 .item,.inline{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:12px;overflow-wrap:anywhere}
 .item{justify-content:space-between;border-top:1px solid var(--line);padding-top:12px}
 .inline .grow{flex:1;min-width:150px}
@@ -187,6 +186,10 @@ main p.alert,main p.notice,.ag-dialog p.alert,.ag-dialog p.notice{padding:12px 1
 .file-scopes button[matButton]{border:0;padding:0 21px}
 .file svg.folder{fill:#ffcf5e;stroke:#bf7800}
 @media(max-width:580px){
+  .title>h2,.title>h3,.entry>*,.inline>mat-form-field{min-width:0;overflow-wrap:anywhere}
+  .entry .controls,.title>.toolbar{width:100%;flex-wrap:wrap;gap:8px}
+  .entry .controls button[matButton],.title>.toolbar button[matButton]{min-height:40px;flex:1 0 auto}
+  .ag-dialog input.mat-mdc-input-element,.ag-dialog textarea.mat-mdc-input-element,main input.mat-mdc-input-element{font-size:16px}
   .switch.docker-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
   .switch.docker-tabs button[matButton]{padding:0 4px}
 }

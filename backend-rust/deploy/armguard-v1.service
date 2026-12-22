@@ -1,5 +1,5 @@
 [Unit]
-Description=ArmGuard 1.0 (local administration)
+Description=ArmGuard panel (local administration)
 After=network.target armguard-admin.socket
 Wants=armguard-admin.socket
 

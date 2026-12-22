@@ -166,7 +166,10 @@ async fn main() -> error::Result<()> {
         .route(
             "/api/v1/admin",
             axum::routing::post(hosting::admin)
-                .layer(axum::extract::DefaultBodyLimit::max(320 * 1024)),
+                .layer(axum::extract::DefaultBodyLimit::max(
+                    6 * 1024 * 1024 + 16384,
+                ))
+                .layer(axum::middleware::from_fn(hosting::limit_admin)),
         )
         .route(
             "/api/v1/vault/publish",

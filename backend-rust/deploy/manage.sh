@@ -17,7 +17,7 @@ admin_units=()
 if [[ $unit == armguard-v1 ]]; then
     admin_units=(armguard-admin.socket armguard-admin@.service)
 fi
-modules=(initialize.sh install-web.sh install-ops.sh install-data.sh configure-vault.sh docker-inventory.sh armguard-ops-sysusers.conf armguard-web.socket armguard-web@.service armguard-ops.socket armguard-ops@.service armguard-inventory.service armguard-inventory.timer web-include.conf renew-nginx.sh ops-policy.example.json)
+modules=(initialize.sh install-maintenance.sh install-web.sh install-ops.sh install-data.sh configure-vault.sh docker-inventory.sh armguard-ops-sysusers.conf armguard-web.socket armguard-web@.service armguard-ops.socket armguard-ops@.service armguard-inventory.service armguard-inventory.timer web-include.conf renew-nginx.sh ops-policy.example.json)
 tools=(observe.py control.sh manage.sh setup.sh restore-panel.sh notify.example.json notify.py)
 action=${1:-help}
 # Drop-ins are retained by systemd. Read their effective port for checks instead of
@@ -58,6 +58,15 @@ bins=(armguard armguard-web armguard-ops)
 if [[ $action != rollback ]]; then
     [[ -f SHA256SUMS && -f VERSION ]] || die 'Use the extracted release bundle'
     sha256sum --quiet -c SHA256SUMS
+    # A truncated manifest can still pass sha256sum. Check all files that
+    # activation will read before the installed service is stopped.
+    required=(armguard-v1.service armguard-sysusers.conf "${tools[@]}" "${admin_units[@]}")
+    if [[ $unit == armguard-v1 ]]; then required+=("${modules[@]}"); fi
+    for item in "${required[@]}"; do
+        [[ -f deploy/$item && ! -L deploy/$item && -s deploy/$item ]] || die "安装包缺少 deploy/$item，现有服务未变更。"
+        if [[ $item == *.sh ]]; then bash -n "deploy/$item" || die "安装脚本无效 deploy/$item"; fi
+    done
+    [[ $(cat VERSION) =~ ^[0-9]+\.[0-9]+\.[0-9]+(-(alpha|beta|rc)\.[0-9]+)?$ ]] || die 'Invalid release version'
     for bin in "${bins[@]}"; do
         [[ -x $bin-$arch ]] || die "Missing executable $bin-$arch"
         deps=$(LC_ALL=C ldd "./$bin-$arch" 2>&1) || die "Unable to load $bin-$arch on this host"
@@ -93,7 +102,7 @@ import sqlite3,sys
 c=sqlite3.connect('file:'+sys.argv[1]+'?mode=ro',uri=True)
 if c.execute('PRAGMA quick_check').fetchone()!=('ok',): sys.exit('Database check failed')
 version=c.execute('PRAGMA user_version').fetchone()[0]
-if not 1<=version<=8:sys.exit('Unsupported database schema. Check the installed version.')
+if not 1<=version<=9:sys.exit('Unsupported database schema. Check the installed version.')
 if version>=2 and c.execute("SELECT count(*) FROM jobs WHERE stage IN ('queued','running')").fetchone()[0]:sys.exit('Wait for active jobs')
 if version>=8 and c.execute('SELECT count(*) FROM schedules WHERE manual=1').fetchone()[0]:sys.exit('Wait for pending manual schedules')
 PY
@@ -236,6 +245,8 @@ else
         (cd "$from"; sha256sum --quiet -c checksums)
         tar -tf "$from/state.tar" >/dev/null
     fi
+    # Do not stop a running deployment if its old unit would be impossible to restore.
+    [[ -r $service && -s $base/VERSION ]] || die '现有服务配置或版本信息缺失，请先检查安装目录。'
     # Avoid leaving a partial snapshot when a task is already queued.
     idle
     snapshot=$(mktemp -d "$snapshots/upgrade-XXXXXXXX")
@@ -253,7 +264,7 @@ else
         echo "已保留观测任务，报告将记录本次升级的进程变化。"
     fi
     systemctl stop "$unit"
-    trap 'systemctl start "$unit"' ERR
+    trap 'trap - ERR; echo "快照未完成，正在重启原版本。请检查磁盘和数据库。" >&2; systemctl start "$unit"; exit 1' ERR
     idle
     tar -cf "$snapshot/state.tar" -C "$state" .
     tar -tf "$snapshot/state.tar" >/dev/null

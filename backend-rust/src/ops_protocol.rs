@@ -20,6 +20,7 @@ pub struct Request {
     pub compose: Option<serde_json::Value>,
     pub port: Option<u16>,
     pub sql: Option<String>,
+    pub edit: Option<CellEdit>,
     pub access: Option<String>,
     pub rotate: Option<bool>,
     pub volume: Option<String>,
@@ -30,13 +31,34 @@ pub struct Request {
     pub version: Option<String>,
 }
 
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CellEdit {
+    pub table: String,
+    pub column: String,
+    pub key: String,
+    pub id: String,
+    pub kind: String,
+    pub original: String,
+    pub value: String,
+}
 impl Request {
     pub fn valid(&self) -> bool {
         let action = self.action.as_str();
         let supported = match self.engine.as_str() {
             "docker" => matches!(
                 action,
-                "list" | "create" | "start" | "stop" | "restart" | "remove" | "logs" | "stats"
+                "list"
+                    | "create"
+                    | "start"
+                    | "stop"
+                    | "restart"
+                    | "remove"
+                    | "logs"
+                    | "stats"
+                    | "settings"
+                    | "recreate"
+                    | "revert"
             ),
             "app" => {
                 action == "install"
@@ -59,6 +81,7 @@ impl Request {
                         "restore" => {
                             self.target.is_some() && self.id.is_some() && self.port.is_some()
                         }
+                        "files" => self.target.is_none() && self.port.is_some(),
                         "start" | "stop" | "remove" | "purge" | "upgrade" | "rollback"
                         | "backup" => self.target.is_none() && self.port.is_none(),
                         _ => false,
@@ -83,6 +106,7 @@ impl Request {
                     | "restore"
                     | "tables"
                     | "query"
+                    | "edit_cell"
                     | "account"
                     | "connection"
                     | "delete"
@@ -98,6 +122,7 @@ impl Request {
             _ => false,
         };
         supported
+            && (self.edit.is_some() == (action == "edit_cell"))
             && match action {
                 "migrate" => self.name.is_some() && self.target.is_some() && self.id.is_some(),
                 "clone" => self.name.is_some() && self.target.is_some() && self.id.is_none(),

@@ -4,7 +4,7 @@ const assert=require('node:assert/strict')
 const fs=require('node:fs')
 async function run(){
   const password=fs.readFileSync(0,'utf8').trim()
-  const browser=await chromium.launch({headless:true})
+  const browser=await chromium.launch({headless:true,executablePath:process.env.CHROME_PATH||undefined})
   try{
     const page=await browser.newPage({viewport:{width:1280,height:860}})
     const faults=[]
@@ -16,9 +16,9 @@ async function run(){
     await page.locator('[name=password]').fill(password)
     await click('登录')
     await page.getByText('系统信息',{exact:true}).waitFor()
-    for(const tab of ['概览','文件','网站','应用商店','安全','监控','备份','Docker','数据库','任务','日志','账户','服务','终端']){
-      await click(tab)
-      await page.locator('main h1').waitFor()
+    for(const tab of ['概览','文件','网站','应用商店','设置','监控','备份','Docker','数据库','任务','日志','账户','终端']){
+      await page.locator('nav').getByRole('button',{name:tab,exact:true}).click()
+      await page.locator('main h1').first().waitFor()
       for(const width of [1024,768,360,320,1280]){
         await page.setViewportSize({width,height:800})
         await page.waitForTimeout(width===320?150:450)

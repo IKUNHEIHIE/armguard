@@ -22,7 +22,7 @@ use std::{
 
 const OFFLINE: Error = Error(
     S::SERVICE_UNAVAILABLE,
-    "请在「服务 → 初始化」中启用 Docker 和所需数据库",
+    "请在应用商店安装并启动 Docker 或所需的数据库引擎",
 );
 pub(crate) async fn invoke(req: Request) -> Result<Reply> {
     tokio::task::spawn_blocking(move || {

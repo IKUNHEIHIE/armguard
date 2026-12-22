@@ -1,4 +1,6 @@
 use super::*;
+#[path = "recreate.rs"]
+mod recreate;
 #[path = "compose.rs"]
 mod spec;
 mod stacks;
@@ -27,7 +29,7 @@ fn inventory(policy: &Policy) -> Result<Value> {
         "-a",
         "--no-trunc",
         "--format",
-        r#"{"id":{{json .ID}},"name":{{json .Names}},"image":{{json .Image}},"state":{{json .State}},"status":{{json .Status}},"ports":{{json .Ports}},"networks":{{json .Networks}},"app":{{json (.Label "org.armguard.app")}},"owner":{{json (.Label "org.armguard.owner")}}}"#,
+        r#"{"id":{{json .ID}},"name":{{json .Names}},"image":{{json .Image}},"state":{{json .State}},"status":{{json .Status}},"ports":{{json .Ports}},"networks":{{json .Networks}},"previous":{{json (.Label "org.armguard.previous")}},"app":{{json (.Label "org.armguard.app")}},"owner":{{json (.Label "org.armguard.owner")}}}"#,
     ])?;
     let containers = raw
         .lines()
@@ -154,6 +156,9 @@ fn project(req: &Request, policy: &Policy) -> Result<Value> {
     Ok(Value::Null)
 }
 fn create(req: &Request, policy: &Policy) -> Result<Value> {
+    launch(req, policy, None)
+}
+fn launch(req: &Request, policy: &Policy, previous: Option<(&str, &str)>) -> Result<Value> {
     let name = format!("agc-{}", req.name.as_deref().ok_or(BAD)?);
     let app = req.engine == "app";
     let image = if app {
@@ -182,6 +187,20 @@ fn create(req: &Request, policy: &Policy) -> Result<Value> {
         "--log-opt=max-size=4m",
         "--log-opt=max-file=2",
     ];
+    let keys = environment(req.env.as_deref().unwrap_or(""))?
+        .into_iter()
+        .map(|(k, _)| k)
+        .collect::<Vec<_>>()
+        .join(",");
+    let overrides = format!("org.armguard.overrides={keys}");
+    args.extend(["--label", &overrides]);
+    let prior;
+    let restart_label;
+    if let Some((old, restart)) = previous {
+        prior = format!("org.armguard.previous={old}");
+        restart_label = format!("org.armguard.previous_restart={restart}");
+        args.extend(["--label", &prior, "--label", &restart_label]);
+    }
     let app_label;
     if req.engine == "app" {
         app_label = format!("org.armguard.app={}", req.volume.as_deref().ok_or(BAD)?);
@@ -273,7 +292,7 @@ fn create(req: &Request, policy: &Policy) -> Result<Value> {
         && perform(&["network", "connect", "ag-db-private", &id], FAILED).is_err()
     {
         let _ = perform(&["rm", "-v", &id], FAILED);
-        return Err((409, "无法加入数据库网络，请先初始化数据库"));
+        return Err((409, "无法加入数据库网络，请先在应用商店安装数据库引擎"));
     }
     if let Err(e) = perform(&["start", &id], FAILED) {
         let _ = perform(&["rm", "-v", &id], FAILED);
@@ -281,8 +300,7 @@ fn create(req: &Request, policy: &Policy) -> Result<Value> {
     }
     Ok(json!({"id":id}))
 }
-fn container(req: &Request) -> Result<Value> {
-    let id = req.id.as_deref().ok_or(BAD)?;
+fn owner(id: &str) -> Result<String> {
     let owner = output(&[
         "container",
         "inspect",
@@ -292,6 +310,96 @@ fn container(req: &Request) -> Result<Value> {
     ])
     .map_err(|_| MISSING)?;
     let owner = owner.strip_prefix(&format!("{id} ")).ok_or(MISSING)?;
+    Ok(owner.to_owned())
+}
+// One broker process per PTY. On EOF close the shell and reap the Docker client.
+pub fn shell(id: &str, input: &mut impl Read) -> Result<()> {
+    use portable_pty::{native_pty_system, CommandBuilder, PtySize};
+    use std::io::Write;
+    if owner(id)? != "standalone" {
+        return Err(BAD);
+    }
+    let pair = native_pty_system()
+        .openpty(PtySize {
+            rows: 24,
+            cols: 80,
+            ..Default::default()
+        })
+        .map_err(|_| IO)?;
+    let mut reader = pair.master.try_clone_reader().map_err(|_| IO)?;
+    let mut writer = pair.master.take_writer().map_err(|_| IO)?;
+    let mut cmd = CommandBuilder::new("/usr/bin/docker");
+    cmd.args(["exec", "-it", "-e", "TERM=xterm-256color", id, "/bin/sh"]);
+    let mut child = pair.slave.spawn_command(cmd).map_err(|_| ENGINE)?;
+    drop(pair.slave);
+    std::thread::spawn(move || {
+        let mut out = io::stdout().lock();
+        let mut buf = [0; 8192];
+        if out.write_all(&[1]).and_then(|_| out.flush()).is_ok() {
+            while let Ok(n) = reader.read(&mut buf) {
+                if n == 0 || out.write_all(&buf[..n]).and_then(|_| out.flush()).is_err() {
+                    break;
+                }
+            }
+        }
+        // PTY closed while stdin may be blocked. systemd owns this one-shot cgroup.
+        std::process::exit(0)
+    });
+    let mut header = [0; 4];
+    let mut data = [0; 65536];
+    while input.read_exact(&mut header).is_ok() {
+        let n = u32::from_be_bytes(header) as usize;
+        if n == 0 {
+            if input.read_exact(&mut header).is_err() {
+                break;
+            }
+            let [a, b, c, d] = header;
+            if pair
+                .master
+                .resize(PtySize {
+                    rows: u16::from_be_bytes([a, b]).clamp(2, 150),
+                    cols: u16::from_be_bytes([c, d]).clamp(2, 400),
+                    ..Default::default()
+                })
+                .is_err()
+            {
+                break;
+            }
+        } else if n > data.len()
+            || input.read_exact(&mut data[..n]).is_err()
+            || writer.write_all(&data[..n]).is_err()
+        {
+            break;
+        }
+    }
+    let _ = writer.write_all(b"\x03\x04");
+    let _ = child.kill();
+    let _ = child.wait();
+    Ok(())
+}
+// Drain both streams to EOF, keeping the latest bytes instead of closing
+// the pipes on the first long line and losing the actual error.
+fn log_tail(mut source: impl Read) -> Result<(String, bool)> {
+    const LIMIT: usize = 32768;
+    let mut data = Vec::with_capacity(LIMIT);
+    let mut block = [0; 8192];
+    let mut cut = false;
+    loop {
+        let n = source.read(&mut block).map_err(|_| ENGINE)?;
+        if n == 0 {
+            break;
+        }
+        if data.len() + n > LIMIT {
+            data.drain(..data.len() + n - LIMIT);
+            cut = true
+        }
+        data.extend_from_slice(&block[..n]);
+    }
+    Ok((String::from_utf8_lossy(&data).into_owned(), cut))
+}
+fn container(req: &Request) -> Result<Value> {
+    let id = req.id.as_deref().ok_or(BAD)?;
+    let owner = owner(id)?;
     let standalone = owner == "standalone";
     if req.action == "logs" && (standalone || owner.starts_with("compose-")) {
         let mut child = cli()
@@ -302,16 +410,13 @@ fn container(req: &Request) -> Result<Value> {
             .map_err(|_| ENGINE)?;
         let stderr = child.stderr.take().ok_or(ENGINE)?;
         let stdout = child.stdout.take().ok_or(ENGINE)?;
-        let read = |source: Box<dyn Read + Send>| {
-            let mut data = vec![];
-            let _ = source.take(32768).read_to_end(&mut data);
-            String::from_utf8_lossy(&data).to_string()
-        };
-        let errors = std::thread::spawn(move || read(Box::new(stderr)));
-        let logs = read(Box::new(stdout));
-        let extra = errors.join().map_err(|_| ENGINE)?;
-        let _ = child.wait();
-        return Ok(json!({"logs":format!("{logs}{extra}")}));
+        let errors = std::thread::spawn(move || log_tail(stderr));
+        let (logs, cut) = log_tail(stdout)?;
+        let (extra, err_cut) = errors.join().map_err(|_| ENGINE)??;
+        if !child.wait().map_err(|_| ENGINE)?.success() {
+            return Err((409, "容器日志不可用，请刷新容器列表并检查日志驱动"));
+        }
+        return Ok(json!({"logs":format!("{logs}{extra}"),"truncated":cut||err_cut}));
     }
     if !standalone {
         return Err((403, "仅允许操作面板创建的独立容器"));
@@ -350,6 +455,8 @@ pub fn execute(req: &Request) -> Result<Value> {
         }
         ("docker", "list") => inventory(&policy),
         ("docker", "create") => create(req, &policy),
+        ("docker", "revert") => recreate::revert(req.id.as_deref().ok_or(BAD)?),
+        ("docker", "settings" | "recreate") => recreate::handle(req, &policy),
         ("docker", _) => container(req),
         ("compose", _) => project(req, &policy),
         ("image", action) => {
@@ -566,6 +673,11 @@ fn install(req: &Request, policy: &Policy) -> Result<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn long_log_keeps_latest_message() {
+        let (logs, cut) = log_tail(std::io::Cursor::new("x".repeat(50000) + "last error")).unwrap();
+        assert!(cut && logs.len() == 32768 && logs.ends_with("last error"));
+    }
     #[test]
     fn allowed_variables() {
         assert_eq!(environment("APP_MODE=dev\nTZ=UTC").unwrap().len(), 2);

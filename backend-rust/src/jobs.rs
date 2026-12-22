@@ -13,14 +13,17 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use std::{fs, path::Path as FsPath};
 
+pub(crate) const CANCELLED: &str = "已取消本次手动备份，原排期不变";
+
 pub async fn recover(db: &Db) -> Result<()> {
     db.run(|c|{
         let tx=c.transaction()?;
+        tx.execute("UPDATE schedules SET manual=0 WHERE manual=1 AND EXISTS(SELECT 1 FROM jobs WHERE kind='schedule_'||schedules.id AND stage='queued')",[])?;
         tx.execute("INSERT INTO audit(username,action,target,status)
           SELECT owner,kind,CAST(id AS TEXT),'failed' FROM jobs WHERE stage IN ('running','queued')",[])?;
         tx.execute("UPDATE jobs SET stage='interrupted',finished_at=unixepoch(),detail=detail || ' · 服务已重启，请核对实际状态'
           WHERE stage IN ('running','queued')",[])?;
-        tx.execute("UPDATE schedules SET running=0,attempt=0 WHERE running=1",[])?;
+        tx.execute("UPDATE schedules SET running=0,attempt=0,retry_job=NULL WHERE running=1",[])?;
         tx.commit()?;
         Ok(())
     }).await
@@ -108,18 +111,32 @@ pub async fn backup(State(db): State<Db>, Extension(user): Extension<User>) -> A
 }
 
 fn job(row: &rusqlite::Row) -> rusqlite::Result<Value> {
+    let stage = row.get::<_, String>(2)?;
+    let detail = row.get::<_, String>(5)?;
+    let status = if stage == "interrupted" && detail == CANCELLED {
+        "cancelled"
+    } else {
+        stage.as_str()
+    };
     Ok(
         json!({"task_id":row.get::<_,i64>(0)?,"kind":row.get::<_,String>(1)?,
-    "stage":row.get::<_,String>(2)?,"created_at":row.get::<_,i64>(3)?,
-    "finished_at":row.get::<_,Option<i64>>(4)?,"detail":row.get::<_,String>(5)?}),
+    "stage":status,"created_at":row.get::<_,i64>(3)?,
+    "finished_at":row.get::<_,Option<i64>>(4)?,"detail":detail,"retryable":status!="cancelled" && row.get::<_,bool>(6)?}),
     )
 }
-const SELECT: &str = "SELECT id,kind,stage,created_at,finished_at,detail FROM jobs";
+const SELECT: &str = "SELECT id,kind,stage,created_at,finished_at,detail,
+    CASE WHEN stage IN ('failed','interrupted') THEN EXISTS(
+      SELECT 1 FROM schedules s WHERE s.id=CAST(substr(jobs.kind,10) AS INTEGER)
+       AND jobs.kind='schedule_'||s.id AND s.attempt=0 AND s.running=0 AND s.manual=0
+       AND jobs.id=(SELECT MAX(j.id) FROM jobs j WHERE j.kind=jobs.kind)
+    ) ELSE 0 END FROM jobs";
 pub async fn list(State(db): State<Db>, Extension(user): Extension<User>) -> Api {
     user.admin()?;
     let list = db
         .run(|c| {
-            let mut stmt = c.prepare(&format!("{SELECT} ORDER BY id DESC LIMIT 50"))?;
+            let mut stmt = c.prepare(&format!(
+                "{SELECT} ORDER BY stage IN ('running','queued') DESC,id DESC LIMIT 50"
+            ))?;
             let rows = stmt
                 .query_map([], job)?
                 .collect::<rusqlite::Result<Vec<_>>>()?;

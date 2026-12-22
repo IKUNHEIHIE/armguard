@@ -31,9 +31,26 @@ pub struct Admin {
     pub revision: Option<String>,
 }
 
+#[derive(Clone, Default, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct SiteRules {
+    pub directives: String,
+    pub paths: Vec<PathRule>,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PathRule {
+    pub from: String,
+    pub to: String,
+    pub mode: String,
+}
+
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Request {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rules: Option<SiteRules>,
     pub action: String,
     pub domain: String,
     pub revision: Option<String>,
@@ -103,13 +120,21 @@ impl Request {
         (self.certificate_job()
             || matches!(
                 self.action.as_str(),
-                "create" | "update" | "toggle" | "remove" | "read" | "snapshot"
+                "create"
+                    | "update"
+                    | "rules"
+                    | "toggle"
+                    | "remove"
+                    | "read"
+                    | "snapshot"
+                    | "access_log"
+                    | "error_log"
             ))
             && domain_valid(&self.domain)
             && self
                 .route
                 .as_deref()
-                .is_none_or(|s| matches!(s, "plain" | "spa" | "php" | "socket"))
+                .is_none_or(|s| matches!(s, "plain" | "spa" | "html" | "php" | "socket"))
     }
 }
 

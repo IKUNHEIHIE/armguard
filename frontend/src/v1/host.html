@@ -1,4 +1,26 @@
-<article class="explorer">
+<article class="explorer" [class.dragging]="dragging()">
+ @if(remote()){
+  <ng-template agDialog="远程下载" width="540px" [pending]="busy()" (dismissed)="remote.set(false);source='';error.set('')">
+    <form (ngSubmit)="fetchUrl()">
+     <h2>远程下载</h2><p>由服务器下载至 /{{path}}。仅支持公网 HTTPS 直链，不跟随跳转。单文件上限 256 MiB，最长 3 分钟。</p>
+     <mat-form-field appearance="outline"><mat-label>下载地址</mat-label><input matInput name="url" type="url" autocomplete="off" required [ngModel]="source" (ngModelChange)="suggest($event)" [disabled]="busy()" placeholder="https://example.org/file.zip"></mat-form-field>
+     <mat-form-field appearance="outline"><mat-label>保存为</mat-label><input matInput name="filename" maxlength="255" required [(ngModel)]="saveAs" [disabled]="busy()"></mat-form-field>
+     @if(busy()){<mat-progress-bar mode="indeterminate"/>}
+     @if(error()){<p role="alert" class="alert">{{error()}}</p>}
+     <div class="controls"><button matButton="outlined" type="button" [disabled]="busy()" (click)="remote.set(false);source='';error.set('')">取消</button>
+       <button matButton="filled" [disabled]="busy()||!source||!saveAs.trim()">{{busy()?'正在下载…':'开始下载'}}</button></div>
+    </form>
+  </ng-template>
+ }
+ @if(preview();as pic){
+  <ng-template agDialog="图片预览" width="900px" (dismissed)="closePreview()">
+   <div class="title"><h2>{{pic.file.name}}</h2><button matButton="outlined" (click)="closePreview()">关闭</button></div>
+   <img style="display:block;max-width:100%;max-height:64dvh;margin:12px auto" [src]="pic.url" [alt]="pic.file.name" (error)="closePreview();error.set('图片格式无效或浏览器不支持')">
+   <div class="title"><small>{{format(pic.file.size)}}</small><button matButton="filled" [disabled]="busy()" (click)="download(pic.file)">下载原图</button></div>
+  </ng-template>
+ }
+ @if(dragging()){<div class="drop-hint" role="status">松开上传到 /{{path}}</div>}
+ <ag-host-editor [api]="api" [blocked]="busy()" (saved)="saved($event)"/>
  <div class="directories" role="group" aria-label="目录标签">
    @for(tab of tabs;track $index){
      <div [class.active]="activeTab===$index">
@@ -25,15 +47,16 @@
     <button matIconButton aria-label="输入路径" title="输入路径" (click)="editPath()" [disabled]="busy()"><svg viewBox="0 0 24 24"><path d="M3 20l1-5L16 3l5 5-12 12zM13 6l5 5"/></svg></button>
    }
    <button matIconButton aria-label="刷新目录" [disabled]="busy()" (click)="reload()"><svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2 6m2-13v7h-7"/></svg></button>
-   <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>搜索此目录，按回车确认</mat-label><input matInput type="search" [(ngModel)]="query" (keydown.enter)="find()" (search)="find()"></mat-form-field>
+   <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>搜索此目录 · / 聚焦，回车确认</mat-label><input matInput type="search" [(ngModel)]="query" (keydown.enter)="find()" (search)="find()"></mat-form-field>
    <button matButton="text" [disabled]="busy()" (click)="find()">搜索</button>
  </div>
  <div class="tools">
    @if(!bin){
     <input type="file" #picker hidden multiple [disabled]="busy()" (change)="upload(picker)">
     <button matButton="filled" [disabled]="busy()||!!transfer.paused()" title="单个文件最大 8 GiB，可暂停续传" (click)="picker.click()"><svg viewBox="0 0 24 24"><path d="M12 16V3m-6 6 6-6 6 6M4 15v5h16v-5"/></svg>上传文件</button>
+    <button matButton="outlined" [disabled]="busy()" (click)="error.set('');suggest('');remote.set(true)">远程下载</button>
     <button matButton="outlined" [disabled]="busy()" (click)="edit('mkdir')">新建目录</button>
-    <button matButton="outlined" [disabled]="busy()" (click)="edit('save')">新建文本</button>
+    <button matButton="outlined" [disabled]="busy()" (click)="newText()">新建文本</button>
     <button matButton="text" [disabled]="busy()" (click)="terminal.emit()" aria-label="打开工作区终端">工作区终端</button>
     @if(sourceName){<button matButton="text" [disabled]="busy()" (click)="fromWorkspace()">从工作区复制</button>}
    }
@@ -73,12 +96,17 @@
        <b>{{t.label}}</b>
        <div class="controls">
          @if(t.upload){<button matButton="outlined" [disabled]="!!transfer.stop()" (click)="transfer.stop.set('pause')">暂停</button>}
-         <button matButton="text" [disabled]="!!transfer.stop()" (click)="transfer.stop.set('cancel')">取消{{t.upload?'上传':'下载'}}</button>
+         @else if(t.size>4194304){<button matButton="outlined" [disabled]="!!transfer.stop()" (click)="transfer.toggleDownload()">{{transfer.held()?'继续下载':'暂停下载'}}</button>}
+         <button matButton="text" [disabled]="!!transfer.stop()" (click)="transfer.cancel()">取消{{t.upload?'上传':'下载'}}</button>
        </div>
      </div>
      <mat-progress-bar mode="determinate" [value]="100*t.offset/(t.size||1)" aria-label="宿主机传输进度"/>
-     <small>{{format(t.offset)}} / {{format(t.size)}} · {{format(t.speed)}}/s @if(transfer.stop()){ · 等待当前分片结束}</small>
+     <small>{{format(t.offset)}} / {{format(t.size)}} @if(transfer.held()){ · 已请求暂停，保留本页即可继续}@else{ · {{format(t.speed)}}/s @if(transfer.stop()){ · 等待当前分片结束}@else if(t.speed>0&&t.offset<t.size){ · 预计剩余 {{eta(t.size-t.offset,t.speed)}}}}</small>
    </div>
+ }@else if(batch();as b){
+   <div class="transfer-box"><div class="title"><b>批量处理 · {{b.done}} / {{b.total}}</b>
+     <button matButton="text" [disabled]="b.cancel" (click)="stopBatch()">{{b.cancel?'正在完成当前项':'停止剩余操作'}}</button>
+   </div><mat-progress-bar mode="determinate" [value]="100*b.done/b.total" aria-label="批量进度"/></div>
  }@else if(busy()){<mat-progress-bar mode="indeterminate" aria-label="宿主机操作中"/>}
  @if(transfer.paused();as job){
    <div class="transfer-box title">
@@ -120,14 +148,14 @@
   @for(f of visible();track f.id||f.name){
     @let normal = f.kind==='file';
     @let blocked = f.kind==='special'||(!path&&['sys','dev','proc'].includes(f.name));
-    <div class="entry row-grid" [class.checked]="chosen.has(f.name)">
+    <div class="entry row-grid" (contextmenu)="contextMenu($event,f)" [class.checked]="chosen.has(f.name)">
       @if(!bin){<input type="checkbox" [attr.aria-label]="'选择 '+f.name" [checked]="chosen.has(f.name)" [disabled]="busy()||!movable(f)" (change)="choose(f.name)">}@else{<span></span>}
-      <button class="filename" [disabled]="busy()||bin||blocked||(normal&&f.size>49152)" (click)="open(f)" [title]="f.link||f.name">
+      <button class="filename" [disabled]="busy()||bin||blocked||(normal&&f.size>1048576&&!imageType(f))" (click)="open(f)" [title]="f.link||f.name">
         <svg viewBox="0 0 24 24" [attr.data-type]="f.kind" aria-hidden="true"><path [attr.d]="art[f.kind]"/></svg>
         <span><b>{{f.name}}</b>
         @if(f.kind==='link'){<small>→ {{f.link||'目标不存在'}}</small>}
         @else if(blocked){<small>系统设备</small>}
-        @else if(normal&&f.size>49152){<small>请下载后查看</small>}
+        @else if(normal&&f.size>1048576&&!imageType(f)){<small>请下载后查看</small>}
         <small class="compact">{{f.mode}} · {{owner(f)}} · {{f.dir?'目录':format(f.size)}} · {{f.modified*1000|date:'MM-dd HH:mm'}}</small>
         </span>
       </button>
@@ -139,7 +167,7 @@
       <span class="modified">{{f.modified*1000|date:'yyyy-MM-dd HH:mm'}}</span>
       <div class="ops">
        @if(bin){
-         <button matButton="text" [disabled]="busy()" (click)="edit('recover',f.name,'',f.id)">恢复</button>
+         <button matButton="text" [disabled]="busy()" (click)="edit('recover',f.name,f.id)">恢复</button>
        }@else if(!blocked){
          @if(normal){<button matButton="text" [disabled]="busy()" (click)="download(f)">下载</button>}
          @else if(f.dir){<button matButton="text" [disabled]="busy()" (click)="open(f)">进入</button>}
@@ -155,10 +183,12 @@
    @else{<ag-empty scene="folder" heading="目录为空" hint="上传文件或新建目录。"/>}
   }}
   </div>
+  <span id="host-context" class="context-target" #context="matMenuTrigger" [matMenuTriggerFor]="actions"></span>
   <mat-menu #actions="matMenu" class="file-actions">
     <ng-template matMenuContent let-f="file">
       @if(f.kind==='file'){
-       @if(f.size<=49152){<button mat-menu-item (click)="open(f)">编辑</button>}
+       @if(imageType(f)){<button mat-menu-item (click)="open(f)">预览图片</button>}
+       @else if(f.size<=1048576){<button mat-menu-item (click)="open(f)">编辑</button>}
        @if(f.name.toLowerCase().endsWith('.zip')){<button mat-menu-item (click)="compress(true,f)">解压</button>}
       }
       @if(f.dir&&(path==='www/wwwroot'||path.startsWith('www/wwwroot/'))){
@@ -208,20 +238,14 @@
  }
  @if(mode();as m){
   <ng-template [agDialog]="titles[m]" width="680px" [pending]="busy()||changed" (dismissed)="mode.set(null)">
-   <form (ngSubmit)="save(m)" (keydown.control.s)="$event.preventDefault();save(m)">
+   <form (ngSubmit)="save(m)" (keydown.control.s)="$event.preventDefault();save(m)" (keydown.meta.s)="$event.preventDefault();save(m)">
     <h2><ag-dialog-icon kind="file"/>{{titles[m]}}</h2>
     <small>/{{path}}{{path?'/':''}}{{original}}</small>
-    @if(m==='save'){<small>UTF-8 · 最大 48 KiB · {{revision?'保留原属主和普通权限位':path.startsWith('www/wwwroot/')?'站点静态文件默认可公开访问':'新文件默认仅 root 可读写'}}</small>}
-    @if(m==='move'||m==='copy'){<p>填写以 / 开头的完整目标路径，包含名称。上级目录须已存在，同名项目不会被覆盖。</p>}
-    @if(!revision||m==='recover'){<mat-form-field appearance="outline"><mat-label>{{m==='rename'?'新名称':m==='move'||m==='copy'?'目标路径':m==='recover'?'恢复名称':'名称'}}</mat-label><input matInput required name="filename" [(ngModel)]="name"></mat-form-field>}
-    @if(m==='save'){
-     <mat-form-field appearance="outline"><mat-label>文本内容</mat-label><textarea matInput rows="10" name="content"  [(ngModel)]="body"></textarea></mat-form-field>
-    }
+    <mat-form-field appearance="outline"><mat-label>{{m==='rename'?'新名称':m==='recover'?'恢复名称':'名称'}}</mat-label><input matInput required name="filename" [(ngModel)]="name"></mat-form-field>
     @if(error()){<p class="alert" role="alert">{{error()}}</p>}
     <div class="controls">
      <button type="button" matButton="text" [disabled]="busy()" (click)="cancel()">{{changed?'放弃修改':'关闭'}}</button>
-     @if(m==='save'){<button type="button" matButton="outlined" [disabled]="busy()||!name" (click)="workspace()">另存到工作区</button>}
-     <button matButton="filled" [disabled]="busy()||!name||(!changed&&m!=='recover')">{{m==='recover'?'确认恢复':m==='move'?'确认移动':m==='copy'?'确认复制':'确认保存'}}</button>
+     <button matButton="filled" [disabled]="busy()||!name||(!changed&&m!=='recover')">{{m==='recover'?'确认恢复':'确认保存'}}</button>
     </div>
    </form>
   </ng-template>

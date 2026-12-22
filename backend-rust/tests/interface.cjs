@@ -24,10 +24,10 @@ async function run(){
     await page.getByText('系统信息',{exact:true}).waitFor()
     await click('网站与证书')
     await page.getByText('网站管理',{exact:true}).waitFor()
-    for(const tab of ['文件','网站','应用商店','安全','监控','备份','Docker','数据库','服务','终端','任务','日志','账户','概览']){
+    for(const tab of ['文件','网站','应用商店','设置','监控','备份','Docker','数据库','终端','任务','日志','账户','概览']){
       await click(tab)
       await page.locator('main h1').first().waitFor()
-      if(['文件','网站','应用商店','安全','监控','备份','Docker','数据库','服务','任务','日志','账户'].includes(tab)){
+      if(['文件','网站','应用商店','设置','监控','备份','Docker','数据库','任务','日志','账户'].includes(tab)){
         await page.waitForTimeout(950)
         await shot('desktop-'+tab)
       }
@@ -43,14 +43,14 @@ async function run(){
     await page.setViewportSize({width:390,height:844})
     await page.locator('nav').waitFor({state:'hidden'})
     await shot('mobile')
-    for(const tab of ['概览','网站','应用商店','安全','监控','备份','Docker','数据库','文件','终端','服务','任务','日志','账户']){
+    for(const tab of ['概览','网站','应用商店','设置','监控','备份','Docker','数据库','文件','终端','任务','日志','账户']){
       await click('切换导航')
       await page.locator('nav').waitFor()
       if(tab==='概览'){await page.waitForTimeout(450);await shot('drawer')}
       await click(tab)
       await page.locator('nav').waitFor({state:'hidden'})
       await page.waitForTimeout(700)
-      if(['任务','日志','文件','网站','应用商店','安全','监控','备份','Docker','服务','账户'].includes(tab))await shot('mobile-'+tab)
+      if(['任务','日志','文件','网站','应用商店','设置','监控','备份','Docker','账户'].includes(tab))await shot('mobile-'+tab)
       assert.ok(await page.locator('mat-sidenav-content').evaluate(e=>e.scrollWidth<=e.clientWidth+1),tab)
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),tab)
     }

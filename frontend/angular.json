@@ -87,6 +87,9 @@
         "serve": {
           "builder": "@angular-devkit/build-angular:dev-server",
           "configurations": {
+            "armguard-v1": {
+              "buildTarget": "armguard-frontend:build:armguard-v1"
+            },
             "production": {
               "buildTarget": "armguard-frontend:build:production"
             },

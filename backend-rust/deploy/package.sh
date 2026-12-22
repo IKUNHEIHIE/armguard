@@ -25,10 +25,16 @@ install -m 0755 "$build_dir"/armv7-unknown-linux-gnueabihf/release/armguard-ops 
 main=$(grep -oE 'main-[A-Z0-9]+\.js' "$ARMGUARD_WEB_DIR/index.html")
 [[ $main =~ ^main-[A-Z0-9]+\.js$ ]]
 for arch in arm64 amd64 armv7; do
-    case $arch in arm64) machine=AArch64 ;; amd64) machine='Advanced Micro Devices X86-64' ;; armv7) machine=ARM ;; esac
+    case $arch in
+        arm64) machine=AArch64; strip_tool=strip ;;
+        amd64) machine='Advanced Micro Devices X86-64'; strip_tool=x86_64-linux-gnu-strip ;;
+        armv7) machine=ARM; strip_tool=arm-linux-gnueabihf-strip ;;
+    esac
     for bin in armguard armguard-web armguard-ops; do
         header=$(LC_ALL=C readelf -h "$out/$bin-$arch")
         grep -Eq "Machine: +$machine$" <<<"$header" || { echo "Wrong architecture: $bin-$arch" >&2; exit 1; }
+        # Some builders retain the symbol table with per-package Cargo profiles.
+        "$strip_tool" --strip-all "$out/$bin-$arch"
     done
     grep -aFq "$main" "$out/armguard-$arch" || { echo "Stale frontend: $arch" >&2; exit 1; }
 done

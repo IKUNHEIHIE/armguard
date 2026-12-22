@@ -1,4 +1,4 @@
-<div class="title"><h1>面板安全</h1><button matButton="outlined" [disabled]="busy()||!!changed" (click)="request()">刷新</button></div>
+<div class="title"><h2>登录与账号</h2><button matButton="outlined" [disabled]="busy()||!!changed" (click)="request()">刷新</button></div>
 @if(busy()){<mat-progress-bar mode="indeterminate" aria-label="安全设置"/>}
 @if(error()&&!creating()){<p role="alert" class="alert">{{error()}}</p>}
 @if(notice()){<p role="status" class="notice">{{notice()}}</p>}

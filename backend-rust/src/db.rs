@@ -18,6 +18,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/006_monitor.sql"),
     include_str!("../migrations/007_site_backups.sql"),
     include_str!("../migrations/008_calendar.sql"),
+    include_str!("../migrations/009_offsite_retries.sql"),
 ];
 
 #[derive(Clone)]

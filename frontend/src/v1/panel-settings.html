@@ -1,0 +1,64 @@
+<div class="title">
+  <h1>面板设置</h1>
+  <div class="switch" role="group" aria-label="面板设置分类">
+    @for(name of tabs;track name){<button matButton="text" [class.chosen]="tab===$index" [attr.aria-pressed]="tab===$index" [disabled]="busy()" (click)="select($index)">{{name}}</button>}
+  </div>
+</div>
+<ag-security [hidden]="tab!==0" [api]="api"/>
+@if(tab!==0){
+  @if(busy()){<mat-progress-bar mode="indeterminate" aria-label="处理面板设置"/>}
+  @if(error()){<p class="alert" role="alert">{{error()}}</p>}
+  @if(note()){<p class="notice" role="status">{{note()}}</p>}
+  @if(tab===1){
+    <div class="layout">
+      <article>
+        <div class="title"><h2>当前访问</h2><button matButton="text" (click)="load()" [disabled]="busy()">刷新</button></div>
+        <b class="target">{{current}}</b>
+        @if(info();as s){
+          <p>受保护的面板域名</p><b>{{s.panel||'尚未配置'}}</b>
+          <p>本机面板端口 {{s.port||'未启用'}} · 终端端口 {{s.terminal||'未启用'}}</p>
+          @if(s.entry;as e){<p>附加入口</p><a class="target" [href]="url(e)" rel="noopener noreferrer" target="_blank">{{url(e)}} ↗</a>}
+        }
+      </article>
+      @if(info();as s){
+        <form (ngSubmit)="apply()">
+          <h2>附加 HTTPS 入口</h2>
+          @if(s.nginx){
+            <p>保留原访问地址。使用已解析到本机、且在 /etc/letsencrypt/live/ 下已有匹配证书的专用域名。</p>
+            <div class="address">
+              <mat-form-field appearance="outline"><mat-label>访问域名</mat-label><input matInput name="host" required spellcheck="false" [(ngModel)]="domain" [disabled]="busy()"></mat-form-field>
+              <mat-form-field appearance="outline"><mat-label>HTTPS 端口</mat-label><input matInput name="port" required type="number" min="1024" max="65535" [(ngModel)]="port" [disabled]="busy()"></mat-form-field>
+            </div>
+            <small>不会自动更改防火墙和云安全组。端口冲突或本机 HTTPS 检查失败会回退。</small>
+            <div class="controls">
+              @if(s.entry){<button type="button" matButton="text" class="danger" [disabled]="busy()" (click)="apply(true)">移除附加入口</button>}
+              <button matButton="filled" [disabled]="busy()||!domain.trim()||!port">保存入口</button>
+            </div>
+          }@else{<p>请先在应用商店安装并启动 Nginx。</p>}
+        </form>
+      }
+    </div>
+  }@else{
+    <article>
+      <h2>ArmGuard {{info()?.version}}</h2>
+      <p>手动检查时读取 GitHub 最新正式版。确认升级后将再次核验版本和校验值。</p>
+      <div class="inline"><button matButton="filled" [disabled]="busy()" (click)="check()">检查更新</button>
+      <a matButton="outlined" href="https://github.com/IKUNHEIHIE/armguard/releases" target="_blank" rel="noopener noreferrer">发布记录 ↗</a></div>
+      @if(progress();as s){
+        @if(s.state==='running'){<p role="status">正在升级 {{s.version}}，面板可能短暂断开，请稍候…</p><mat-progress-bar mode="indeterminate"/>}
+        @if(s.state==='failed'){<p role="alert">上次升级 {{s.version}} 未完成。请核对当前版本，使用 sudo journalctl -u armguard-online-update 查看原因。</p>}
+        @if(s.state==='success'){<p>上次升级已完成 · {{s.version}} <a href="/">重新加载面板</a></p>}
+      }
+      @if(release();as r){
+        <p class="notice" role="status">最新正式版 {{r.version}} · {{r.newer?'可升级':'无需升级'}}</p>
+        @if(r.newer&&r.url&&r.hash){
+          <p>升级前自动校验安装包和保存快照。新版本启动检查失败时自动恢复。</p>
+          <button matButton="filled" [disabled]="busy()||progress()?.state==='running'" (click)="upgrade(r)">在线升级</button>
+          <p>也可以在 SSH 中手动执行以下命令。</p>
+          <pre>sudo armguard check-update {{r.url}} {{r.hash}}</pre>
+          <pre>sudo armguard update {{r.url}} {{r.hash}}</pre>
+        }
+      }
+    </article>
+  }
+}

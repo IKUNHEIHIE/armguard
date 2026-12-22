@@ -15,6 +15,7 @@ on:
       - '.github/workflows/linux.yml'
       - 'install.sh'
       - 'package.json'
+      - 'package-lock.json'
       - 'frontend/src/api/system.ts'
       - '.gitattributes'
 
@@ -38,6 +39,19 @@ jobs:
             echo "::error::Expected $tag, got $GITHUB_REF_NAME"
             exit 1
           fi
+          python3 - "$tag" <<'PY'
+          import json, pathlib, sys, tomllib
+          version = sys.argv[1][1:]
+          packages = tomllib.loads(pathlib.Path("backend-rust/Cargo.lock").read_text())["package"]
+          if [p["version"] for p in packages if p["name"] == "armguard"] != [version]:
+              sys.exit("Version mismatch in backend-rust/Cargo.lock")
+          for directory in (pathlib.Path("."), pathlib.Path("frontend")):
+              for filename in ("package.json", "package-lock.json"):
+                  path = directory / filename
+                  manifest = json.loads(path.read_text())
+                  if manifest["version"] != version or (filename == "package-lock.json" and manifest["packages"][""]["version"] != version):
+                      sys.exit(f"Version mismatch in {path}")
+          PY
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@v4
         with:
@@ -103,12 +117,31 @@ jobs:
           sudo env AG_DISPOSABLE=yes bash backend-rust/tests/upgrade-smoke.sh
           echo "Ubuntu AMD64 passed installation, login, transfer, rollback and upgrade." >> "$GITHUB_STEP_SUMMARY"
 
+  migration:
+    if: github.event_name == 'workflow_dispatch' || github.ref_type == 'tag'
+    needs: linux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v5
+        with:
+          name: linux-release
+          path: backend-rust/release
+      - name: Verify migration from the published 1.0.0 package
+        run: |
+          (cd backend-rust/release && sha256sum --strict -c release-manifest.sha256)
+          sudo env AG_DISPOSABLE=yes bash backend-rust/tests/upgrade-from-stable.sh
+          echo "Verified upgrade from 1.0.0, recovery after failed activation and persisted schedules." >> "$GITHUB_STEP_SUMMARY"
+
   publish:
     if: github.event_name == 'push' && github.ref_type == 'tag' && !github.event.deleted
     concurrency:
       group: armguard-release-${{ github.ref }}
       cancel-in-progress: false
-    needs: [linux, amd64]
+    needs: [linux, amd64, migration]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:

@@ -1,6 +1,10 @@
 //! Called exclusively by the local root management socket.
 use super::{domain_valid, failure, run, text, Result, BAD};
 use crate::protocol::Admin;
+#[path = "module_settings.rs"]
+mod module_settings;
+#[path = "release_info.rs"]
+mod release_info;
 #[path = "system_files.rs"]
 pub(super) mod system_files;
 use serde_json::{json, Value};
@@ -322,41 +326,21 @@ fn files(r: Admin) -> Result<Value> {
 fn active(name: &str) -> bool {
     run("/usr/bin/systemctl", &["is-active", "--quiet", name])
 }
-fn ready(name: &str) -> bool {
-    match name {
-        "web" => {
-            active("armguard-web.socket")
-                && active("nginx.service")
-                && Path::new(super::POLICY).is_file()
-        }
-        "docker" => active("armguard-ops.socket") && active("docker.service"),
-        "mysql" | "postgres" => {
-            Path::new(&format!("/etc/armguard-v1/engines/{name}")).is_file()
-                && active("armguard-ops.socket")
-                && active("docker.service")
-                && text(
-                    "/usr/bin/timeout",
-                    &[
-                        "3",
-                        "/usr/bin/docker",
-                        "inspect",
-                        "--format",
-                        "{{.State.Running}}",
-                        &format!("ag-engine-{name}"),
-                    ],
-                )
-                .is_some_and(|s| s.trim() == "true")
-        }
-        _ => false,
-    }
-}
+#[path = "module_lifecycle.rs"]
+mod lifecycle;
+pub(super) use lifecycle::ready;
+
 pub fn handle(r: Admin) -> Result<Value> {
-    if r.op == "modules" {
-        let running = active("armguard-init.service");
-        let last = fs::read_to_string("/run/armguard-init.result").unwrap_or_default();
-        return Ok(
-            json!({"web":ready("web"),"docker":ready("docker"),"mysql":ready("mysql"),"postgres":ready("postgres"),"running":running,"last":last.trim(),"panel":fs::read(super::POLICY).ok().and_then(|b|serde_json::from_slice::<Value>(&b).ok()).and_then(|v|v["panel"].as_str().map(str::to_owned))}),
-        );
+    match r.op.as_str() {
+        "module_info" | "module_change" => return module_settings::handle(r),
+        "panel_release" => return release_info::latest(),
+        "panel_update" => return release_info::start(&r.name, &r.target),
+        "update_status" => return Ok(release_info::status()),
+        "panel_access" => return super::panel_access::handle(r),
+        "modules" => return Ok(lifecycle::inventory()),
+        "module_progress" => return Ok(lifecycle::progress()),
+        "module_service" => return lifecycle::service(&r.name, &r.scope),
+        _ => {}
     }
     if r.op == "initialize" {
         if !matches!(r.name.as_str(), "web" | "docker" | "mysql" | "postgres") {
@@ -381,7 +365,6 @@ pub fn handle(r: Admin) -> Result<Value> {
             &[
                 "--quiet",
                 "--collect",
-                "--no-block",
                 "--unit=armguard-init",
                 "--property=RuntimeMaxSec=1200",
                 "/bin/bash",

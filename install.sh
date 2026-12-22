@@ -4,7 +4,7 @@ set -euo pipefail
 root=$(cd "$(dirname "$0")" && pwd)
 if [[ $# != 3 || ! $1 =~ ^(check|install|upgrade)$ ]]; then
     cat <<'HELP'
-ArmGuard 1.0 · Rust
+ArmGuard 1.x · Rust
   sudo bash install.sh check FILE_OR_HTTPS SHA256
   sudo bash install.sh install FILE_OR_HTTPS SHA256
   sudo bash install.sh upgrade FILE_OR_HTTPS SHA256

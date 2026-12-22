@@ -87,6 +87,13 @@ async fn session(db: Db, mut socket: WebSocket) {
     else {
         return;
     };
+    let (token, container) = match token.split_once('\n') {
+        Some((token, id)) if id.len() == 64 && id.bytes().all(|b| b.is_ascii_hexdigit()) => {
+            (token.to_owned(), Some(id.to_owned()))
+        }
+        Some(_) => return,
+        None => (token.to_string(), None),
+    };
     let Ok(user) = auth::authenticate(&db, token.as_str()).await else {
         return;
     };
@@ -98,8 +105,10 @@ async fn session(db: Db, mut socket: WebSocket) {
         return;
     };
     let name = user.name.clone();
+    let target = container.clone().unwrap_or_else(|| "workspace".into());
+    let opened = target.clone();
     if db
-        .run(move |c| audit(c, &name, "terminal_open", "workspace", "success"))
+        .run(move |c| audit(c, &name, "terminal_open", &opened, "success"))
         .await
         .is_err()
     {
@@ -111,12 +120,19 @@ async fn session(db: Db, mut socket: WebSocket) {
     let (resize, sizes) = mpsc::channel(8);
     // Keep the spawning thread alive for the lifetime of the sandbox. Dropping
     // the resize handle signals teardown even if a PTY write is blocked.
-    let worker = tokio::task::spawn_blocking(move || {
-        let _slot = slot;
-        if let Err(err) = shell(workspace, output, input, sizes) {
-            eprintln!("terminal startup: {err}");
-        }
-    });
+    let worker = if let Some(id) = container {
+        tokio::spawn(async move {
+            let _slot = slot;
+            let _ = container_shell(&id, output, input, sizes).await;
+        })
+    } else {
+        tokio::task::spawn_blocking(move || {
+            let _slot = slot;
+            if let Err(err) = shell(workspace, output, input, sizes) {
+                eprintln!("terminal startup: {err}");
+            }
+        })
+    };
     let mut check = interval(Duration::from_secs(2));
     let mut last = Instant::now();
     let mut started = false;
@@ -153,11 +169,53 @@ async fn session(db: Db, mut socket: WebSocket) {
     let _ = worker.await;
     let status = if started { "success" } else { "failed" };
     let _ = db
-        .run(move |c| audit(c, &user.name, "terminal_close", "workspace", status))
+        .run(move |c| audit(c, &user.name, "terminal_close", &target, status))
         .await;
     let _ = socket.send(Message::Close(None)).await;
 }
 
+// Only the broker has Docker access. The browser never selects an executable.
+async fn container_shell(
+    id: &str,
+    output: mpsc::Sender<Vec<u8>>,
+    mut input: mpsc::Receiver<Vec<u8>>,
+    mut sizes: mpsc::Receiver<Size>,
+) -> io::Result<()> {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let path = std::env::var_os("ARMGUARD_OPS_SOCKET").ok_or(io::ErrorKind::NotConnected)?;
+    let mut stream = tokio::net::UnixStream::connect(path).await?;
+    stream
+        .write_all(
+            format!("{{\"engine\":\"docker\",\"action\":\"shell\",\"id\":\"{id}\"}}\n").as_bytes(),
+        )
+        .await?;
+    if timeout(Duration::from_secs(8), stream.read_u8()).await?? != 1 {
+        return Ok(());
+    }
+    let mut buf = [0; 8192];
+    loop {
+        let frame = tokio::select! {
+            n=stream.read(&mut buf)=>{
+                let n=n?;
+                if n==0||output.send(buf[..n].to_vec()).await.is_err(){break}
+                continue
+            }
+            bytes=input.recv()=>{
+                let Some(bytes)=bytes else{break};
+                if bytes.is_empty(){continue}
+                let mut frame=(bytes.len() as u32).to_be_bytes().to_vec();
+                frame.extend(bytes);frame
+            }
+            size=sizes.recv()=>{
+                let Some(size)=size else{break};
+                let mut frame=vec![0;4];
+                frame.extend(size.pty().rows.to_be_bytes());frame.extend(size.pty().cols.to_be_bytes());frame
+            }
+        };
+        timeout(Duration::from_secs(3), stream.write_all(&frame)).await??;
+    }
+    Ok(())
+}
 fn shell(
     workspace: PathBuf,
     output: mpsc::Sender<Vec<u8>>,

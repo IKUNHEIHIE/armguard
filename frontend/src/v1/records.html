@@ -13,7 +13,7 @@
         <mat-label>状态</mat-label>
         <select matNativeControl [(ngModel)]="state" (ngModelChange)="search()">
           <option value="">全部状态</option>
-          @for(s of audit?['success','failed','blocked']:['running','done','failed','queued','interrupted'];track s){
+          @for(s of audit?['success','failed','blocked']:['running','done','failed','queued','interrupted','cancelled'];track s){
             <option [value]="s">{{stages[s]}}</option>
           }
         </select>

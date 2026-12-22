@@ -7,7 +7,7 @@
   <div class="brand"><img width="37" height="40" src="favicon.svg" alt="">ArmGuard</div>
   @if(user();as account){
     <nav aria-label="主导航">@for(t of tabs;track t){
-      @if(t==='概览'||t==='网站'||t==='任务'){<small>{{t==='概览'?'工作台':t==='网站'?'应用与服务':'管理'}}</small>}
+      @if(t==='概览'||t==='网站'||t==='任务'){<small>{{t==='概览'?'工作台':t==='网站'?'应用与数据':'管理'}}</small>}
       <button matButton="text" [attr.data-tab]="t" [class.current]="tab()===t" [attr.aria-current]="tab()===t?'page':null" [disabled]="busy()" (click)="open(t)">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path [attr.d]="icons[t]"/></svg>{{t}}
       </button>
@@ -33,6 +33,7 @@
     <span class="connection" [class.down]="offline()">{{offline()?'连接中断':'已连接'}}</span>
     <span class="machine" [title]="host()?.hostname||''">{{host()?.hostname}}</span>
     @if(user()?.role==='admin'){
+      <ag-task-center [api]="webApi" [jobs]="feed.rows()" [loaded]="feed.loaded()" [failed]="feed.failed()" (refresh)="feed.refresh()" (history)="showJobs()"/>
       <ag-notifications [inbox]="inbox()" [failed]="noticeFailed()" [api]="webApi"
         (refresh)="checkNotices(true)" (readThrough)="readNotices($event)"/>
     }
@@ -106,7 +107,7 @@
     </div>
     <form class="login" (ngSubmit)="login()">
       <h1>登录服务器</h1>
-      <div class="login-host"><svg viewBox="0 0 24 24" aria-hidden="true"><path [attr.d]="icons['服务']"/></svg>{{loginHost}}</div>
+      <div class="login-host"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h18v7H3zM3 14h18v7H3zM7 6.5h1M7 17.5h1"/></svg>{{loginHost}}</div>
       <mat-form-field appearance="outline"><mat-label>用户名</mat-label>
         <svg matIconPrefix viewBox="0 0 24 24" aria-hidden="true"><path [attr.d]="icons['账户']"/></svg>
         <input matInput required name="username" [readOnly]="dirty" [(ngModel)]="username" autocomplete="username" autocapitalize="none" spellcheck="false">
@@ -121,7 +122,7 @@
         @if(capsLock()){<mat-hint role="status">大写锁定已开启</mat-hint>}
       </mat-form-field>
       <mat-form-field appearance="outline"><mat-label>动态码或恢复码（可选）</mat-label>
-        <svg matIconPrefix viewBox="0 0 24 24" aria-hidden="true"><path [attr.d]="icons['安全']"/></svg>
+        <svg matIconPrefix viewBox="0 0 24 24" aria-hidden="true"><path [attr.d]="icons['设置']"/></svg>
         <input matInput name="otp" autocomplete="one-time-code" autocapitalize="none" spellcheck="false" maxlength="32" [(ngModel)]="otp">
       </mat-form-field>
       @if(error()){<p class="alert" role="alert">{{error()}}</p>}
@@ -150,7 +151,7 @@
   @for(view of [tab()];track view){
   <div class="ag-page" [attr.data-page]="view">
   @switch(view){
-    @case('备份'){<ag-backups [api]="webApi" [preset]="resourcePreset" (plan)="open('任务',null,'',$event)"/>}
+    @case('备份'){@defer (on immediate){<ag-backups [api]="webApi" [preset]="resourcePreset" (plan)="open('任务',null,'',$event)"/>}@error{<p class="alert">页面加载失败，请刷新后重试。</p>}}
     @case('监控'){<ag-monitor [api]="webApi"/>}
     @case('概览'){
       <div class="title overview-title"><h1>主机概览</h1><div class="inline">@if(data();as d){<small>最近采样 {{d.timestamp|date:'HH:mm:ss'}}</small>}
@@ -171,9 +172,9 @@
          </div>
          <div class="setup-grid">
           <section>
-           <b><svg viewBox="0 0 24 24" aria-hidden="true"><path [attr.d]="icons['安全']"/></svg>管理员账户</b>
+           <b><svg viewBox="0 0 24 24" aria-hidden="true"><path [attr.d]="icons['设置']"/></svg>管理员账户</b>
            <p>{{s.initial?'设置自己的密码，修改后需重新登录。':'已更换初始密码，可继续设置二次验证。'}}</p>
-           <button [matButton]="s.initial?'filled':'outlined'" [disabled]="busy()" (click)="open(s.initial?'账户':'安全')">{{s.initial?'修改初始密码':'安全设置'}}</button>
+           <button [matButton]="s.initial?'filled':'outlined'" [disabled]="busy()" (click)="open(s.initial?'账户':'设置')">{{s.initial?'修改初始密码':'安全设置'}}</button>
           </section>
           <section>
            <b><svg viewBox="0 0 24 24" aria-hidden="true"><path [attr.d]="icons['备份']"/></svg>面板备份</b>
@@ -181,9 +182,9 @@
            <button [matButton]="!s.initial&&!s.backup?'filled':'outlined'" [disabled]="busy()" (click)="open('备份')">备份与恢复</button>
           </section>
           <section>
-           <b><svg viewBox="0 0 24 24" aria-hidden="true"><path [attr.d]="icons['服务']"/></svg>服务 <small>可选</small></b>
-           <p>{{!s.modules?'系统管理未连接，请在服务器运行 armguard doctor。':s.modules.running?'正在初始化，可前往服务页查看进度。':s.modules.web||s.modules.docker||s.modules.mysql||s.modules.postgres?'已启用 '+(s.modules.web?'网站 ':'')+(s.modules.docker?'Docker ':'')+(s.modules.mysql?'MySQL ':'')+(s.modules.postgres?'PostgreSQL':''):'已内置 SQLite，可按需安装网站服务、Docker 等。'}}</p>
-           <button matButton="outlined" [disabled]="busy()" (click)="open('服务')">管理服务</button>
+           <b><svg viewBox="0 0 24 24" aria-hidden="true"><path [attr.d]="icons['应用商店']"/></svg>安装应用 <small>可选</small></b>
+           <p>{{!s.modules?'系统管理未连接，请在服务器运行 armguard doctor。':s.modules.running?'安装中，可前往应用商店查看进度。':s.modules.web||s.modules.docker||s.modules.mysql||s.modules.postgres?'已启用 '+(s.modules.web?'网站 ':'')+(s.modules.docker?'Docker ':'')+(s.modules.mysql?'MySQL ':'')+(s.modules.postgres?'PostgreSQL':''):'按需安装 Nginx、MySQL、PostgreSQL 或 Docker。'}}</p>
+           <button matButton="outlined" [disabled]="busy()" (click)="open('应用商店')">打开应用商店</button>
           </section>
          </div>
         }@else if(checking()){<mat-progress-bar mode="indeterminate" aria-label="检查安装状态"/>}
@@ -239,7 +240,7 @@
         </section>
       }}
     }
-    @case('终端'){<ag-terminal [token]="token"></ag-terminal>}
+    @case('终端'){@defer (on immediate){<ag-terminal [token]="token"></ag-terminal>}@error{<p class="alert">页面加载失败，请刷新后重试。</p>}}
     @case('文件'){
       <div class="title file-title">
         <h1>文件管理</h1>
@@ -371,43 +372,23 @@
       }
     }
     }
-    @case('网站'){<ag-websites (backups)="open('备份')" (files)="open('文件',null,$event)" (configure)="open('服务')" [publishDirectory]="workspaceSource" [bindPort]="bindPort" [api]="webApi" [source]="revision&&!dirty?content:''"></ag-websites>}
-    @case('应用商店'){<ag-store (bindPort)="open('网站',$event)" [api]="webApi"/>}
-    @case('Docker'){<ag-resources (bindPort)="open('网站',$event)" (configure)="open('服务')" [api]="webApi" [docker]="true"></ag-resources>}
-    @case('数据库'){<ag-resources (configure)="open('服务')" [api]="webApi" [request]="hostRequest" [importPath]="workspaceSource"></ag-resources>}
-    @case('服务'){
-      <div class="title"><h1>服务管理</h1><button matButton="outlined" [disabled]="busy()" (click)="open('服务')">刷新预览</button></div>
-      <ag-initialize [api]="webApi"/>
-      <ag-services [api]="webApi"/>
-      <section class="services">
-        <article><h2>静态页面预览</h2>
-          @if(siteError()){<p>{{siteError()}}</p>}@else{
-            <p>使用文件页中当前打开的已保存文本。预览仅在服务器本机 18090 端口提供，脚本禁用。</p>
-            <small>来源文件 · {{revision?name:'请先打开文件'}}</small>
-            <div class="inline"><mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>页面名称</mat-label><input matInput aria-label="页面名称" [(ngModel)]="siteName"></mat-form-field><button matButton="filled" [disabled]="busy()||!siteName||dirty||!revision" (click)="publish()">发布</button></div>
-            @for(s of sites();track s.name){<div class="item"><b>{{s.path}}</b><button matButton="outlined" [disabled]="busy()" (click)="unpublish(s.name)">下线</button></div>}
-          }
-        </article>
-        <article><h2>主机诊断</h2><p>以面板用户查看内核、运行时长、内存与磁盘用量。</p>
-          <div class="inline">@for(cmd of ['uname','uptime','free','df'];track cmd){
-            <button matButton="outlined" (click)="diagnose(cmd)" [disabled]="busy()">{{cmd}}</button>
-          }</div>
-          @if(diagnostic()){<pre>{{diagnostic()}}</pre>}
-        </article>
-      </section>
-    }
+    @case('网站'){@defer (on immediate){<ag-websites (store)="open('应用商店')" (backups)="open('备份')" (files)="open('文件',null,$event)" (configure)="openStore('web')" [publishDirectory]="workspaceSource" [bindPort]="bindPort" [api]="webApi" [source]="revision&&!dirty?content:''"></ag-websites>}@error{<p class="alert">页面加载失败，请刷新后重试。</p>}}
+    @case('应用商店'){@defer (on immediate){<ag-store [focusModule]="moduleTarget" (bindPort)="open('网站',$event)" [api]="webApi"/>}@error{<p class="alert">页面加载失败，请刷新后重试。</p>}}
+    @case('Docker'){@defer (on immediate){<ag-resources (bindPort)="open('网站',$event)" (configure)="openStore('docker')" [api]="webApi" [docker]="true" [token]="token"></ag-resources>}@error{<p class="alert">页面加载失败，请刷新后重试。</p>}}
+    @case('数据库'){@defer (on immediate){<ag-resources (configure)="openStore($event)" [api]="webApi" [request]="hostRequest" [importPath]="workspaceSource"></ag-resources>}@error{<p class="alert">页面加载失败，请刷新后重试。</p>}}
     @case('任务'){
       <div class="title"><h1>计划任务</h1><button matButton="outlined" (click)="open('备份')">备份与恢复</button></div>
       <div class="switch">
         <button matButton="text" [class.chosen]="!taskHistory" [attr.aria-pressed]="!taskHistory" (click)="showHistory(false)">定时备份</button>
         <button matButton="text" [class.chosen]="taskHistory" [attr.aria-pressed]="taskHistory" (click)="showHistory(true)">执行记录</button>
       </div>
-      @if(!taskHistory){<ag-schedules [api]="webApi" [preset]="resourcePreset" (backups)="open('备份',null,'',$event)"/>}
-      @else if(jobsLoaded()){<ag-records [api]="webApi" [jobs]="jobs()"/>}
+      @if(!taskHistory){@defer (on immediate){<ag-schedules [api]="webApi" [preset]="resourcePreset" (backups)="open('备份',null,'',$event)"/>}@error{<p class="alert">计划加载失败，请刷新后重试。</p>}}
+      @else if(feed.failed()){<p class="alert">任务列表读取失败 <button matButton="text" (click)="feed.refresh()">重试</button></p>}
+      @else if(feed.loaded()){@defer (on immediate){<ag-records [api]="webApi" [jobs]="feed.rows()"/>}@error{<p class="alert">记录加载失败，请刷新后重试。</p>}}
       @else if(!offline()){<mat-progress-bar mode="indeterminate" aria-label="正在读取任务"/>}
     }
-    @case('日志'){<ag-records [api]="webApi" [audit]="true"/>}
-    @case('安全'){<ag-security [api]="webApi"/>}
+    @case('日志'){@defer (on immediate){<ag-records [api]="webApi" [audit]="true"/>}@error{<p class="alert">日志加载失败，请刷新后重试。</p>}}
+    @case('设置'){@defer (on immediate){<ag-panel-settings [api]="webApi"/>}@error{<p class="alert">页面加载失败，请刷新后重试。</p>}}
     @case('账户'){
       <h1>账户</h1>
       <section class="account-grid">

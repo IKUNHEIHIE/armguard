@@ -18,11 +18,25 @@ export class HostTransfer {
   readonly paused=signal<Job|null>(null)
   readonly meter=signal<{label:string;offset:number;size:number;speed:number;upload:boolean}|null>(null)
   readonly stop=signal<''|'pause'|'cancel'>('')
+  private release?:()=>void
+  readonly held=signal(false)
+  toggleDownload(){
+    if(this.held()){this.held.set(false);this.release?.()}
+    else this.held.set(true)
+  }
+  cancel(){this.stop.set('cancel');this.held.set(false);this.release?.()}
+  private async waitForResume(){
+    if(!this.held())return
+    const since=performance.now()
+    await new Promise<void>(r=>this.release=r)
+    this.release=undefined
+    this.started+=performance.now()-since
+  }
   private started=0
   private initial=0
   private ids=new Map<string,string>()
   private disposed=false
-  destroy(){this.disposed=true;this.paused.set(null)}
+  destroy(){this.disposed=true;this.held.set(false);this.release?.();this.paused.set(null)}
   private show(label:string,file:Remote,offset:number,upload:boolean,reset=false){
     if(reset){this.started=performance.now();this.initial=offset}
     const speed=(offset-this.initial)*1000/Math.max(performance.now()-this.started,1)
@@ -141,7 +155,12 @@ export class HostTransfer {
     }finally{this.meter.set(null)}
   }
 
-  async download(path:string,file:Remote){
+  async preview(path:string,file:Remote,type:string){
+    const blob=await this.download(path,file,type)
+    if(!blob)throw Error('图片读取已取消')
+    return URL.createObjectURL(blob)
+  }
+  async download(path:string,file:Remote,previewType=''){
     const picker=(window as Window & {showSaveFilePicker?:(o:{suggestedName:string})=>Promise<FileSystemFileHandle>}).showSaveFilePicker
     if(file.size>64*1024**2&&!picker)throw Error('大文件需使用支持直接保存到磁盘的浏览器')
     let writer:FileSystemWritableFileStream|undefined
@@ -152,6 +171,8 @@ export class HostTransfer {
       if(file.size>16*1024**2&&picker)writer=await (await picker.call(window,{suggestedName:file.name})).createWritable()
       this.show('下载中',file,0,false,true)
       do{
+        if(this.held())await this.waitForResume()
+        if(this.stop()||this.disposed){await writer?.abort();return}
         const res=(await this.send(path,file,'read',id,offset))!
         const revision=res.headers.get('x-file-revision')
         if(!revision||(id&&revision!==id))throw Error('文件已变化，请刷新目录')
@@ -162,6 +183,9 @@ export class HostTransfer {
         if(writer)await writer.write(block);else chunks.push(block)
         offset+=block.byteLength;this.show('下载中',file,offset,false)
       }while(offset<file.size)
+      if(this.held())await this.waitForResume()
+      if(this.stop()||this.disposed){await writer?.abort();return}
+      if(previewType)return new Blob(chunks,{type:previewType})
       if(writer)await writer.close()
       else{
         const a=document.createElement('a')
@@ -171,6 +195,6 @@ export class HostTransfer {
     }catch(e){
       await writer?.abort().catch(()=>{})
       if(!(e instanceof DOMException&&e.name==='AbortError'))throw e
-    }finally{this.meter.set(null)}
+    }finally{this.held.set(false);this.meter.set(null)}
   }
 }

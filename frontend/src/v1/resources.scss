@@ -1,3 +1,9 @@
+.data-grid{margin:12px 0;max-height:38dvh;overflow:auto;border-radius:14px;border:1px solid var(--edge)}
+.data-grid table{border-spacing:0;width:100%;text-align:left;font:14px/1.5 ui-monospace,monospace}
+.data-grid td,.data-grid th{padding:9px 12px;vertical-align:top;white-space:pre-wrap;min-width:96px;max-width:340px;overflow-wrap:anywhere;border-bottom:1px solid var(--edge)}
+.data-grid th{position:sticky;top:0;background:var(--soft);color:var(--accent)}
+.data-grid tr:hover{background:var(--bg)}
+.data-grid button{font:inherit;color:var(--accent);background:none;border:0;text-decoration:underline dotted;text-underline-offset:4px;cursor:pointer;white-space:inherit;overflow-wrap:anywhere;text-align:left;padding:0}
 .pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
 .resource-form details{margin:12px 0;padding:0 14px;border-radius:16px;background:var(--bg)}
 .resource-form summary{padding:14px 0;cursor:pointer;color:var(--accent);font-weight:600}
@@ -12,3 +18,17 @@
 .connection b{display:block;overflow-wrap:anywhere;user-select:all;margin-top:4px;font:500 15px/1.55 monospace}
 .logview .inline,form .inline{margin-bottom:18px}
 .entry mat-progress-bar{margin-top:8px}
+.logview,.logview .connection,.logview .pair>*{min-width:0}
+.logview textarea{box-sizing:border-box}
+.logview .switch{max-width:100%;overflow-x:auto;flex-wrap:nowrap;overscroll-behavior-x:contain;scrollbar-width:thin}
+.logview .switch button{flex-shrink:0}
+@media(max-width:600px){
+  .logview .title,.logview .inline{flex-wrap:wrap;gap:8px}
+  .logview .title h2{overflow-wrap:anywhere;min-width:0}
+  .logview .inline mat-form-field,.pair mat-form-field{width:100%;min-width:0}
+  .logview textarea{font-size:16px;padding:10px}
+  .logview .pair{grid-template-columns:1fr;gap:0}
+  .data-grid td,.data-grid th{min-width:62px;max-width:180px;padding:8px}
+  .data-grid button{min-height:36px;text-align:left}
+  .data-grid{overscroll-behavior:contain}
+}

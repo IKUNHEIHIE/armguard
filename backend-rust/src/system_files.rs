@@ -1,5 +1,5 @@
 //! Administrator file operations. Never pass a path or user text to a shell.
-use super::{rename, valid_id, BIN, BLOCKED, MAX, STALE};
+use super::{rename, valid_id, BIN, BLOCKED, STALE};
 use crate::{protocol::Admin, revision, Failure, Result};
 use base64::{engine::general_purpose::STANDARD, Engine};
 use rustix::fs::{openat2, Mode, OFlags, ResolveFlags, CWD};
@@ -18,7 +18,8 @@ use std::{
 #[path = "file_tree.rs"]
 pub(crate) mod tree;
 const INVALID: Failure = (400, "请检查路径或文件名");
-const TEXT: Failure = (400, "仅支持 48 KiB 以内的 UTF-8 文本，其他文件请下载");
+const MAX: usize = 1024 * 1024;
+const TEXT: Failure = (400, "仅支持 1 MiB 以内的 UTF-8 文本，其他文件请下载");
 const PAGE: usize = 500;
 fn io_error(e: io::Error) -> Failure {
     match e.kind() {
@@ -81,17 +82,49 @@ impl Dir {
             })
         })
     }
+    fn php_dir(&self) -> bool {
+        let Some(p) = fs::read_link(self.path()).ok() else {
+            return false;
+        };
+        let Ok(rel) = p.strip_prefix("/var/lib/docker/volumes") else {
+            return false;
+        };
+        let mut parts = rel.iter();
+        let Some(project) = parts
+            .next()
+            .and_then(|s| s.to_str())
+            .and_then(|s| s.strip_suffix("_data"))
+            .filter(|s| s.starts_with("ags-"))
+        else {
+            return false;
+        };
+        if parts.next().and_then(|s| s.to_str()) != Some("_data")
+            || parts.any(|s| s.as_encoded_bytes().starts_with(b"."))
+        {
+            return false;
+        }
+        let Ok(file) = regular(&PathBuf::from(format!(
+            "/var/lib/armguard-ops/{project}.json"
+        ))) else {
+            return false;
+        };
+        serde_json::from_reader::<_, Value>(file.take(65536)).is_ok_and(|doc| {
+            doc["x-armguard"]["kind"] == "php" && doc["x-armguard"]["name"] == &project[4..]
+        })
+    }
     fn public_child(&self, name: &str) -> bool {
         !name.starts_with('.')
             && (self.public_dir()
+                || self.php_dir()
                 || fs::read_link(self.path()).is_ok_and(|p| p == Path::new("/www/wwwroot")))
     }
     fn publish(&self, file: &File, tmp: &Path, dst: &Path) -> Result<()> {
-        let public = dst
-            .file_name()
-            .and_then(|n| n.to_str())
-            .is_some_and(crate::static_site::allowed)
-            && self.public_dir();
+        let public = dst.file_name().and_then(|n| n.to_str()).is_some_and(|n| {
+            (crate::static_site::allowed(n) && self.public_dir())
+                || (!n.starts_with('.')
+                    && (crate::static_site::allowed(n) || n.ends_with(".php"))
+                    && self.php_dir())
+        });
         if public {
             file.set_permissions(fs::Permissions::from_mode(0o644))
                 .map_err(io_error)?;
@@ -227,6 +260,7 @@ fn staged(
 ) -> Result<()> {
     let temp = dir.path().join(format!(".ag-{}", revision()?));
     let mut out = OpenOptions::new()
+        .read(true)
         .create_new(true)
         .write(true)
         .mode(0o600)
@@ -348,8 +382,19 @@ fn binary(r: &Admin, dir: &Dir, path: &Path) -> Result<Value> {
     }
     Ok(json!({"revision":id,"offset":end}))
 }
+#[path = "remote_download.rs"]
+mod remote_download;
 pub(super) fn handle(r: Admin) -> Result<Value> {
     let dir = Dir::open(&r.path)?;
+    if r.op == "remote_download" && r.scope == "system" {
+        let dst = dir.path().join(component(&r.name)?);
+        if dst.try_exists().map_err(io_error)? {
+            return Err((409, "同名文件已存在，请更改保存名称"));
+        }
+        let url = r.content.as_deref().ok_or(INVALID)?;
+        staged(&dir, &dst, None, |file| remote_download::fetch(url, file))?;
+        return Ok(json!({}));
+    }
     let guard = File::open("/").map_err(io_error)?;
     if !matches!(r.op.as_str(), "list" | "recycle" | "read") {
         rustix::fs::flock(&guard, rustix::fs::FlockOperation::NonBlockingLockExclusive)
@@ -446,6 +491,8 @@ pub(super) fn handle(r: Admin) -> Result<Value> {
             staged(&dir, &path, r.revision.as_deref(), |out| {
                 out.write_all(value.as_bytes()).map_err(io_error)
             })?;
+            dir.0.sync_all().map_err(io_error)?;
+            return Ok(json!({"revision":format!("{:x}",Sha256::digest(value.as_bytes()))}));
         }
         "mkdir" => {
             fs::create_dir(&path).map_err(io_error)?;

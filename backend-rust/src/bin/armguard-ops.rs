@@ -4,6 +4,8 @@
 mod database;
 #[path = "../ops/docker.rs"]
 mod docker;
+#[path = "../engine_status.rs"]
+mod engine_status;
 #[path = "../ops_protocol.rs"]
 mod protocol;
 #[path = "../select.rs"]
@@ -66,6 +68,16 @@ fn handle(raw: &mut Vec<u8>) -> Result<Value> {
         return Err(BAD);
     }
     let req: Request = serde_json::from_slice(&data).map_err(|_| BAD)?;
+    // Stream protocol only. This action is deliberately absent from the HTTP allowlist.
+    if req.engine == "docker" && req.action == "shell" {
+        let id = req
+            .id
+            .as_deref()
+            .filter(|v| v.len() == 64 && v.bytes().all(|c| c.is_ascii_hexdigit()))
+            .ok_or(BAD)?;
+        docker::shell(id, &mut input)?;
+        std::process::exit(0)
+    }
     if !req.valid() {
         return Err(BAD);
     }

@@ -1,0 +1,53 @@
+<ng-template #strip>
+ <div class="documents" role="group" aria-label="编辑器标签">
+  @for(d of tabs;track d){
+    <div [class.current]="d===current()">
+      <button type="button" matButton="text" [attr.aria-pressed]="d===current()" [title]="'/'+d.path+'/'+d.name" [disabled]="busy()||blocked" (click)="show(d)">{{dirty(d)?'● ':''}}{{d.name||'未命名'}}</button>
+      <button type="button" matIconButton [attr.aria-label]="'关闭标签 '+(d.name||'未命名')" [disabled]="busy()||blocked" (click)="close(d)">×</button>
+    </div>
+  }
+ </div>
+</ng-template>
+@if(current();as doc){
+  <ng-template agDialog="编辑宿主机文本" width="960px" [pending]="busy()||dirty(doc)" (dismissed)="show(null)">
+   <form (ngSubmit)="save(doc)" (keydown.control.s)="$event.preventDefault();save(doc,false,true)" (keydown.meta.s)="$event.preventDefault();save(doc,false,true)">
+    <h2><ag-dialog-icon kind="file"/>编辑宿主机文本</h2>
+    <ng-container [ngTemplateOutlet]="strip"/>
+    <small>/{{doc.path}}{{doc.path?'/':''}}{{doc.name}} · UTF-8 · 1 MiB · {{doc.crlf?'CRLF':'LF'}} · {{doc.revision?'保留原属主和普通权限位':(doc.path.startsWith('www/wwwroot/')||doc.path.startsWith('var/lib/docker/volumes/ags-'))?'站点文件可公开访问':'默认仅 root 可读写'}}</small>
+    @if(!doc.revision){<mat-form-field appearance="outline"><mat-label>名称</mat-label><input matInput required name="filename" [readOnly]="busy()" [(ngModel)]="doc.name"></mat-form-field>}
+     <div class="findbar">
+      <input #searchBox aria-label="查找文本" placeholder="查找文本 · Ctrl+F" name="find" [(ngModel)]="needle" (ngModelChange)="match=''" (keydown.enter)="$event.preventDefault();locate(editor)" (keydown.shift.enter)="$event.preventDefault();locate(editor,true)">
+      <button type="button" matButton="text" [disabled]="!needle" (click)="locate(editor,true)">上一个</button>
+      <button type="button" matButton="text" [disabled]="!needle" (click)="locate(editor)">下一个</button>
+      @if(doc.body.length<=131072){<mat-checkbox name="live" [ngModel]="live" (ngModelChange)="live=$event;highlight(doc.body)">实时高亮</mat-checkbox>}
+      @else{<small>大文件已切换为纯文本</small>}
+      <mat-checkbox name="wrap" [(ngModel)]="wrap">自动换行</mat-checkbox>
+     </div>
+     <div class="code-area" [class.colored]="tokens().length&&!composing">
+      <pre aria-hidden="true" class="editor paint" [class.wrap]="wrap">@for(t of tokens();track $index){<span [style.color]="t.color">{{t.text}}</span>}{{'\n'}}</pre>
+      <textarea class="editor" (scroll)="sync(editor)" (compositionstart)="composing=true" (compositionend)="composing=false" #editor name="content" aria-label="文本内容" spellcheck="false" autocapitalize="none" [wrap]="wrap?'soft':'off'" [ngModel]="doc.body" (ngModelChange)="update(doc,$event)" [readOnly]="busy()"
+       (keydown.control.f)="$event.preventDefault();searchBox.select()" (keydown.meta.f)="$event.preventDefault();searchBox.select()"
+       (keyup)="cursor(editor)" (click)="cursor(editor)" (input)="cursor(editor)" (select)="cursor(editor)"></textarea></div>
+     <div class="title"><small role="status">{{feedback()||match||('第 '+line+' 行，第 '+column+' 列')}} · Ctrl+S 保存</small>
+       <small [class.alert]="doc.bytes>1048576">{{doc.bytes}} / 1048576 字节{{doc.bytes>1048576?' · 超过限制':dirty(doc)?' · 未保存':''}}</small>
+     </div>
+
+    @if(error()){
+      <p class="alert" role="alert">{{error()}}</p>
+      <div class="inline" #draftActions>
+        <button type="button" matButton="outlined" (click)="downloadDraft(doc)">下载草稿</button>
+        @if(conflict()){<button type="button" matButton="text" [disabled]="busy()" (click)="reload(doc)">重新读取</button>}
+      </div>
+    }
+    <div class="controls">
+     <button type="button" matButton="text" [disabled]="busy()" (click)="show(null)">返回目录</button>
+     <button type="button" matButton="text" [disabled]="busy()" (click)="close(doc)">{{dirty(doc)?'放弃修改':'关闭'}}</button>
+     <button type="button" matButton="outlined" [disabled]="busy()||!doc.name||doc.bytes>49152" title="工作区文件最多 48 KiB" (click)="save(doc,true)">另存到工作区</button>
+     <button type="button" matButton="outlined" [disabled]="busy()||!doc.name||!dirty(doc)||doc.bytes>1048576" (click)="save(doc,false,true)">保存并继续</button>
+     <button matButton="filled" [disabled]="busy()||!doc.name||!dirty(doc)||doc.bytes>1048576">确认保存</button>
+    </div>
+   </form>
+  </ng-template>
+}@else if(tabs.length){
+  <ng-container [ngTemplateOutlet]="strip"/>
+}

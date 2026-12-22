@@ -396,9 +396,12 @@ pub async fn transfer(
     ok(json!({"size":result?}))
 }
 
+#[path = "sqlite_grid.rs"]
+mod grid;
 #[derive(Deserialize)]
 pub struct Query {
     sql: Option<String>,
+    edit: Option<grid::Edit>,
 }
 pub async fn query(
     State(db): State<Db>,
@@ -409,10 +412,19 @@ pub async fn query(
     user.admin()?;
     validate(&name)?;
     let file = db.root.join("databases").join(format!("{name}.db"));
-    let run = input.sql.is_some();
+    let run = input.sql.is_some() || input.edit.is_some();
+    let action = if input.edit.is_some() {
+        "sqlite_edit"
+    } else {
+        "sqlite_query"
+    };
     let data=tokio::task::spawn_blocking(move||->Result<serde_json::Value>{
         use rusqlite::types::ValueRef;
-        let conn=verify(&file)?;
+        if let Some(edit)=input.edit{return grid::apply(&file,edit)}
+        if !fs::symlink_metadata(&file)?.is_file(){return Err(Error::invalid("数据库文件不可用"))}
+        // Integrity checks run on import/backup. Avoid a full database scan per SELECT.
+        let conn=Connection::open_with_flags(&file,OpenFlags::SQLITE_OPEN_READ_ONLY|OpenFlags::SQLITE_OPEN_NOFOLLOW)?;
+        conn.execute_batch("PRAGMA trusted_schema=OFF;")?;
         let tables=conn.prepare("SELECT name FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name LIMIT 500")?
             .query_map([],|r|r.get::<_,String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
         let Some(sql)=input.sql else{return Ok(json!({"tables":tables}))};
@@ -420,28 +432,39 @@ pub async fn query(
         if !tables.contains(&table){return Err(Error::invalid("请选择当前库中的表"))}
         let mut statement=conn.prepare(&stmt).map_err(|_|Error::invalid("请检查字段"))?;
         let count=statement.column_count();
-        let mut out=statement.column_names().join("\t");
+        let columns=statement.column_names().into_iter().map(str::to_owned).collect::<Vec<_>>();
+        let key=grid::key(&conn,&table)?.filter(|k|columns.contains(k));
+        let mut records=Vec::new();
+        let mut out=columns.join("\t");
+        if out.len()>65536{return Err(Error::invalid("结果超过 64 KiB，请减少字段或行数"))}
         let mut rows=statement.query([])?;
         while let Some(row)=rows.next()?{
+            let mut cells=Vec::with_capacity(count);
             out.push('\n');
             for i in 0..count{
                 if i!=0{out.push('\t')}
-                let v=match row.get_ref(i)?{
-                    ValueRef::Null=>"NULL".to_owned(),
-                    ValueRef::Integer(n)=>n.to_string(),
-                    ValueRef::Real(n)=>n.to_string(),
-                    ValueRef::Text(t)=>String::from_utf8_lossy(&t[..t.len().min(65537)]).to_string(),
-                    ValueRef::Blob(b)=>format!("[{} bytes]",b.len()),
+                let (kind,v)=match row.get_ref(i)?{
+                    ValueRef::Null=>("null","NULL".to_owned()),
+                    ValueRef::Integer(n)=>("integer",n.to_string()),
+                    ValueRef::Real(n)=>("readonly",n.to_string()),
+                    ValueRef::Text(t)=>{
+                        if t.len()>65536{return Err(Error::invalid("结果超过 64 KiB，请减少字段或行数"))}
+                        let text=String::from_utf8_lossy(t);
+                        (if matches!(text,std::borrow::Cow::Borrowed(_)){"text"}else{"readonly"},text.into_owned())
+                    }
+                    ValueRef::Blob(b)=>("readonly",format!("[{} bytes]",b.len())),
                 };
                 out.push_str(&v);
+                cells.push(serde_json::Value::Array(vec![kind.into(),v.into()]));
                 if out.len()>65536{return Err(Error::invalid("结果超过 64 KiB，请减少字段或行数"))}
             }
+            records.push(cells);
         }
-        Ok(json!({"output":out}))
+        Ok(json!({"output":out,"columns":columns,"records":records,"key":key,"table":table}))
     }).await.map_err(Error::internal)?;
     if run {
         let status = if data.is_ok() { "success" } else { "failed" };
-        db.run(move |c| audit(c, &user.name, "sqlite_query", &name, status))
+        db.run(move |c| audit(c, &user.name, action, &name, status))
             .await?;
     }
     ok(data?)

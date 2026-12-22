@@ -71,6 +71,10 @@
     .signout{padding:0 12px;min-width:52px}
   }
 }
+@media(max-width:440px){
+  .shell .bar .location{display:none}
+  .shell .bar .jump-open{margin-left:auto}
+}
 @media(max-width:349px){
   .shell .bar{gap:4px;padding-inline:10px}
   .shell .bar .location{font-size:14px}

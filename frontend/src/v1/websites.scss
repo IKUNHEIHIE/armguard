@@ -3,7 +3,13 @@
 .site-path svg{width:17px;height:17px;vertical-align:middle;fill:var(--disk);margin-right:6px}
 .entry small{overflow-wrap:anywhere}
 summary{cursor:pointer;color:var(--accent);font-size:13px}
-.site-form .switch{margin:0 0 20px;width:max-content}
+.site-form .switch{margin:0 0 20px;width:max-content;max-width:100%;flex-wrap:wrap}
+.site-form .inline button[aria-pressed=true]{background:var(--soft);color:var(--accent)}
+.path-rule{display:grid;gap:10px;grid-template-columns:1fr 142px 1.3fr auto;align-items:baseline}
+.path-rule mat-form-field{min-width:0}
+.site-form .title+mat-form-field{margin-top:14px}
+@media(max-width:650px){.path-rule{grid-template-columns:minmax(0,1fr) 130px}.path-rule button{justify-self:end}}
+.site-log{background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:16px;padding:14px;max-height:40dvh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.7 ui-monospace,monospace}
 .site-form .switch button{flex:1 0 auto}
 .site-form mat-form-field[subscriptSizing]{margin-bottom:20px}
 .site-form .remark{margin:12px 0 0}

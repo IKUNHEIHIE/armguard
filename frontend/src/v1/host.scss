@@ -61,6 +61,9 @@ form>small{display:block;margin-bottom:18px;overflow-wrap:anywhere}
  .explorer{padding:14px}
  .row-grid,.explorer .entry{grid-template-columns:22px minmax(0,1fr) 112px 80px 102px 88px;padding-inline:6px}
 }
+.explorer.dragging{outline:2px dashed var(--accent);outline-offset:-3px;background:var(--soft)}
+.drop-hint{position:sticky;top:5px;z-index:3;padding:18px;text-align:center;border-radius:18px;background:var(--accent);color:white;pointer-events:none}
+.context-target{position:fixed;opacity:0;pointer-events:none;width:1px;height:1px}
 @media(max-width:760px){
  .explorer{padding:12px}
  .pathbar{grid-template-columns:auto minmax(0,1fr) auto auto;gap:3px}

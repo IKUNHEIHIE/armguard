@@ -1,14 +1,16 @@
 {
   "name": "armguard-frontend",
   "private": true,
-  "version": "0.2.0",
+  "version": "1.1.0",
   "scripts": {
     "ng": "ng",
-    "start": "ng serve --proxy-config proxy.conf.json --port 3000",
-    "dev": "ng serve --proxy-config proxy.conf.json --port 3000",
-    "build": "ng build",
+    "start": "npm run dev",
+    "dev": "ng serve --configuration armguard-v1 --host 127.0.0.1 --port 3000 --proxy-config proxy.v1.json",
+    "legacy:dev": "ng serve --proxy-config proxy.conf.json --port 3000",
+    "legacy:build": "ng build",
+    "build": "npm run build:v1",
     "build:v1": "ng build --configuration armguard-v1",
-    "watch": "ng build --watch --configuration development"
+    "watch": "ng build --watch --configuration armguard-v1"
   },
   "dependencies": {
     "@angular/animations": "^21.2.0",

@@ -15,6 +15,7 @@ import {FormsModule} from '@angular/forms'
 
 interface Certificate { issuer:string; serial:string; expires:number|null; renewal:boolean }
 interface Host { domain:string; revision?:string; certificate:Certificate|null }
+interface Runtime {kind:string;name:string;image:string;active:number;port:number}
 interface Site extends Host { aliases?:string[]; root?:string; remark?:string; bundle?:boolean; route?:string; revision:string; enabled:boolean; tls:boolean; upstream?:string; port:number|null }
 interface Inventory {
   list:Site[]
@@ -23,7 +24,9 @@ interface Inventory {
   timer:boolean
   nginx:boolean
 }
+interface Rules{directives:string;paths:{from:string;to:string;mode:string}[]}
 interface Draft {
+  rules?:Rules
   domain:string; revision?:string; remark?:string; route?:string
   type:'static'|'proxy'|'folder'|'html'; upstream:string; html:string
   root?:string; existingRoot?:string; directory?:string
@@ -53,7 +56,75 @@ export class Websites implements OnInit,OnDestroy {
   private timer?:ReturnType<typeof setTimeout>
   private disposed=false
   search=''
-  readonly sections=['站点设置','SSL 证书','网站备份']
+  readonly sections=['站点设置','SSL 证书','网站备份','日志','Nginx 规则']
+  php=false
+  runtimes:Runtime[]=[]
+  @Output() store=new EventEmitter<void>()
+  async openPhp(d:Draft){
+    this.php=true;this.runtimes=[];d.type='proxy';d.route='php';d.upstream=''
+    await this.act(async()=>{
+      this.runtimes=await this.phpList()
+    })
+  }
+  private async phpList(){
+    const inv=await this.api<{stacks:Runtime[]}>('/operations','POST',{engine:'docker',action:'list'})
+    return inv.stacks.filter(s=>s.kind==='php'&&s.active===1)
+  }
+  phpPort(site:Site){
+    const match=/^http:\/\/127\.0\.0\.1:(\d+)\/?$/.exec(this.target(site))
+    return match?Number(match[1]):0
+  }
+  phpFiles(site:Site){
+    this.act(async()=>{
+      const port=this.phpPort(site)
+      const project=(await this.phpList()).find(r=>r.port===port)
+      if(!project)throw Error('未找到该端口对应的运行中 PHP 项目，请检查应用商店')
+      const result=await this.api<{path:string}>('/operations','POST',{engine:'stack',action:'files',name:project.name,port})
+      this.files.emit(result.path)
+    })
+  }
+  async installPhp(){
+    if(this.draft()?.domain&&!await this.dialogs.confirm('离开后请重新填写网站信息。','前往应用商店？'))return
+    this.draft.set(null);this.store.emit()
+  }
+  get traffic(){
+    const visitors=new Set<string>(),paths=new Map<string,number>()
+    let requests=0,failed=0,bytes=0
+    for(const line of (this.log()?.body||'').split('\n')){
+      const m=/^(\S+) .*?"\S+ ([^ "]+) HTTP\/[\d.]+" (\d{3}) (\d+|-)/.exec(line)
+      if(!m)continue
+      const path=m[2].split('?')[0]
+      visitors.add(m[1]);requests++;bytes+=Number(m[4])||0
+      if(Number(m[3])>=400)failed++
+      paths.set(path,(paths.get(path)||0)+1)
+    }
+    return {requests,ips:visitors.size,failed,kib:(bytes/1024).toFixed(1),top:[...paths].sort((a,b)=>b[1]-a[1]).slice(0,3)}
+  }
+  readonly log=signal<{configured:boolean;body:string}|null>(null)
+  logType:'access_log'|'error_log'='access_log'
+  keyword=''
+  switchSection(index:number,d:Draft){
+    this.section=index;this.error.set('')
+    if(index===3&&d.site)this.readLog(d.site,'access_log')
+  }
+  readLog(site:Site,action:'access_log'|'error_log'){
+    if(this.busy())return
+    if(this.logType!==action)this.keyword=''
+    this.logType=action;this.log.set(null)
+    this.act(async()=>this.log.set(await this.api<{configured:boolean;body:string}>('/websites','POST',{domain:site.domain,action})))
+  }
+  get lines(){
+    const term=this.keyword.trim().toLowerCase()
+    return (this.log()?.body||'').split('\n').filter(line=>!term||line.toLowerCase().includes(term)).reverse().join('\n')
+  }
+  async enableLog(site:Site){
+    if(!await this.dialogs.confirm('按面板记录重新生成该站点的 Nginx 配置并重载。手动添加的配置将被替换，已有文件会保留。','启用独立日志？',false))return
+    await this.act(async()=>{
+      await this.api('/websites','POST',{action:'toggle',domain:site.domain,revision:site.revision,enabled:site.enabled})
+      this.draft.set(null);this.message.set('已启用 '+site.domain+' 的独立日志。访问网站后即可查看新记录。')
+      await this.load()
+    })
+  }
   section=0
   picking=false
   created=signal<Site|null>(null)
@@ -74,9 +145,11 @@ export class Websites implements OnInit,OnDestroy {
   ngOnInit(){
     this.act(async()=>{
       await this.load()
+      if(!this.info())return
       const jobs=await this.api<{list:(Job & {kind:string})[]}>('/tasks')
       const pending=jobs.list.find(j=>j.kind==='certificate' && j.stage==='running')
       if(pending)this.watch(pending.task_id)
+      if(!this.info()?.nginx)return
       if(this.publishDirectory.startsWith('/www/wwwroot/')){
         const leaf=this.publishDirectory.split('/').at(-1)||''
         this.draft.set({domain:leaf.includes('.')?leaf:'',html:'',type:'static',upstream:'',route:'plain',root:this.publishDirectory,adopt:true})
@@ -97,12 +170,18 @@ export class Websites implements OnInit,OnDestroy {
     try{await fn()}catch(e){this.error.set(e instanceof Error?e.message:'操作失败')}
     finally{this.busy.set(false)}
   }
-  private async load(){this.info.set(await this.api<Inventory>('/websites'))}
+  private async load(){
+    try{this.info.set(await this.api<Inventory>('/websites'))}
+    catch(e){
+      this.info.set(null)
+      if(!(e instanceof Error&&'status' in e&&e.status===503))throw e
+    }
+  }
   refresh(){this.act(()=>this.load())}
   private original=''
   get modified(){return this.original!==JSON.stringify(this.draft())}
   async cancel(){
-    if(this.modified&&!await this.dialogs.confirm('未保存的域名、代理或首页修改都会丢失。','放弃网站修改？'))return
+    if(this.modified&&!await this.dialogs.confirm('当前未保存的网站设置和规则将丢失。','放弃网站修改？'))return
     this.draft.set(null);this.error.set('')
   }
   target(site:Site){
@@ -115,22 +194,41 @@ export class Websites implements OnInit,OnDestroy {
   }
   choose(d:Draft,path:string){this.picking=false;d.root=path;d.adopt=true}
   edit(site?:Site,section=0){
+    if(!site&&!this.info()?.nginx)return
+    this.php=false;this.keyword='';this.log.set(null)
     this.section=section;this.picking=false;this.created.set(null)
     this.act(async()=>{
       let html='<!doctype html>\n<html lang="zh-CN">\n<meta charset="utf-8">\n<title>欢迎访问</title>\n<h1>网站已上线</h1>\n</html>'
+      let rules:Rules={directives:'',paths:[]}
       if(site){
-        const data=await this.api<{html:string;revision:string}>('/websites','POST',{domain:site.domain,action:'read'})
+        const data=await this.api<{html:string;revision:string;rules?:Rules}>('/websites','POST',{domain:site.domain,action:'read'})
         if(data.revision!==site.revision)throw Error('网站有更新，请刷新')
-        html=data.html
+        html=data.html;rules=data.rules??rules
       }
       const upstream=site?this.target(site):''
-      this.draft.set({html,route:site?.route||'plain',domain:site?[site.domain,...site.aliases??[]].join('\n'):'',revision:site?.revision,site,welcome:true,adopt:!!site?.root,
+      this.draft.set({html,rules,route:site?.route||'plain',domain:site?[site.domain,...site.aliases??[]].join('\n'):'',revision:site?.revision,site,welcome:true,adopt:!!site?.root,
         type:upstream?'proxy':site?.bundle?'folder':site&&!site.root?'html':'static',
         existingRoot:site?.root,root:site?.root,remark:site?.remark??'',upstream})
       this.original=JSON.stringify(this.draft())
     })
   }
   save(d:Draft){
+    if(this.section===4&&d.site&&d.rules){
+      const site=d.site,rules=d.rules
+      this.act(async()=>{
+        const names=new Set<string>()
+        for(const p of rules.paths){
+          if(!p.from.startsWith('/')||!p.to||names.has(p.from))throw Error('请填写完整且不重复的来源路径和目标地址')
+          if(rules.paths.some(other=>other.from===p.to))throw Error('目标不能指向另一条规则的来源，请填写最终地址')
+          names.add(p.from)
+        }
+        await this.api('/websites','POST',{action:'rules',domain:site.domain,revision:site.revision,route:d.route,rules})
+        this.draft.set(null);this.message.set(site.domain+' 的规则已保存，Nginx 配置检查通过。')
+        await this.load()
+      })
+      return
+    }
+    if(this.section!==0)return
     this.act(async()=>{
       const names=this.domains(d)
       const [domain,...aliases]=names
@@ -140,6 +238,10 @@ export class Websites implements OnInit,OnDestroy {
       if(names.includes(this.info()?.panel||''))throw Error('面板域名不能用于其他网站')
       const proxy=d.type==='proxy'
       const upstream=d.upstream.trim()
+      if(proxy&&this.php){
+        const selected=this.runtimes.find(r=>upstream==='http://127.0.0.1:'+r.port)
+        if(!selected||!(await this.phpList()).some(s=>s.name===selected.name&&s.port===selected.port))throw Error('PHP 运行环境已变化，请重新选择')
+      }
       if(proxy&&!upstream)throw Error('请填写代理目标地址')
       const directory=d.type==='folder'?d.directory?.trim():''
       if(d.type==='folder'&&!directory)throw Error('请填写要发布的工作区目录')

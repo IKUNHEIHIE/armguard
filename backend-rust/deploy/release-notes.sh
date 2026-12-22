@@ -20,7 +20,16 @@ grep -Fxq "release_url='$base/$archive'" "$setup"
 cat <<EOF
 ## ArmGuard $tag
 
-1.0 系列采用 Rust 后端与内嵌 Angular Material 界面，核心服务无需 Node.js 或 Docker。0.x 用户请保留原环境，使用独立主机安装后迁移业务数据。
+ArmGuard 采用 Rust 后端和内嵌 Angular Material 界面，核心服务无需 Node.js 或 Docker。
+
+### 1.1 更新内容
+
+- 文件编辑器支持多标签连续保存和冲突后下载草稿。Web 终端进入页面后自动连接。
+- 网站和数据库按已安装的基础应用开放。SQLite 仍可独立使用。通过应用商店的「设置」管理基础应用。
+- MySQL、PostgreSQL 和 SQLite 可编辑符合条件的单个字段。Docker 独立容器可重建并回退配置，挂载数据需单独备份。
+- 任务中心统一展示进度，异地备份重试复用本地副本。数据库迁移至结构版本 9。回退到 1.0 请使用升级快照。
+
+0.x 用户请保留原环境，使用独立主机安装后迁移业务数据。
 
 支持使用 systemd 的 Debian 13、Ubuntu 24.04 及更新版本。安装包包含 ARM64、AMD64 和 ARMv7。
 
@@ -34,7 +43,7 @@ cat <<EOF
 
 安装完成后按终端提示建立 SSH 转发，浏览器打开 http://127.0.0.1:18089 。登录名为 admin。仅在服务器私有终端运行 \`sudo cat /var/lib/armguard-v1/initial_admin_password\` 查看初始密码。登录后立即修改。无需在防火墙开放面板端口。
 
-### 升级已有的 ArmGuard 1.0
+### 升级已有的 ArmGuard 1.x
 
 先备份重要数据。预检通过后才会升级，期间服务会短暂重启。
 

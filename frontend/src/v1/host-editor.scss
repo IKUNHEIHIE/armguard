@@ -1,0 +1,32 @@
+.findbar{display:flex;align-items:center;flex-wrap:wrap;gap:4px;margin-top:12px}
+.findbar input,.editor{box-sizing:border-box;color:var(--fg);background:var(--bg);border:1px solid var(--edge);padding:10px 14px;border-radius:14px}
+.findbar input{min-width:100px;flex:1}
+form>small{display:block;margin-bottom:12px;line-height:1.55}
+form>mat-form-field{display:block}
+.paint span{font:inherit}
+@media(max-width:600px){
+  .controls{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+  .controls button[matButton]{padding-inline:4px;min-width:0}
+  .controls button:last-child{grid-column:1/-1}
+  .findbar button[matButton]{min-width:0;padding:0 8px}
+  .documents button[matButton]{max-width:165px}
+}
+.code-area{position:relative;height:40dvh;min-height:150px;margin:10px 0;resize:vertical;overflow:hidden;background:var(--bg);border-radius:14px}
+.editor{display:block;width:100%;height:100%;margin:0;resize:none;tab-size:4;font:14px/1.6 ui-monospace,monospace;font-variant-ligatures:none;letter-spacing:normal;text-transform:none;text-align:left;white-space:pre;overflow-wrap:normal}
+.editor[wrap=soft],.paint.wrap{white-space:pre-wrap;overflow-wrap:break-word}
+.paint{position:absolute;inset:0;overflow:hidden;pointer-events:none;visibility:hidden;border-color:transparent}
+.colored .paint{visibility:visible}
+textarea.editor{position:relative}
+.colored textarea{color:transparent;caret-color:var(--fg);background:transparent}
+.colored textarea::selection{color:var(--fg);background:var(--soft)}
+.code-area:focus-within{outline:2px solid var(--accent)}
+@media(forced-colors:active){.colored textarea{color:CanvasText;background:Canvas}}
+@media(max-width:600px){.code-area{height:36dvh}.findbar input{flex-basis:100%}.editor{padding:10px;font-size:16px}}
+.editor:focus,.findbar input:focus{outline:2px solid var(--accent)}
+.documents,.documents div{display:flex;align-items:center;gap:4px}
+.documents{overflow:auto;max-width:100%;padding:5px 0 12px}
+.documents div{flex:none;border-radius:22px;background:var(--bg);border:1px solid var(--line)}
+.documents .current{background:var(--soft);border-color:var(--accent)}
+.documents button[matButton]{max-width:245px;overflow:hidden;white-space:nowrap}
+.documents button[matIconButton]{font-size:19px;width:32px;height:32px;padding:4px}
+small{overflow-wrap:anywhere}

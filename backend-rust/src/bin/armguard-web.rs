@@ -2,13 +2,19 @@
 #![forbid(unsafe_code)]
 #[path = "../admin.rs"]
 mod admin;
+#[path = "../engine_status.rs"]
+mod engine_status;
 #[path = "../hosting_protocol.rs"]
 mod protocol;
 #[path = "../proxy_target.rs"]
 mod proxy_target;
 use proxy_target::Target;
+#[path = "../panel_access.rs"]
+mod panel_access;
 #[path = "../site_root.rs"]
 mod site_root;
+#[path = "../site_rules.rs"]
+mod site_rules;
 #[path = "../static_site.rs"]
 mod static_site;
 use protocol::{domain_valid, Reply, Request};
@@ -51,6 +57,8 @@ struct Site {
     enabled: bool,
     #[serde(default)]
     route: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    rules: Option<protocol::SiteRules>,
     #[serde(default)]
     bundle: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -174,10 +182,10 @@ fn body(site: &Site, proxy: Option<&str>) -> String {
     }}"#
         )
     } else if let Some(root) = &site.root {
-        let fallback = if site.route.as_deref() == Some("spa") {
-            "/index.html"
-        } else {
-            "=404"
+        let fallback = match site.route.as_deref() {
+            Some("spa") => "/index.html",
+            Some("html") => "$uri.html =404",
+            _ => "=404",
         };
         format!(
             r#"root {root};
@@ -192,10 +200,10 @@ fn body(site: &Site, proxy: Option<&str>) -> String {
     location / {{ try_files $uri $uri/ {fallback}; }}"#
         )
     } else if site.bundle {
-        let fallback = if site.route.as_deref() == Some("spa") {
-            "/index.html"
-        } else {
-            "=404"
+        let fallback = match site.route.as_deref() {
+            Some("spa") => "/index.html",
+            Some("html") => "$uri.html =404",
+            _ => "=404",
         };
         format!(
             "root {}; index index.html; location / {{ try_files $uri $uri/ {fallback}; }}",
@@ -216,6 +224,50 @@ fn body(site: &Site, proxy: Option<&str>) -> String {
     }
 }
 
+// Read only a bounded tail from the current managed site's own log.
+fn recent_lines(mut input: impl Read + io::Seek) -> io::Result<String> {
+    use io::SeekFrom;
+    let end = input.seek(SeekFrom::End(0))?;
+    let start = end.saturating_sub(32 * 1024);
+    input.seek(SeekFrom::Start(start))?;
+    let mut bytes = Vec::new();
+    input.take(end - start).read_to_end(&mut bytes)?;
+    let text = String::from_utf8_lossy(&bytes);
+    let tail = if start == 0 {
+        &*text
+    } else {
+        text.split_once('\n').map_or("", |v| v.1)
+    };
+    let mut lines = tail.lines().rev().take(100).collect::<Vec<_>>();
+    lines.reverse();
+    Ok(lines.join("\n"))
+}
+
+fn site_log(site: &Site, errors: bool) -> Result<Value> {
+    use rustix::fs::OFlags;
+    use std::os::unix::fs::OpenOptionsExt;
+    let kind = if errors { "error" } else { "access" };
+    let filename = format!("/var/log/nginx/armguard-{}.{kind}.log", site.domain);
+    let directive = format!("{kind}_log {filename}");
+    let conf = fs::read_to_string(path(&site.domain)).map_err(failure)?;
+    if !conf
+        .lines()
+        .any(|line| line.trim_start().starts_with(&directive))
+    {
+        return Ok(json!({"configured":false,"body":""}));
+    }
+    let body = match fs::OpenOptions::new()
+        .read(true)
+        .custom_flags((OFlags::NOFOLLOW | OFlags::NONBLOCK).bits() as i32)
+        .open(filename)
+    {
+        Ok(f) if f.metadata().is_ok_and(|m| m.is_file()) => recent_lines(f).map_err(failure)?,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => String::new(),
+        _ => return Err((500, "无法读取本站日志，请检查 Nginx 日志目录")),
+    };
+    Ok(json!({"configured":true,"body":body}))
+}
+
 fn render(site: &Site) -> Result<String> {
     let name = &site.domain;
     if let Some(root) = &site.root {
@@ -234,7 +286,17 @@ fn render(site: &Site) -> Result<String> {
     } else {
         None
     };
-    let route = body(site, proxy.as_deref());
+    let extra = site
+        .rules
+        .as_ref()
+        .map(site_rules::render)
+        .transpose()?
+        .unwrap_or_default();
+    let route = if site.enabled {
+        format!("{extra}{}", body(site, proxy.as_deref()))
+    } else {
+        body(site, None)
+    };
     let plain = if site.tls && site.enabled {
         if site.aliases.is_empty() {
             format!("location / {{ return 308 https://{name}$request_uri; }}")
@@ -250,6 +312,8 @@ server {{
     listen 80;
     listen [::]:80;
     server_name {hosts};
+    access_log /var/log/nginx/armguard-{name}.access.log;
+    error_log /var/log/nginx/armguard-{name}.error.log warn;
     add_header X-Content-Type-Options nosniff always;
     location ^~ /.well-known/acme-challenge/ {{ root {ACME}; }}
     {plain}
@@ -262,6 +326,8 @@ server {{
     listen 443 ssl;
     listen [::]:443 ssl;
     server_name {hosts};
+    access_log /var/log/nginx/armguard-{name}.access.log;
+    error_log /var/log/nginx/armguard-{name}.error.log warn;
     ssl_certificate /etc/letsencrypt/live/{name}/fullchain.pem;
     ssl_certificate_key /etc/letsencrypt/live/{name}/privkey.pem;
     ssl_protocols TLSv1.2 TLSv1.3;
@@ -449,7 +515,7 @@ fn inventory(policy: &Policy) -> Result<Value> {
     Ok(
         json!({"list":list,"panel":policy.panel,"certificate":certificate(&policy.panel),
         "ports":policy.ports,"timer":run("/usr/bin/systemctl",&["is-active","--quiet","certbot.timer"]),
-        "nginx":run("/usr/bin/systemctl",&["is-active","--quiet","nginx"])}),
+        "nginx":admin::ready("web")}),
     )
 }
 fn certbot(action: &str, domain: &str, aliases: &[String]) -> Result<()> {
@@ -487,9 +553,10 @@ fn unique(site: &Site, policy: &Policy) -> Result<()> {
     let hosts = std::iter::once(&site.domain)
         .chain(&site.aliases)
         .collect::<Vec<_>>();
+    let extra_panel = panel_access::reserved()?;
     let conflict = (409, "域名冲突");
     for name in &hosts {
-        if **name == policy.panel {
+        if **name == policy.panel || extra_panel.as_ref() == Some(*name) {
             return Err((403, "面板域名受保护"));
         }
         if **name != site.domain && issued(name) {
@@ -530,6 +597,9 @@ fn execute(req: Request, archive: &mut Option<fs::File>) -> Result<Value> {
     if !req.valid() {
         return Err(BAD);
     }
+    if req.action == "create" && !admin::ready("web") {
+        return Err((503, "请先在应用商店安装并启动 Nginx"));
+    }
     let policy: Policy =
         serde_json::from_slice(&fs::read(POLICY).map_err(failure)?).map_err(|_| IO)?;
     if !domain_valid(&policy.panel) {
@@ -558,6 +628,9 @@ fn execute(req: Request, archive: &mut Option<fs::File>) -> Result<Value> {
         Some(load(domain)?)
     };
     let previous = old.as_ref();
+    if matches!(req.action.as_str(), "access_log" | "error_log") {
+        return site_log(previous.ok_or(MISSING)?, req.action == "error_log");
+    }
     if matches!(req.action.as_str(), "read" | "snapshot") {
         let site = previous.ok_or(MISSING)?;
         let assets = if req.action == "snapshot" {
@@ -578,7 +651,7 @@ fn execute(req: Request, archive: &mut Option<fs::File>) -> Result<Value> {
             None
         };
         return Ok(
-            json!({"revision":site.revision,"route":site.route,"port":site.port,"upstream":site.upstream,
+            json!({"revision":site.revision,"route":site.route,"rules":site.rules,"port":site.port,"upstream":site.upstream,
             "root":site.root,"aliases":site.aliases,"zip_size":archive.as_ref().and_then(|f|f.metadata().ok()).map(|m|m.len()),"remark":site.remark,"bundle":site.bundle,"assets":assets,
             "html":if !site.bundle && site.revision_content(){fs::read_to_string(content(site)).map_err(failure)?}else{String::new()}}),
         );
@@ -599,6 +672,7 @@ fn execute(req: Request, archive: &mut Option<fs::File>) -> Result<Value> {
         upstream: None,
         enabled: req.enabled.unwrap_or(true),
         route: None,
+        rules: None,
         bundle: false,
         root: None,
         remark: None,
@@ -655,15 +729,16 @@ fn execute(req: Request, archive: &mut Option<fs::File>) -> Result<Value> {
                     .ok_or(BAD)?;
                 html = Some(input);
             }
-            if !matches!(
-                (next.is_proxy(), req.route.as_deref()),
-                (_, None | Some("plain")) | (false, Some("spa")) | (true, Some("socket" | "php"))
-            ) {
-                return Err(BAD);
-            }
             next.bundle = next.root.is_none() && assets.is_some();
             next.route = req.route;
+            if req.rules.is_some() {
+                next.rules = req.rules
+            }
             unique(&next, &policy)?;
+        }
+        "rules" => {
+            next.rules = Some(req.rules.ok_or(BAD)?);
+            next.route = req.route;
         }
         "toggle" => next.enabled = req.enabled.ok_or(BAD)?,
         "issue" => {
@@ -681,6 +756,13 @@ fn execute(req: Request, archive: &mut Option<fs::File>) -> Result<Value> {
             return Ok(certificate(domain));
         }
         _ => return Err(BAD),
+    }
+    if !matches!(
+        (next.is_proxy(), next.route.as_deref()),
+        (_, None | Some("plain")) | (false, Some("spa")) | (true, Some("socket" | "php"))
+    ) && !(next.route.as_deref() == Some("html") && (next.root.is_some() || next.bundle))
+    {
+        return Err(BAD);
     }
     if next.bundle && assets.is_none() {
         assets = Some(static_site::read(Path::new(&content(&next))).map_err(|_| IO)?);
@@ -828,7 +910,7 @@ fn handle(archive: &mut Option<fs::File>) -> Result<Value> {
         }
     }
     let limit = if admin_only {
-        330 * 1024
+        6 * 1024 * 1024 + 32768
     } else {
         8 * 1024 * 1024
     };
@@ -909,6 +991,14 @@ fn main() {
 mod tests {
     use super::*;
     #[test]
+    fn log_tail_is_bounded_and_skips_partial_lines() {
+        let input =
+            "x".repeat(40000) + "\n" + &(0..120).map(|i| format!("{i}\n")).collect::<String>();
+        let result = recent_lines(io::Cursor::new(input)).unwrap();
+        assert_eq!(result.lines().count(), 100);
+        assert!(result.starts_with("20\n") && result.ends_with("119"));
+    }
+    #[test]
     fn host_and_challenge_survive_toggles() {
         let mut site = Site {
             domain: "web.example.org".into(),
@@ -917,6 +1007,7 @@ mod tests {
             upstream: None,
             enabled: true,
             route: None,
+            rules: None,
             bundle: false,
             root: None,
             remark: None,
@@ -928,11 +1019,13 @@ mod tests {
         site.port = None;
         site.upstream = Some("http://192.0.2.4:8099/app".into());
         let text = render(&site).unwrap();
+        assert!(text.contains("access_log /var/log/nginx/armguard-web.example.org.access.log;"));
         assert!(text.contains("proxy_pass http://192.0.2.4:8099/app/;"));
         assert!(text.contains("return 308 https://web.example.org$request_uri"));
         site.upstream = None;
         site.root = Some("/www/wwwroot/web.example.org".into());
         let text = render(&site).unwrap();
+        assert!(text.contains("access_log /var/log/nginx/armguard-web.example.org.access.log;"));
         assert!(text.contains("root /www/wwwroot/web.example.org;"));
         assert!(text.contains("index index.html;"));
         assert!(text.contains("disable_symlinks on;"));
@@ -951,6 +1044,7 @@ mod tests {
         assert!(!site.revision_content());
         site.enabled = false;
         let text = render(&site).unwrap();
+        assert!(text.contains("access_log /var/log/nginx/armguard-web.example.org.access.log;"));
         assert!(!text.contains("root /www/wwwroot/"));
         assert!(text.contains("location / { return 404; }"));
         assert!(!text.contains("proxy_pass"));

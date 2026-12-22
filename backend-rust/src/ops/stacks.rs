@@ -102,6 +102,29 @@ pub(super) fn execute(req: &Request, policy: &Policy) -> Result<Value> {
             &format!("label=com.docker.compose.project={project}"),
         ])
     };
+    if req.action == "files" {
+        let doc = read(file)?;
+        let meta = &doc["x-armguard"];
+        if meta["kind"] != "php"
+            || meta["name"] != name
+            || meta["port"].as_u64() != req.port.map(u64::from)
+        {
+            return Err(BAD);
+        }
+        let volume = format!("{project}_data");
+        let info = output(&[
+            "volume",
+            "inspect",
+            "--format",
+            r#"{{index .Labels "com.docker.compose.project"}} {{.Mountpoint}}"#,
+            &volume,
+        ])?;
+        let path = format!("/var/lib/docker/volumes/{volume}/_data");
+        if info != format!("{project} {path}") {
+            return Err((409, "请检查 PHP 项目数据卷和 Docker 数据目录"));
+        }
+        return Ok(json!({"path":path}));
+    }
     if req.action == "restore" {
         return restore(req, policy);
     }

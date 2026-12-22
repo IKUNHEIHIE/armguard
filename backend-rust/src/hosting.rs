@@ -15,10 +15,7 @@ use std::{
     time::Duration,
 };
 
-const OFFLINE: Error = Error(
-    S::SERVICE_UNAVAILABLE,
-    "请在「服务 → 初始化」中启用网站管理",
-);
+const OFFLINE: Error = Error(S::SERVICE_UNAVAILABLE, "请先在应用商店安装并启动 Nginx");
 fn call(req: Request) -> Result<Reply> {
     send(
         "ARMGUARD_WEB_SOCKET",
@@ -54,6 +51,8 @@ fn response(reply: Reply) -> Api {
     // Only explicit, non-sensitive broker messages are forwarded.
     let status = S::from_u16(reply.code).unwrap_or(S::BAD_GATEWAY);
     let reason = match reply.code {
+        422 => "请检查自定义指令和路径规则，不能重复、循环或使用未支持的指令",
+        503 => OFFLINE.1,
         400 if reply.message.starts_with("根目录") => "请检查 /www/wwwroot 下的目录、首页和访问权限，不支持链接",
         413 => "压缩包超出范围，最多 1 GiB、10000 项、32 层",
         400 if reply.message.starts_with("站点备份")=>"请检查网站目录，备份不支持符号链接和特殊文件",
@@ -85,6 +84,7 @@ pub async fn list(State(_db): State<Db>, Extension(user): Extension<User>) -> Ap
         upstream: None,
         enabled: None,
         route: None,
+        rules: None,
         directory: None,
         root: None,
         aliases: None,
@@ -175,7 +175,7 @@ pub async fn operate(
             .map_err(Error::internal)??;
         return ok(json!({"task_id":id}));
     }
-    if req.action == "read" {
+    if matches!(req.action.as_str(), "read" | "access_log" | "error_log") {
         return response(execute(req).await?);
     }
     let result = tokio::spawn(async move {
@@ -316,6 +316,31 @@ pub async fn transfer(
     Ok(Json(reply).into_response())
 }
 
+#[path = "module_jobs.rs"]
+mod module_jobs;
+
+// Bound concurrent JSON extraction even when text consists entirely of escaped bytes.
+pub async fn limit_admin(
+    req: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> Result<axum::response::Response> {
+    static LARGE: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(1);
+    let small = req
+        .headers()
+        .get("content-length")
+        .and_then(|v| v.to_str().ok()?.parse::<usize>().ok())
+        .is_some_and(|n| n <= 320 * 1024);
+    let _permit = if small {
+        None
+    } else {
+        Some(
+            LARGE
+                .try_acquire()
+                .map_err(|_| Error(S::CONFLICT, "正在保存其他大文件，请稍后重试"))?,
+        )
+    };
+    Ok(next.run(req).await)
+}
 pub async fn admin(
     State(db): State<Db>,
     Extension(user): Extension<User>,
@@ -326,7 +351,15 @@ pub async fn admin(
     if !matches!(
         req.op.as_str(),
         "modules"
+            | "panel_access"
+            | "remote_download"
+            | "panel_update"
+            | "panel_release"
+            | "update_status"
             | "initialize"
+            | "module_info"
+            | "module_service"
+            | "module_change"
             | "list"
             | "read"
             | "chmod"
@@ -347,13 +380,18 @@ pub async fn admin(
     {
         return Err(Error::invalid("请检查操作和文件名"));
     }
+    if matches!(req.op.as_str(), "initialize" | "module_service")
+        || req.op == "module_change" && matches!(req.scope.as_str(), "check" | "apply")
+    {
+        let id = module_jobs::submit(db, user.name, req).await?;
+        return Ok(ok(json!({"task_id":id,"running":true,"ready":false}))?.into_response());
+    }
     let action = format!("host_{}", req.op);
-    let label = if req.op == "initialize" {
-        req.name.clone()
-    } else {
-        format!("{}:{}/{} {}", req.scope, req.path, req.name, req.target)
-    };
-    let wait = if matches!(req.op.as_str(), "copy" | "zip" | "extract") {
+    let label = format!("{}:{}/{} {}", req.scope, req.path, req.name, req.target);
+    let wait = if matches!(
+        req.op.as_str(),
+        "remote_download" | "copy" | "zip" | "extract"
+    ) {
         235
     } else {
         25
@@ -361,10 +399,16 @@ pub async fn admin(
     let result = tokio::task::spawn_blocking(move || send("ARMGUARD_ADMIN_SOCKET", &req, wait))
         .await
         .map_err(Error::internal)?;
-    if !matches!(
-        action.as_str(),
-        "host_modules" | "host_list" | "host_recycle"
-    ) {
+    if !(action == "host_panel_access" && label.starts_with("read:"))
+        && !matches!(
+            action.as_str(),
+            "host_update_status"
+                | "host_modules"
+                | "host_module_info"
+                | "host_list"
+                | "host_recycle"
+        )
+    {
         let status = if result.as_ref().is_ok_and(|r| r.code == 0) {
             "success"
         } else {
@@ -447,6 +491,7 @@ pub async fn backup_site(db: &Db, domain: String) -> Result<String> {
         port: None,
         upstream: None,
         route: None,
+        rules: None,
         directory: None,
         root: None,
         aliases: None,
@@ -595,6 +640,7 @@ pub async fn copies(
         port: None,
         upstream: None,
         route: None,
+        rules: None,
         directory: None,
         root: None,
         aliases: None,
@@ -630,6 +676,8 @@ pub async fn copies(
                 req.port = data["port"].as_u64().and_then(|p| u16::try_from(p).ok());
                 req.upstream = serde_json::from_value(data["upstream"].clone())
                     .map_err(|_| Error::invalid("网站代理地址备份损坏"))?;
+                req.rules = serde_json::from_value(data["rules"].clone())
+                    .map_err(|_| Error::invalid("网站规则备份损坏"))?;
                 req.route = data["route"].as_str().map(str::to_string);
                 req.remark = data["remark"].as_str().map(str::to_owned);
                 if data["root"].is_string() {

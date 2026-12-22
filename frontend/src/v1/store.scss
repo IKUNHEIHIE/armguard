@@ -9,3 +9,23 @@ article>h2{margin-bottom:8px}
 .icon[data-kind=wordpress]{background:#236898}.icon[data-kind=kuma]{background:#196d71}
 .icon[data-kind=gitea]{background:#517524}.icon[data-kind=openlist]{background:#5355a6}
 .entry{flex-wrap:wrap}
+.module-options{
+  .summary,.option-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px}
+  .summary{margin:18px 0;padding:16px 18px;border-radius:18px;background:var(--soft)}
+  .summary b{display:block;font-size:18px;overflow-wrap:anywhere}
+  .summary div{min-width:0}
+  small{display:block;margin:4px 0;color:var(--muted)}
+  mat-form-field{width:100%;margin:8px 0}
+  .option-row{margin-top:20px;padding-top:18px;border-top:1px solid var(--line)}
+  .controls{margin-top:12px}
+  .footer{margin-top:20px}
+}
+.catalog{margin-top:14px}
+.engines{grid-template-columns:repeat(auto-fit,minmax(min(255px,100%),1fr))}
+.engines .recommended{border-color:var(--mat-sys-primary)}
+.engines .title{margin:14px 0 0;gap:8px;flex-wrap:wrap}
+.engines p{margin-bottom:6px}
+.engines mat-form-field{margin-top:12px}
+.icon[data-kind=docker]{background:#1769cb}
+.icon[data-kind=mysql]{background:#a05300}
+.icon[data-kind=postgres]{background:#425693}

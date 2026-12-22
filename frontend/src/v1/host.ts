@@ -3,8 +3,9 @@ import {HostTransfer} from './host-transfer'
 import {MatCheckboxModule} from '@angular/material/checkbox'
 import {DialogIcon} from './dialogs'
 import {EmptyState} from './empty-state'
-import {MatMenuModule} from '@angular/material/menu'
-import {Component,HostListener,computed,Output,EventEmitter,Input,OnInit,OnDestroy,signal,inject} from '@angular/core'
+import {HostEditor} from './host-editor'
+import {MatMenuModule,MatMenuTrigger} from '@angular/material/menu'
+import {Component,HostListener,ViewChild,computed,Output,EventEmitter,Input,OnInit,OnDestroy,signal,inject} from '@angular/core'
 import {DatePipe} from '@angular/common'
 import {FormsModule} from '@angular/forms'
 import {MatFormFieldModule} from '@angular/material/form-field'
@@ -16,18 +17,18 @@ import {Dialogs,PanelDialog} from './dialogs'
 type Api=<T>(path:string,method?:string,body?:unknown)=>Promise<T>
 interface Entry{id?:string;name:string;dir:boolean;size:number;mode:string;modified:number;uid:number;gid:number;kind:'file'|'dir'|'special'|'link';link:string|null;linkDir:boolean}
 interface Page{entries:Entry[];root:string;truncated:boolean}
-type Mode='save'|'mkdir'|'rename'|'copy'|'move'|'recover'
+type Mode='mkdir'|'rename'|'recover'
 type Column='name'|'mode'|'size'|'modified'
 @Component({
- selector:'ag-host',standalone:true,imports:[DirectoryPicker,MatCheckboxModule,DialogIcon,EmptyState,FormsModule,DatePipe,MatFormFieldModule,MatMenuModule,MatInputModule,MatButtonModule,MatProgressBarModule,PanelDialog],
+ selector:'ag-host',standalone:true,imports:[HostEditor,DirectoryPicker,MatCheckboxModule,DialogIcon,EmptyState,FormsModule,DatePipe,MatFormFieldModule,MatMenuModule,MatInputModule,MatButtonModule,MatProgressBarModule,PanelDialog],
  templateUrl:'./host.html',styleUrl:'./host.scss'
 })
 export class HostFiles implements OnInit,OnDestroy{
  @Input({required:true}) request!:(body:Blob)=>Promise<Response>
  readonly transfer=new HostTransfer(body=>this.request(body))
- get unfinished(){return !!(this.transfer.meter()||this.transfer.paused()||(this.mode()&&this.changed))}
+ get unfinished(){return !!(this.editor?.unfinished||this.batch()||this.transfer.meter()||this.transfer.paused()||(this.mode()&&this.changed))}
  private disposed=false
- ngOnDestroy(){this.disposed=true;this.transfer.destroy()}
+ ngOnDestroy(){this.disposed=true;this.closePreview();this.transfer.destroy()}
  @Input({required:true}) api!:Api
  @Input() sourceName=''
  @Input() sourceText=''
@@ -40,7 +41,7 @@ export class HostFiles implements OnInit,OnDestroy{
    special:'M4 5h16v14H4zM8 10l3 2-3 2m5 0h3'
  }
  readonly columns:{key:Column;label:string}[]=[{key:'name',label:'文件名'},{key:'mode',label:'权限 / 所有者'},{key:'size',label:'大小'},{key:'modified',label:'修改时间'}]
- titles={save:'编辑宿主机文本',mkdir:'新建宿主机目录',rename:'重命名',move:'移动到其他目录',copy:'复制文件',recover:'恢复宿主机项目'}
+ titles={mkdir:'新建宿主机目录',rename:'重命名',recover:'恢复宿主机项目'}
  bin=false;startName='';parts:string[]=[];address:string|null=null;offset=0
  tabs=['']
  activeTab=0
@@ -59,7 +60,66 @@ export class HostFiles implements OnInit,OnDestroy{
    this.tabs.splice(index,1)
    if(this.activeTab>index)this.activeTab--
  }
- path='';name='';original='';body='';before='';revision?:string
+ path='';name='';original='';revision?:string
+ @ViewChild(HostEditor) editor?:HostEditor
+ @ViewChild('context') context?:MatMenuTrigger
+ dragging=signal(false)
+ contextMenu(e:MouseEvent,f:Entry){
+   if(this.busy()||this.bin||!this.context||(!this.path&&['sys','dev','proc','run'].includes(f.name))||f.kind==='special')return
+   e.preventDefault()
+   if(this.context.menuOpen)this.context.closeMenu()
+   const target=document.getElementById('host-context')
+   if(!target)return
+   target.style.left=e.clientX+'px';target.style.top=e.clientY+'px'
+   this.context.menuData={file:f}
+   this.context.openMenu()
+ }
+ @HostListener('window:dragover',['$event'])
+ over(e:DragEvent){
+   if(!e.dataTransfer?.types.includes('Files'))return
+   e.preventDefault()
+   const allowed=!!(e.target as HTMLElement)?.closest('ag-host .explorer')&&!this.dialogs.opened&&!this.bin&&!this.busy()&&!this.transfer.paused()
+   e.dataTransfer.dropEffect=allowed?'copy':'none'
+   this.dragging.set(allowed)
+ }
+ @HostListener('window:dragleave',['$event'])
+ leave(e:DragEvent){if(!e.relatedTarget)this.dragging.set(false)}
+ @HostListener('window:drop',['$event'])
+ drop(e:DragEvent){
+   if(!e.dataTransfer?.types.includes('Files'))return
+   e.preventDefault();this.dragging.set(false)
+   if(!(e.target as HTMLElement)?.closest('ag-host .explorer')||this.dialogs.opened||this.bin||this.busy()||this.transfer.paused())return
+   if(Array.from(e.dataTransfer.items).some(x=>x.webkitGetAsEntry?.()?.isDirectory)){this.error.set('请先将目录压缩成 ZIP 再上传');return}
+   const files=Array.from(e.dataTransfer.files)
+   if(files.length)this.sendFiles({path:this.path,files})
+ }
+ newText(name='',content=''){
+   this.error.set('');this.note.set('')
+   try{this.editor?.open(this.path,name,content)}catch(e){this.error.set((e as Error).message)}
+ }
+ batch=signal<{done:number;total:number;cancel:boolean}|null>(null)
+ stopBatch(){this.batch.update(v=>v&&{...v,cancel:true})}
+ private async each(names:string[],op:(name:string)=>Promise<unknown>){
+   const remaining:string[]=[],errors:string[]=[]
+   let done=0
+   this.batch.set({done,total:names.length,cancel:false})
+   try{
+     for(const [i,name] of names.entries()){
+       if(this.batch()?.cancel||this.disposed){remaining.push(...names.slice(i));break}
+       try{await op(name);done++}
+       catch(e){
+         errors.push(name+' · '+(e instanceof Error?e.message:'操作失败'))
+         remaining.push(name)
+         if(!(e instanceof Error&&'status' in e&&[400,403,404,409,413,422].includes(Number(e.status)))){
+           remaining.push(...names.slice(i+1));break
+         }
+       }
+       this.batch.update(v=>v&&{...v,done:i+1})
+     }
+     if(errors.length)this.error.set(errors.slice(0,3).join('；')+(errors.length>3?' 等 '+errors.length+' 项失败':''))
+     return {done,remaining}
+   }finally{this.batch.set(null)}
+ }
  busy=signal(false);page=signal<Page|null>(null);mode=signal<Mode|null>(null);error=signal('');note=signal('')
  permission=signal<Entry|null>(null)
  octal=''
@@ -112,19 +172,11 @@ export class HostFiles implements OnInit,OnDestroy{
   if(c.path===dest){this.error.set('请先进入另一个目录，或点击「选择目标」');return}
   this.choosing=false
   this.act(async()=>{
-    let done=0
-    try{
-     for(const name of c.names){
-      const target='/'+[dest,name].filter(Boolean).join('/')
-      await this.api('/admin','POST',{op:c.action,scope:'system',path:c.path,name,target})
-      done++
-     }
-    }finally{
-     if(done===c.names.length)this.clipboard=null
-     else c.names.splice(0,done)
-     this.note.set('已'+(c.action==='move'?'移动':'复制')+' '+done+' 项到 /'+dest)
-     await this.list()
-    }
+    const {done,remaining}=await this.each(c.names,name=>
+      this.api('/admin','POST',{op:c.action,scope:'system',path:c.path,name,target:'/'+[dest,name].filter(Boolean).join('/')}))
+    this.clipboard=remaining.length?{...c,names:remaining}:null
+    this.note.set('已'+(c.action==='move'?'移动':'复制')+' '+done+' 项到 /'+dest+(remaining.length?' · 剩余 '+remaining.length+' 项仍在剪贴板':''))
+    if(!this.disposed)await this.list()
   })
  }
  compress(extract:boolean,f?:Entry){
@@ -149,6 +201,8 @@ export class HostFiles implements OnInit,OnDestroy{
    else if((k==='c'||k==='x')&&this.chosen.size)this.clip(k==='x')
    else if(k==='v'&&this.clipboard)this.paste()
    else return
+  }else if(k==='/'&&this.address===null){
+    document.querySelector<HTMLInputElement>('ag-host input[type=search]')?.select()
   }else if(k==='delete'&&this.chosen.size)this.removeSelected()
   else if(k==='f2'&&this.chosen.size===1)this.edit('rename',[...this.chosen][0])
   else return
@@ -157,9 +211,9 @@ export class HostFiles implements OnInit,OnDestroy{
  sort(k:Column){this.desc.set(this.order()===k?!this.desc():k==='modified'||k==='size');this.order.set(k)}
  owner(f:Entry){return f.uid===0?'root':'UID '+f.uid}
  format(n:number){const k=n>=1073741824?3:n>=1048576?2:n>=1024?1:0;return (n/1024**k).toFixed(k?1:0)+' '+['B','KiB','MiB','GiB'][k]}
- fromWorkspace(){this.edit('save');this.name=this.sourceName;this.body=this.sourceText}
+ fromWorkspace(){this.newText(this.sourceName,this.sourceText)}
  private dialogs=inject(Dialogs)
- get changed(){return this.name!==this.startName||this.body!==this.before}
+ get changed(){return this.name!==this.startName}
  @Input() initialPath=''
  ngOnInit(){this.load(this.initialPath)}
  async act(fn:()=>Promise<void>){
@@ -196,21 +250,55 @@ export class HostFiles implements OnInit,OnDestroy{
  }
  remove(names:string[]){
   this.act(async()=>{
-   let count=0
-   try{
-    for(const name of names){
-     await this.api('/admin','POST',{op:'trash',scope:'system',path:this.path,name});count++
-    }
-   }finally{this.note.set('已移入回收站 '+count+' 项');await this.list()}
+   const {done,remaining}=await this.each(names,name=>this.api('/admin','POST',{op:'trash',scope:'system',path:this.path,name}))
+   this.note.set('已移入回收站 '+done+' 项'+(remaining.length?' · '+remaining.length+' 项未完成':''))
+   if(this.disposed)return
+   await this.list()
+   for(const f of this.selectable())if(remaining.includes(f.name))this.chosen.add(f.name)
   })
  }
- edit(m:Mode,name='',content='',revision?:string){
+ edit(m:Mode,name='',revision?:string){
   this.note.set('');this.error.set('');this.original=name
-  this.name=this.startName=m==='copy'||m==='move'?'/'+[this.path,name].filter(Boolean).join('/'):name
-  this.body=this.before=content;this.revision=revision;this.mode.set(m)
+  this.name=this.startName=name
+  this.revision=revision;this.mode.set(m)
  }
  async cancel(){if(!this.changed||await this.dialogs.confirm('当前内容尚未保存。','放弃修改？')){this.error.set('');this.mode.set(null)}}
+ readonly preview=signal<{url:string;file:Entry}|null>(null)
+ readonly remote=signal(false)
+ source=''
+ saveAs=''
+ imageType(f:Entry){
+   const ext=/\.(png|jpe?g|webp|gif|avif)$/i.exec(f.name)?.[1].toLowerCase()
+   return ext&&f.kind==='file'&&f.size<=8388608?'image/'+(ext==='jpg'?'jpeg':ext):''
+ }
+ closePreview(){
+   const p=this.preview()
+   if(p)URL.revokeObjectURL(p.url)
+   this.preview.set(null)
+ }
+ suggest(url:string){
+   this.source=url
+   try{this.saveAs=decodeURIComponent(new URL(url).pathname.split('/').pop()||'').replace(/[/\\]/g,'_')}catch{this.saveAs=''}
+ }
+ fetchUrl(){
+   this.act(async()=>{
+     const name=this.saveAs.trim()
+     if(!name||name.includes('/'))throw Error('请填写文件名，不要包含路径')
+     await this.api('/admin','POST',{op:'remote_download',scope:'system',path:this.path,name,content:this.source.trim()})
+     this.source='';this.remote.set(false);this.note.set('已下载 '+name)
+     await this.list()
+   })
+ }
  open(f:Entry){
+  const type=this.imageType(f)
+  if(type){
+    this.act(async()=>{
+      const url=await this.transfer.preview(this.path,f,type)
+      if(this.disposed)URL.revokeObjectURL(url)
+      else this.preview.set({url,file:f})
+    })
+    return
+  }
   if(f.dir)return this.load([...this.parts,f.name].join('/'))
   if(f.kind==='link'){
     if(!f.link){this.error.set('链接目标已失效');return}
@@ -220,16 +308,17 @@ export class HostFiles implements OnInit,OnDestroy{
     this.act(async()=>{await this.list(parts.join('/'),false,0);this.search(leaf);await this.list()})
     return
   }
+  if(this.editor?.resume(this.path,f.name))return
   this.act(async()=>{
     const doc=await this.api<{content:string;revision:string}>('/admin','POST',{op:'read',scope:'system',path:this.path,name:f.name})
-    this.edit('save',f.name,doc.content,doc.revision)
+    this.editor?.open(this.path,f.name,doc.content,doc.revision)
   })
  }
  save(m:Mode){
   if((!this.changed&&m!=='recover')||!this.name)return
-  const to=['rename','move','copy','recover'].includes(m)
+  const to=m!=='mkdir'
   this.act(async()=>{
-   await this.api('/admin','POST',{op:m,scope:'system',path:this.path,name:to?this.original:this.name,target:to?this.name:'',revision:this.revision,content:m==='save'?this.body:undefined})
+   await this.api('/admin','POST',{op:m,scope:'system',path:this.path,name:to?this.original:this.name,target:to?this.name:'',revision:this.revision})
    this.mode.set(null);this.search('');this.note.set(this.titles[m]+'成功 · '+this.name);await this.list(this.path,false)
   })
  }
@@ -257,75 +346,10 @@ export class HostFiles implements OnInit,OnDestroy{
  discardUpload(job:{path:string;files:File[]}){
    this.act(async()=>{await this.transfer.discard(job);this.note.set('已取消上传');await this.list()})
  }
- download(f:Entry){this.act(()=>this.transfer.download(this.path,f))}
- workspace(){this.act(async()=>{
-  if(!this.name||this.name.includes('/'))throw Error('请填写文件名')
-  await this.api('/files/content','PUT',{path:this.name,content:this.body})
-  this.note.set('已另存至工作区根目录 · '+this.name+'。宿主机原文件未修改。');this.mode.set(null)
- })}
-}
-
-type ModuleName='web'|'docker'|'mysql'|'postgres'
-type Status=Record<ModuleName,boolean>&{running:boolean;last:string;panel:string|null}
-@Component({
- selector:'ag-initialize',standalone:true,imports:[FormsModule,MatFormFieldModule,MatInputModule,MatButtonModule,MatProgressBarModule],
- template:`
- <article>
-  <div class="title"><h2>初始化</h2><button matButton="outlined" [disabled]="busy()" (click)="refresh()">检查环境</button></div>
-  <p>由 root 安装所选组件。SQLite 已内置，MySQL 和 PostgreSQL 可分别启用，缺少 Docker 时会一并安装。</p>
-  @if(error()){<p class="alert" role="alert">{{error()}}</p>}
-  @if(state();as s){
-   @if(!s.web){<mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>受保护的面板域名</mat-label><input matInput [readonly]="!!s.panel" [(ngModel)]="domain"></mat-form-field>}
-   @if(s.running){<p role="status">正在初始化，可离开此页面，稍后返回查看。</p><mat-progress-bar mode="indeterminate" aria-label="正在初始化"/>}
-   @else if(s.last){<p [class.alert]="!s.last.endsWith(' done')" role="status">{{describe(s.last)}}</p>}
-   <section>
-    @for(k of keys;track k){
-     <div class="entry module-row"><div><b>{{names[k]}}</b><small>{{tips[k]}}</small></div>
-     @if(s[k]){<span class="status">已就绪</span>}@else{<button matButton="outlined" [disabled]="s.running||busy()||(k==='web'&&!domain.trim())" (click)="start(k)">初始化 {{names[k]}}</button>}
-     </div>
-    }
-   </section>
-  }
- </article>`,
- styles:['article{margin-top:16px}section{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr));column-gap:26px}.entry.module-row{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}.module-row>div{flex:1 1 155px}.module-row b{white-space:nowrap}.entry>div{min-width:0}']
-})
-export class Initialize implements OnInit,OnDestroy{
- @Input({required:true}) api!:Api
- private dialogs=inject(Dialogs)
- state=signal<Status|null>(null);busy=signal(false);error=signal('')
- names={web:'网站',docker:'Docker',mysql:'MySQL',postgres:'PostgreSQL'}
- tips={web:'安装 Nginx 与 Certbot，启动 HTTP 服务。保留已有站点，不自动签发证书。',docker:'安装并启动 Docker、Compose 和管理服务。',mysql:'MySQL 8.4 · 容器内存上限 512 MiB',postgres:'PostgreSQL 17 · 容器内存上限 256 MiB'}
- keys=Object.keys(this.names) as ModuleName[]
- domain=location.hostname.includes('.')&&!/^[0-9.]+$/.test(location.hostname)?location.hostname:''
- private timer?:ReturnType<typeof setTimeout>
- private disposed=false
- ngOnInit(){this.refresh()}
- ngOnDestroy(){this.disposed=true;clearTimeout(this.timer)}
- describe(last:string){
-  const [name,step]=last.split(' ')
-  const labels:Record<string,string>={packages:'请检查软件源和可用空间',compose:'请安装与当前 Docker 配套的 Compose v2',engine:'请检查镜像下载、内存和已有容器',locked:'请等待其他维护任务结束',nginx:'请核对 80 端口与 Nginx 配置',domain:'请核对面板域名',docker:'请检查 Docker 服务',vault:'请检查加密存储配置'}
-  return (this.names[name as ModuleName]||name)+(step==='done'?' 初始化完成':' 初始化未完成 · '+(labels[step]||'请查看服务器日志 journalctl -u armguard-init'))
+ eta(left:number,speed:number){
+   const s=Math.ceil(left/speed)
+   return s>60?Math.floor(s/60)+' 分 '+s%60+' 秒':s+' 秒'
  }
- async refresh(){
-  if(this.disposed||this.busy())return
-  clearTimeout(this.timer);this.busy.set(true);this.error.set('')
-  try{
-   const s=await this.api<Status>('/admin','POST',{op:'modules'})
-   this.state.set(s);if(s.panel)this.domain=s.panel
-   if(s.running&&!this.disposed)this.timer=setTimeout(()=>this.refresh(),4500)
-  }catch(e){this.error.set(e instanceof Error?e.message:'无法检查环境')}
-  finally{this.busy.set(false)}
- }
- async start(name:ModuleName){
-  const target=this.domain.trim().toLowerCase()
-  const detail=name==='web'?' 保护域名 '+target+'。':name==='docker'?'':' 首次使用将同时安装 Docker 并下载镜像，不发布数据库端口。'
-  if(!await this.dialogs.confirm(this.tips[name]+detail,'初始化 '+this.names[name]+'？',false))return
-  this.busy.set(true);this.error.set('')
-  try{
-   await this.api('/admin','POST',{op:'initialize',name,target:name==='web'?target:''})
-   await new Promise(r=>setTimeout(r,850))
-  }catch(e){this.error.set(e instanceof Error?e.message:'初始化未启动');return}
-  finally{this.busy.set(false)}
-  await this.refresh()
- }
+ download(f:Entry){this.act(async()=>{await this.transfer.download(this.path,f)})}
+ saved(message:string){this.act(async()=>{this.note.set(message);await this.list()})}
 }

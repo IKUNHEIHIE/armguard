@@ -1,8 +1,48 @@
 <div class="title"><h1>应用商店</h1><button matButton="outlined" (click)="refresh()" [disabled]="busy()">刷新</button></div>
 @if(busy()){<mat-progress-bar mode="indeterminate" aria-label="加载应用"/>}
-@if(error()&&!draft()){<p class="alert" role="alert">{{error()}}</p>}
-@if(notice()){<p class="notice" role="status">{{notice()}}</p>}
+@if(error()&&!draft()&&!configuring()){<p class="alert" role="alert">{{error()}}</p>}
+@if(notice()&&!configuring()){<p class="notice" role="status">{{notice()}}</p>}
+@if(state();as s){
+  <h2>基础应用</h2>
+  @if(s.running){
+    <p role="status">正在安装或维护应用，可离开商店，稍后返回查看结果。</p>
+    <mat-progress-bar mode="indeterminate" aria-label="正在安装或维护应用"/>
+  }@else if(s.last&&!notice()&&!error()&&!configuring()&&!successful(s.last)){
+    <p [class]="successful(s.last)?'notice':'alert'" role="status">{{describe(s.last)}}</p>
+  }
+  <section class="catalog engines">
+    @for(k of modules;track k){
+      <mat-card appearance="outlined" class="dashboard-card" [class.recommended]="focusModule===k">
+        <div class="head">
+          <div class="icon" [attr.data-kind]="k" aria-hidden="true">{{names[k][0]}}</div>
+          <div><h2>{{names[k]}}</h2><small>{{k==='web'?'网站管理':k==='docker'?'容器管理':'数据库管理'}}</small></div>
+        </div>
+        <p>{{description(s,k)}}</p>
+        @if(k==='web'&&!s.web&&status(s,k)!=='stopped'){
+          <mat-form-field appearance="outline" subscriptSizing="dynamic">
+            <mat-label>受保护的面板域名</mat-label>
+            <input matInput required placeholder="panel.example.com" [readonly]="!!s.panel" [(ngModel)]="domain">
+          </mat-form-field>
+        }
+        <div class="title">
+          <span class="status" [class.warn]="!s[k]">{{statusLabel[status(s,k)]}}</span>
+          @if(s[k]){
+            <button matButton="outlined" [disabled]="busy()||s.running" (click)="settings(k)" [attr.aria-label]="names[k]+' 设置'">设置</button>
+          }@else if(status(s,k)==='stopped'){
+            <button matButton="filled" [disabled]="busy()||s.running" (click)="service(k,'start')">启动 {{names[k]}}</button>
+          }@else if(status(s,k)==='dependency'){
+            @if(status(s,'docker')==='stopped'){<button matButton="outlined" [disabled]="busy()||s.running" (click)="service('docker','start')">启动 Docker</button>}
+          }@else{
+            <button matButton="filled" [disabled]="busy()||s.running||(k==='web'&&!domain.trim())" (click)="start(k)">{{actionTitle(k)}} {{names[k]}}</button>
+          }
+        </div>
+      </mat-card>
+    }
+  </section>
+  @if(!s.docker){<p>安装 Docker 后可浏览更多容器应用。</p>}
+}
 @if(data();as catalog){
+  <h2>容器应用</h2>
   <section class="catalog">
     @for(t of available;track t.slug){
       <mat-card appearance="outlined" class="dashboard-card">
@@ -61,13 +101,10 @@
           @for(n of [96,128,256,512];track n){<option [ngValue]="n">{{n}} MiB</option>}
         </select></mat-form-field>
         }
-        @if(t.slug==='nginx'||t.stack){
+        @if(t.stack){
           <mat-form-field appearance="outline"><mat-label>访问方式</mat-label><select matNativeControl name="port" [(ngModel)]="port">
-            @if(!t.stack){<option [ngValue]="null">关闭网络</option>}
             @for(n of ports;track n){<option [ngValue]="n">127.0.0.1:{{n}} → {{t.http||80}}</option>}
           </select></mat-form-field>
-        }
-        @if(t.stack){
           <p>自动创建独立网络和数据卷，持久保存{{t.path}}。每个服务最多 384 MiB。请先通过 SSH 转发完成首次设置，再绑定域名。</p>
           @if(!ports.length){<p class="alert">当前没有空闲的已批准端口。</p>}
         }@else{<p>将{{reuse?'复用':'创建'}} agv-{{disk}} 并挂载到 {{t.path}}。卸载后可通过同名安装恢复数据。</p>}
@@ -77,6 +114,73 @@
       </form>
     </ng-template>
   }
+}
+
+@if(configuring();as k){
+  <ng-template [agDialog]="names[k]+' 设置'" width="560px" [pending]="busy()" (dismissed)="closeSettings()">
+    <article class="module-options">
+      <h2><ag-dialog-icon [kind]="k==='web'?'website':k==='docker'?'box':'database'"/>{{names[k]}} 设置</h2>
+      @if(busy()||state()?.running){<mat-progress-bar mode="indeterminate" aria-label="正在处理"/>}
+      @if(state()?.running){<p role="status">正在处理，可以关闭窗口，稍后返回查看进度。</p>}
+      @if(error()){<p class="alert" role="alert">{{error()}}</p>}
+      @if(notice()){<p class="notice" role="status">{{notice()}}</p>}
+      @if(details();as d){
+        @if(k==='mysql'||k==='postgres'){
+          <div class="summary">
+            <div><small>当前使用</small><b>{{d.used==null?'暂无数据':d.used+' MiB'}}</b></div>
+            <div><small>当前上限</small><b>{{d.memory?d.memory+' MiB':'无限制'}}</b></div>
+          </div>
+          <p>容器镜像 {{d.version}} · 内存用量包含缓存</p>
+          <mat-form-field appearance="outline" subscriptSizing="dynamic">
+            <mat-label>内存上限（MiB）</mat-label>
+            <input matInput type="number" [min]="d.minimum??1" max="65536" step="1" required [(ngModel)]="limit" [disabled]="busy()">
+          </mat-form-field>
+          @if(limitError){<p class="alert">{{limitError}}</p>}
+          @else{<p>保存后立即生效，无需重启。仅设置容器上限，不会预先占用相应内存。</p>}
+          <div class="controls">
+            <button matButton="text" [disabled]="busy()||state()?.running" (click)="service(k,'restart')">重启</button>
+            <button matButton="outlined" [disabled]="busy()||state()?.running" (click)="settings(k)">刷新用量</button>
+            <button matButton="filled" [disabled]="busy()||state()?.running||!!limitError||limit===d.memory" (click)="changeSetting('memory')">保存上限</button>
+          </div>
+        }@else{
+          <div class="summary">
+            <div><small>当前版本 {{d.package}}</small><b>{{d.version}}</b></div>
+            @if(d.package){<button matButton="outlined" [disabled]="busy()||state()?.running" (click)="changeSetting('check')">检查更新</button>}
+          </div>
+          @if(d.versions?.length){
+            <mat-form-field appearance="outline" subscriptSizing="dynamic">
+              <mat-label>目标版本</mat-label>
+              <select matNativeControl [(ngModel)]="targetVersion" [disabled]="busy()||!!state()?.running">
+                <option value="">选择软件源版本</option>
+                @for(v of d.versions;track v.version){
+                  <option [value]="v.version">{{v.version}}{{v.kind==='older'?' · 降级':v.kind==='update'?' · 推荐更新':''}}</option>
+                }
+              </select>
+            </mat-form-field>
+            @if(selectedVersion?.kind==='older'){<p class="alert">旧版本可能缺少安全修复，切换前请确认模块兼容性。</p>}
+            <div class="controls">
+              <button matButton="filled" [disabled]="busy()||state()?.running||!selectedVersion" (click)="changeSetting('apply')">{{selectedVersion?.kind==='update'?'更新版本':'切换版本'}}</button>
+            </div>
+          }@else if(d.package){<p>本机软件源索引中没有可用的其他版本，可点击「检查更新」刷新索引。</p>}
+          @else{<p>请通过原安装渠道管理该版本。</p>}
+          @if(k==='web'){
+            <div class="option-row">
+              <div><b>Nginx 配置</b><small>先检查配置，通过后平滑重载。</small></div>
+              <button matButton="outlined" [disabled]="busy()||state()?.running" (click)="changeSetting('reload')">检查并重载</button>
+            </div>
+          }@else{
+            <div class="option-row">
+              <div><b>开机自启动</b><small>Docker 服务及套接字 · {{d.boot==null?'当前系统不支持':d.boot?'已开启':'已关闭'}}</small></div>
+              @if(d.boot!=null){<button matButton="outlined" [disabled]="busy()||state()?.running" (click)="changeSetting('boot')">{{d.boot?'关闭自启动':'开启自启动'}}</button>}
+            </div>
+          }
+        }
+      }@else if(!busy()&&!state()?.running){
+        <button matButton="outlined" (click)="settings(k)">重新读取</button>
+      }
+      <div class="controls footer"><button matButton="text" [disabled]="busy()" (click)="closeSettings()">关闭</button></div>
+    </article>
+  </ng-template>
 }
 
 @if(updating();as s){
