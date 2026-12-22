@@ -1,0 +1,153 @@
+name: Linux release
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v1.*']
+  pull_request:
+    paths:
+      - 'backend-rust/**'
+      - 'LICENSE'
+      - 'frontend/src/v1/**'
+      - 'frontend/public/**'
+      - 'frontend/package*.json'
+      - 'frontend/angular.json'
+      - 'frontend/tsconfig*.json'
+      - '.github/workflows/linux.yml'
+      - 'install.sh'
+      - 'package.json'
+      - 'frontend/src/api/system.ts'
+      - '.gitattributes'
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check tag before building
+        id: version
+        run: |
+          tag="v$(sed -n 's/^version = "\([^"]*\)"/\1/p' backend-rust/Cargo.toml)"
+          [[ $tag =~ ^v1\.[0-9]+\.[0-9]+(-(alpha|beta|rc)\.[0-9]+)?$ ]]
+          if [[ "$GITHUB_REF_TYPE" == tag && "$tag" != "$GITHUB_REF_NAME" ]]; then
+            echo "::error::Expected $tag, got $GITHUB_REF_NAME"
+            exit 1
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Build Angular
+        run: |
+          npm --prefix frontend ci --no-audit --no-fund
+          npm run build:v1
+      - name: Prepare ARM64 and cross compilers
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc-arm-linux-gnueabihf gcc-x86-64-linux-gnu libc6-dev-armhf-cross libc6-dev-amd64-cross
+          rustup toolchain install 1.85.1 --profile minimal --target armv7-unknown-linux-gnueabihf,x86_64-unknown-linux-gnu
+      - name: Test and build Linux packages
+        env:
+          RUSTUP_TOOLCHAIN: '1.85.1'
+          CARGO_BUILD_JOBS: 4
+        run: bash backend-rust/deploy/build-linux.sh
+      - name: Install on disposable runner and verify login
+        run: sudo env AG_DISPOSABLE=yes GITHUB_REPOSITORY="$GITHUB_REPOSITORY" bash backend-rust/tests/install-smoke.sh
+      - name: Verify recovery on startup failure and re-upgrade
+        run: |
+          sudo touch /root/.armguard-install-test
+          sudo env AG_DISPOSABLE=yes bash backend-rust/tests/upgrade-smoke.sh
+      - name: Summarize verified installation
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          cd backend-rust/release
+          sha256sum --strict -c release-manifest.sha256
+          echo "Verified $TAG on ARM64. Checked AMD64 and ARMv7 ELF headers and the embedded Angular bundle." >> "$GITHUB_STEP_SUMMARY"
+          echo 'Install commands only work after publication. SHA-256 digests follow.' >> "$GITHUB_STEP_SUMMARY"
+          sed 's/^/    /' release-manifest.sha256 >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-release
+          path: |
+            backend-rust/release/armguard-v*
+            backend-rust/release/release-notes.md
+            backend-rust/release/release-manifest.sha256
+          if-no-files-found: error
+          retention-days: 14
+
+  amd64:
+    needs: linux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v5
+        with:
+          name: linux-release
+          path: backend-rust/release
+      - name: Verify the same package on Ubuntu AMD64
+        run: |
+          (cd backend-rust/release && sha256sum --strict -c release-manifest.sha256)
+          sudo env AG_DISPOSABLE=yes GITHUB_REPOSITORY="$GITHUB_REPOSITORY" bash backend-rust/tests/install-smoke.sh
+          sudo touch /root/.armguard-install-test
+          sudo env AG_DISPOSABLE=yes bash backend-rust/tests/upgrade-smoke.sh
+          echo "Ubuntu AMD64 passed installation, login, transfer, rollback and upgrade." >> "$GITHUB_STEP_SUMMARY"
+
+  publish:
+    if: github.event_name == 'push' && github.ref_type == 'tag' && !github.event.deleted
+    concurrency:
+      group: armguard-release-${{ github.ref }}
+      cancel-in-progress: false
+    needs: [linux, amd64]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      attestations: write
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          name: linux-release
+          path: bundle
+      - name: Check archive and setup hashes
+        working-directory: bundle
+        run: |
+          sha256sum -c --strict -- release-manifest.sha256 "armguard-$GITHUB_REF_NAME-linux.tar.gz.sha256" "armguard-$GITHUB_REF_NAME-setup.sh.sha256"
+          name="armguard-$GITHUB_REF_NAME-linux"
+          [[ $(tar -xOzf "$name.tar.gz" "$name/VERSION") == "${GITHUB_REF_NAME#v}" ]]
+          grep -Fxq "release_url='https://github.com/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME/$name.tar.gz'" "armguard-$GITHUB_REF_NAME-setup.sh"
+      - uses: actions/attest@v4
+        with:
+          create-storage-record: false
+          subject-path: |
+            bundle/*-linux.tar.gz
+            bundle/*-setup.sh
+      - name: Publish verified tag
+        working-directory: bundle
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$GITHUB_REF_NAME
+          archive=armguard-$tag-linux.tar.gz
+          setup=armguard-$tag-setup.sh
+          test -s release-notes.md
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "::error::Release $tag already exists. Use a new version for changed builds."
+            exit 1
+          fi
+          args=()
+          if [[ $tag == *-* ]]; then args+=(--prerelease --latest=false); fi
+          gh release create "$tag" "$archive" "$archive.sha256" "$setup" "$setup.sha256" \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --title "ArmGuard $tag" \
+            --notes-file release-notes.md "${args[@]}"

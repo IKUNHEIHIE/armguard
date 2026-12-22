@@ -1,0 +1,85 @@
+@if(audit){
+  <div class="title"><h1>操作记录</h1><button matButton="outlined" (click)="load()" [disabled]="busy()">刷新</button></div>
+}
+<article class="record-panel" [attr.aria-busy]="busy()">
+  <div class="title">
+    <h2>{{audit?'审计日志':'执行记录'}} <small class="count">{{total()}} 条</small></h2>
+    <div class="filters">
+      <mat-form-field appearance="outline" subscriptSizing="dynamic">
+        <mat-label>{{audit?'用户、操作代码或目标':'任务名称或详情'}}</mat-label>
+        <input matInput type="search" maxlength="100" [(ngModel)]="keyword" (ngModelChange)="search(true)" (keyup.enter)="search()">
+      </mat-form-field>
+      <mat-form-field appearance="outline" subscriptSizing="dynamic">
+        <mat-label>状态</mat-label>
+        <select matNativeControl [(ngModel)]="state" (ngModelChange)="search()">
+          <option value="">全部状态</option>
+          @for(s of audit?['success','failed','blocked']:['running','done','failed','queued','interrupted'];track s){
+            <option [value]="s">{{stages[s]}}</option>
+          }
+        </select>
+      </mat-form-field>
+      @if((keyword||state)&&total()){<button matButton="text" (click)="reset()">重置</button>}
+    </div>
+  </div>
+  @if(!audit){<p>最近 50 条任务自动刷新。面板备份包含账户和审计记录，不包含登录会话和工作区文件。</p>}
+  @if(busy()){<mat-progress-bar mode="indeterminate" aria-label="读取记录"/>}
+  @if(error()){<p role="alert" class="alert">{{error()}}</p>}
+  <table mat-table [dataSource]="rows()" [trackBy]="rowId" matSort matSortActive="time" matSortDirection="desc" matSortDisableClear
+    (matSortChange)="ascending=$event.direction==='asc';search()" [attr.aria-label]="audit?'审计日志':'执行记录'">
+    <ng-container matColumnDef="title">
+      <th mat-header-cell *matHeaderCellDef>{{audit?'操作':'任务'}}</th>
+      <td mat-cell *matCellDef="let row">
+        @let label = audit?description(row.title):'';
+        <button type="button" class="record-open" (click)="selected.set(row)" aria-haspopup="dialog" [attr.aria-label]="'查看详情 · '+(label||row.title)+' · '+row.id">
+          <span class="record-icon" aria-hidden="true" [class.session]="row.title==='login'||row.title==='logout'" [class.job]="!audit">
+            <svg viewBox="0 0 24 24"><path [attr.d]="!audit?'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0M12 7v5l3 2':row.title==='login'?'M13 4h7v16h-7M3 12h12m-4-4 4 4-4 4':row.title==='logout'?'M11 4H4v16h7m-2-8h12m-4-4 4 4-4 4':'M5 3h14v18H5zM9 8h6M9 12h6M9 16h3'"/></svg>
+          </span>
+          <span class="caption">{{label||row.title}}@if(label){<small>{{row.title}}</small>}</span>
+        </button>
+      </td>
+    </ng-container>
+    <ng-container matColumnDef="time">
+      <th mat-header-cell *matHeaderCellDef mat-sort-header sortActionDescription="按时间排序">时间</th>
+      <td mat-cell *matCellDef="let row">{{row.time|date:'yyyy-MM-dd HH:mm:ss'}}</td>
+    </ng-container>
+    <ng-container matColumnDef="user">
+      <th mat-header-cell *matHeaderCellDef>用户</th>
+      <td mat-cell *matCellDef="let row"><span class="actor">{{row.user||'—'}}</span></td>
+    </ng-container>
+    <ng-container matColumnDef="detail">
+      <th mat-header-cell *matHeaderCellDef>{{audit?'目标':'详情'}}</th>
+      <td mat-cell *matCellDef="let row" [class.blank]="!row.detail"><span class="summary" [attr.data-label]="audit?'目标':'详情'">{{row.detail||'—'}}</span></td>
+    </ng-container>
+    <ng-container matColumnDef="state">
+      <th mat-header-cell *matHeaderCellDef>结果</th>
+      <td mat-cell *matCellDef="let row"><span class="status" [attr.data-state]="row.state">{{stages[row.state]||row.state}}</span></td>
+    </ng-container>
+    <tr mat-header-row *matHeaderRowDef="columns"></tr>
+    <tr mat-row class="record" *matRowDef="let row;columns:columns"></tr>
+  </table>
+  @if(!busy()&&!error()&&!total()){
+    @if(state||keyword){<ag-empty scene="search" heading="没有匹配的记录" hint="更换关键词或清除筛选条件，查看全部记录。" action="清除筛选" (proceed)="reset()"/>}
+    @else{<ag-empty scene="records" heading="暂无记录" [hint]="audit?'登录和管理操作会显示在这里。':'执行备份或其他后台任务后，可在这里查看进度。'"/>}
+  }
+  @if(total()){
+    <mat-paginator [length]="total()" [pageIndex]="page" [pageSize]="size" [pageSizeOptions]="[10,25,50]" (page)="change($event)" aria-label="记录翻页"/>
+  }
+  @if(detail;as r){
+    <ng-template agDialog="记录详情" (dismissed)="selected.set(null)">
+      <article class="record-info">
+        <h2><ag-dialog-icon kind="log"/>{{audit?'操作详情':'任务详情'}} <small>#{{r.id}}</small></h2>
+        <dl>
+          <dt>{{audit?'操作':'任务'}}</dt><dd>{{description(r.title)||r.title}}</dd>
+          @if(audit){
+            <dt>操作代码</dt><dd>{{r.title}}</dd>
+            <dt>用户</dt><dd>{{r.user||'—'}}</dd>
+          }
+          <dt>时间</dt><dd>{{r.time|date:'yyyy-MM-dd HH:mm:ss'}}</dd>
+          <dt>结果</dt><dd><span class="status" [attr.data-state]="r.state">{{stages[r.state]||r.state}}</span></dd>
+        </dl>
+        @if(r.detail){<p>{{audit?'操作目标':'任务详情'}}</p><code>{{r.detail}}</code>}
+        <div class="controls"><button matButton="filled" (click)="selected.set(null)">关闭</button></div>
+      </article>
+    </ng-template>
+  }
+</article>

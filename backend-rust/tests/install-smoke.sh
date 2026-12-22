@@ -1,0 +1,44 @@
+#!/bin/bash
+# Run only on a clean ephemeral systemd runner.
+set -euo pipefail
+[[ ${AG_DISPOSABLE:-} == yes && $EUID == 0 ]]
+[[ ! -e /opt/armguard-v1 && ! -e /var/lib/armguard-v1 ]]
+cd "$(dirname "$0")/.."
+version=$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml)
+cd release
+file="armguard-v$version-linux.tar.gz"
+sha256sum -c "$file.sha256"
+sha256sum -c "armguard-v$version-setup.sh.sha256"
+bash "armguard-v$version-setup.sh" check
+[[ ! -e /opt/armguard-v1 && ! -e /var/lib/armguard-v1 ]]
+# Exercise the exact release command with local fixtures before publishing.
+# Only the two expected GitHub downloads are intercepted. Health checks use real curl.
+bash ../deploy/release-notes.sh "v$version" > release-notes.md
+line=$(grep -F '(d=$(mktemp -d)' release-notes.md)
+[[ $line != *$'\n'* ]]
+export fixture="$PWD" base="https://github.com/${GITHUB_REPOSITORY:-IKUNHEIHIE/armguard}/releases/download/v$version"
+export archive="$file" setup="armguard-v$version-setup.sh"
+curl() {
+    local src= out=
+    if [[ $* != *https://github.com/* ]]; then command curl "$@"; return; fi
+    while (($#)); do
+        case "$1" in
+            "$base/$archive"|"$base/$setup") src=${1##*/} ;;
+            -o) shift; out=$1 ;;
+        esac
+        shift
+    done
+    [[ -n $src && -n $out ]] || return 22
+    if [[ $src == "${corrupt:-}" ]]; then echo bad > "$out"; else cp "$fixture/$src" "$out"; fi
+}
+export -f curl
+for bad in "$setup" "$archive"; do
+    if corrupt="$bad" bash -c "$line"; then echo 'Corruption was not detected'; exit 1; fi
+    [[ ! -e /opt/armguard-v1 && ! -e /var/lib/armguard-v1 ]]
+done
+bash -c "$line"
+unset -f curl
+armguard doctor
+python3 -B ../tests/installed.py "$version" --seed-plan
+python3 -B ../tests/host-transfer.py
+armguard backup

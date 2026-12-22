@@ -1,0 +1,81 @@
+<article>
+ <div class="title"><h2>备份计划 · {{plans().length}}</h2>
+  <div class="buttons"><button matButton="outlined" [disabled]="busy()" (click)="refresh()">刷新</button>
+  <button matButton="filled" (click)="open()" [disabled]="busy()">新建计划</button></div>
+ </div>
+ @if(plans().length){
+  <div class="inline filters">
+    <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>搜索名称或编号</mat-label><input type="search" matInput [(ngModel)]="search"></mat-form-field>
+    <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>计划状态</mat-label>
+      <select matNativeControl [(ngModel)]="filter"><option value="all">全部计划</option><option value="active">已启用</option><option value="paused">已暂停</option><option value="failed">上次失败</option></select>
+    </mat-form-field>
+  </div>
+ }
+ @if(notice()){<p class="notice" role="status">{{notice()}}</p>}
+ @if(error()&&!editing()){<p class="alert" role="alert">{{error()}}</p>}
+ @for(p of visible;track p.id){
+  <div class="plan">
+   <div><b>{{p.name||'面板数据库'}}</b><small>{{engines[p.engine]}} · #{{p.id}} · {{p.offsite?'本地 + 加密异地':'仅本地'}}</small>
+    <small>{{p.keep?'保留 '+p.keep+' 份':'保留全部'}} · 已登记 {{p.tracked}} 份</small></div>
+   <div><b>{{summary(p)}}</b><small>下次执行 · {{p.enabled?(p.next_at*1000|date:'MM-dd HH:mm'):'已暂停'}}</small>
+    <small>{{p.finished?'上次执行 · '+(p.finished*1000|date:'MM-dd HH:mm'):'尚无执行记录'}}</small></div>
+   <span class="status" [class.warn]="failed(p)||!p.enabled">{{status(p)}}</span>
+   <div class="buttons">
+    <button matButton="tonal" [disabled]="busy()||p.running||p.manual" (click)="change('run',p.id)">执行一次</button>
+    <button matButton="outlined" [disabled]="busy()||p.running||p.manual" (click)="open(p)">编辑</button>
+    <button matButton="text" [disabled]="busy()||p.running||p.manual" (click)="change(p.enabled?'pause':'resume',p.id)">{{p.enabled?'暂停':'启用'}}</button>
+    <button matButton="text" (click)="backups.emit({engine:p.engine,name:p.name})">查看备份</button>
+    <button matButton="text" class="danger" [disabled]="busy()||p.running||p.manual" (click)="change('remove',p.id)">删除</button>
+   </div>
+   @if(p.detail){<small class="detail" [class.danger]="failed(p)">{{p.detail}}</small>}
+  </div>
+ }@empty{@if(loaded()&&!error()){
+   @if(plans().length){<ag-empty scene="search" heading="没有匹配的计划" action="清除筛选" (proceed)="filter='all';search=''"/>}
+   @else{<ag-empty scene="clock" heading="还没有备份计划" hint="选择网站、面板或数据库，按天、按周或定时备份。" action="新建备份计划" (proceed)="open()"/>}
+ }}
+ @if(plans().length){<p>执行记录和下次执行均按浏览器本地时间显示。执行一次沿用保留策略，不改变排期或暂停状态。</p>}
+</article>
+@if(editing()){
+ <ng-template agDialog="备份计划" width="550px" [pending]="busy()" (dismissed)="editing.set(false);error.set('')"><form #editor="ngForm" (ngSubmit)="save()">
+  <h2><ag-dialog-icon kind="clock"/>{{id?'编辑计划 #'+id:'新建备份计划'}}</h2>
+  <mat-form-field appearance="outline"><mat-label>备份目标</mat-label>
+   <select matNativeControl name="engine" [(ngModel)]="engine" [disabled]="!!id||busy()" (change)="loadTargets()">
+    @for(e of ['panel','site','sqlite','mysql','postgres'];track e){<option [value]="e">{{engines[e]}}</option>}
+   </select>
+  </mat-form-field>
+  @if(engine==='site'){<p>备份站点配置和已发布的静态文件，不含证书及反向代理上游数据。</p>}
+  @if(engine!=='panel'){
+    @if(id){<p>{{name}}</p>}@else{
+      <mat-form-field appearance="outline"><mat-label>{{engine==='site'?'网站域名':'数据库'}}</mat-label>
+       <select matNativeControl name="database" required [(ngModel)]="name">@for(n of names();track n){<option [value]="n">{{n}}</option>}</select>
+      </mat-form-field>
+    }
+  }
+  <div class="timing">
+  <mat-form-field appearance="outline"><mat-label>重复方式</mat-label><select matNativeControl name="mode" [(ngModel)]="mode"><option value="daily">每天</option><option value="weekly">每周</option><option value="interval">固定间隔</option></select></mat-form-field>
+  @if(mode!=='interval'){
+    <mat-form-field appearance="outline"><mat-label>执行时间 · {{zone(offset)}}</mat-label><input matInput name="time" type="time" required [(ngModel)]="time"></mat-form-field>
+  }@else{
+    <mat-form-field appearance="outline"><mat-label>间隔分钟数</mat-label><input matInput name="minutes" placeholder="1 至 43200" type="number" min="1" max="43200" required [(ngModel)]="minutes"></mat-form-field>
+  }
+  </div>
+  @if(mode==='weekly'){
+    <div class="week" role="group" aria-label="执行日">@for(day of days;track day;let i=$index){
+     <button type="button" [attr.aria-pressed]="selected(mask,i)" (click)="toggle(i)">周{{day}}</button>
+    }</div>
+  }
+  @if(mode!=='interval'){
+   <p>使用固定时差 {{zone(offset)}}，不随夏令时变化。@if(offset!==localOffset){<button type="button" matButton="text" (click)="offset=localOffset">改用本地 {{zone(localOffset)}}</button>}</p>
+  }
+  <mat-form-field appearance="outline"><mat-label>保留份数 · 0 为全部</mat-label><input matInput type="number" name="keep" required min="0" max="365" [(ngModel)]="keep"></mat-form-field>
+  <small>只清理此计划登记的旧版本。手动备份及升级前的文件始终保留。</small>
+  <mat-slide-toggle name="offsite" [(ngModel)]="offsite" [disabled]="!ready()&&!offsite">同时上传加密副本到异地</mat-slide-toggle>
+  <p>{{ready()?'上传后回读校验，校验失败暂停本轮本地清理。保留份数仅作用于本地。':'请在服务器配置 rclone 加密存储后启用。'}}</p>
+  <mat-form-field appearance="outline"><mat-label>失败重试次数</mat-label><select matNativeControl name="retries" [(ngModel)]="retries">@for(r of [0,1,2,3];track r){<option [ngValue]="r">{{r}}</option>}</select></mat-form-field>
+  @if(error()){<p class="alert" role="alert">{{error()}}</p>}
+  <div class="controls">
+    <button matButton="outlined" type="button" [disabled]="busy()" (click)="editing.set(false);error.set('')">取消</button>
+    <button matButton="filled" [disabled]="busy()||editor.invalid||(mode==='weekly'&&!mask)||(engine!=='panel'&&!name)">保存计划</button>
+  </div>
+ </form></ng-template>
+}

@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>{{domain}} · 网站已创建</title>
+  <style>
+    *{box-sizing:border-box}
+    body{margin:0;min-height:100vh;display:grid;place-items:center;background:#f4f7fc;color:#1c2534;font:16px/1.7 system-ui,sans-serif}
+    main{text-align:center;background:white;border:1px solid #e2e8f1;border-radius:32px;padding:clamp(32px,6vw,64px) 24px;width:min(92%,560px)}
+    p{color:#536174;margin:12px auto 0}strong{display:block;color:#0b57d0;overflow-wrap:anywhere}
+    h1{font-size:clamp(24px,5vw,34px);margin:18px 0 0}code{background:#e8f0fe;border-radius:6px;padding:3px 6px}
+  </style>
+</head>
+<body>
+  <main>
+    <svg width="112" height="84" viewBox="0 0 112 84" aria-hidden="true">
+      <rect x="10" y="6" width="88" height="62" rx="12" fill="#e8f0fe"/>
+      <path d="M10 25h88" stroke="#abc8f8" stroke-width="2"/>
+      <circle cx="22" cy="16" r="3" fill="#4285f4"/><circle cx="33" cy="16" r="3" fill="#ea4335"/><circle cx="44" cy="16" r="3" fill="#fbbc04"/>
+      <path d="M25 40h34M25 51h23" stroke="#4285f4" stroke-width="5" stroke-linecap="round"/>
+      <circle cx="84" cy="58" r="22" fill="#158454"/><path d="m74 58 7 7 13-14" fill="none" stroke="white" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+    </svg>
+    <strong>{{domain}}</strong>
+    <h1>网站创建成功</h1>
+    <p>这是网站的默认首页。<br>请在网站根目录中编辑或替换 <code>index.html</code>。</p>
+  </main>
+</body>
+</html>

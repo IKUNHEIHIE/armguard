@@ -1,0 +1,89 @@
+<div class="title"><h1>备份与恢复</h1>
+ <div class="controls">
+   <button matButton="outlined" (click)="refresh()" [disabled]="busy()">刷新</button>
+   <button matButton="filled" (click)="resetFilters();select('sources')" [disabled]="busy()">新建备份</button>
+ </div>
+</div>
+<div class="switch">
+ @for(t of sections;track t.key){
+   <button matButton="text" [disabled]="busy()" [attr.aria-pressed]="tab===t.key" [class.chosen]="tab===t.key" (click)="select(t.key)">{{t.title}}</button>
+ }
+</div>
+@if(busy()){<mat-progress-bar mode="indeterminate" aria-label="正在处理备份"/>}
+@if(warning()&&tab!=='remote'){<p class="alert">{{warning()}}</p>}
+@if(error()&&!modal()){<p class="alert" role="alert">{{error()}}</p>}
+@if(message()){<p class="notice" role="status">{{message()}}</p>}
+<div class="inline toolbar">
+ <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>资源类型</mat-label><select name="engine" matNativeControl [(ngModel)]="engine" (change)="page=0"><option value="all">全部资源</option>@for(k of keys;track k){<option [value]="k">{{labels[k]}}</option>}</select></mat-form-field>
+ <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>按名称筛选</mat-label><input matInput type="search" [(ngModel)]="query" (ngModelChange)="page=0"></mat-form-field>
+</div>
+@if(tab==='sources'){
+<article>
+ <h2>选择备份对象</h2><p>网站备份包含已发布的静态文件和路由配置，证书需单独管理。应用项目需先停机，备份包含配置及具名卷。</p>
+ @for(s of targets;track s.engine+s.name){
+  <div class="entry"><div><b>{{s.name||'面板数据库'}}</b><small>{{labels[s.engine]}} {{s.reason}}</small></div>
+   <div class="controls">
+    @if(s.engine!=='stack'){<button matButton="outlined" [disabled]="busy()" (click)="plan.emit(s)">定时备份</button>}
+    <button matButton="filled" [disabled]="busy()||!!s.reason" (click)="run(s)">立即备份</button>
+   </div></div>
+ }@empty{@if(!busy()&&!error()){
+   @if(filtered){<ag-empty class="compact" scene="search" heading="没有匹配的资源" action="清除筛选" (proceed)="resetFilters()"/>}
+   @else{<ag-empty class="compact" scene="backup" heading="暂无可备份的资源"/>}
+ }}
+</article>
+}@else if(tab==='remote'&&vaultReady()===false){
+ <article><h2>配置加密异地存储</h2>
+ <p>在源服务器和目标服务器上配置同一个加密 S3 或 WebDAV 存储，随后刷新。密钥只保存在服务器上。</p>
+ <code>sudo armguard vault /root/armguard-rclone.conf</code></article>
+}@else{
+<article>
+ <h2>{{tab==='remote'?'异地版本':'本地版本'}} · {{visible.length}}</h2>
+ @if(tab==='remote'){<p>显示最近 100 份。取回后保留为本地备份，迁移会直接创建新目标，两种操作均校验文件完整性。</p>}
+ @for(c of visible.slice(page*size,(page+1)*size);track c.engine+c.name+c.id){
+  <div class="entry"><div><b>{{c.engine==='panel'?'面板数据库':c.name}}</b>
+   <small>{{labels[c.engine]}} · {{c.created_at*1000|date:'yyyy-MM-dd HH:mm:ss'}} · {{c.size/1024|number:'1.0-1'}} KiB {{c.reason}}</small></div>
+   <div class="controls">
+   @if(c.remote){
+    <button matButton="outlined" [disabled]="busy()" (click)="retrieve(c)">取回到本地</button>
+    @if(c.engine!=='panel'){<button matButton="filled" (click)="open(c)" [disabled]="busy()">迁移到新目标</button>}
+   }@else{
+    @if(c.engine!=='stack'){<button matButton="outlined" [disabled]="busy()" (click)="ship(c)">上传异地</button>}
+    <button matButton="filled" (click)="open(c)" [disabled]="busy()">{{c.engine==='panel'?'恢复说明':'恢复到新目标'}}</button>
+   }
+   </div></div>
+ }@empty{@if(!busy()&&!error()){
+   @if(filtered){<ag-empty scene="search" heading="没有匹配的备份版本" action="清除筛选" (proceed)="resetFilters()"/>}
+   @else if(tab==='remote'){<ag-empty scene="backup" heading="暂无异地备份" hint="在本地版本中上传，或为计划启用自动上传。"/>}
+   @else{<ag-empty scene="backup" heading="暂无本地备份" action="选择备份对象" (proceed)="select('sources')"/>}
+ }}
+ @if(visible.length){
+   <mat-paginator [length]="visible.length" [pageIndex]="page" [pageSize]="size" [pageSizeOptions]="[10,25,50]"
+      (page)="page=$event.pageIndex;size=$event.pageSize" aria-label="备份版本翻页"/>
+ }
+</article>
+}
+@if(modal();as c){
+ <ng-template agDialog="恢复备份" [pending]="busy()" (dismissed)="close()">
+  <article class="backup-dialog">
+  <h2><ag-dialog-icon kind="backup"/>{{labels[c.engine]}} · {{c.name||'面板数据库'}}</h2>
+  <p>{{c.created_at*1000|date:'yyyy-MM-dd HH:mm:ss'}}</p>
+  @if(c.engine==='panel'){
+   <p>面板恢复涉及账户和权限，请从服务器 SSH 终端操作。恢复前自动备份当前面板库，恢复后会话失效，计划将暂停。</p>
+   <code>sudo armguard restore {{c.id}}</code>
+   <div class="controls"><button matButton="filled" (click)="close()">关闭</button></div>
+  }@else{
+   <form (ngSubmit)="run(c,c)">
+    <p>@if(c.remote){将校验异地文件。}只创建新目标，不覆盖已有数据。{{c.engine==='site'?'新站点初始为停用状态，需另行申请证书。':c.engine==='stack'?'应用将使用新数据卷和本机端口，首次启动前请留意外部服务连接。':''}}</p>
+    <mat-form-field appearance="outline"><mat-label>{{c.engine==='site'?'新域名':'新名称'}}</mat-label><input matInput required name="target" [(ngModel)]="target" autocomplete="off"></mat-form-field>
+    @if(target&&!validTarget){<p class="alert">目标已存在或名称格式不符合要求。</p>}
+    @if(c.engine==='stack'){
+     <mat-form-field appearance="outline"><mat-label>本机端口</mat-label><select matNativeControl name="port" [(ngModel)]="port">@for(p of ports;track p){<option [ngValue]="p">{{p}}</option>}</select></mat-form-field>
+     @if(!port){<p class="alert">没有可用端口</p>}
+    }
+    @if(error()){<p class="alert">{{error()}}</p>}
+    <div class="controls"><button matButton="outlined" type="button" (click)="close()" [disabled]="busy()">取消</button><button matButton="filled" [disabled]="busy()||!validTarget||(c.engine==='stack'&&!port)">{{c.remote?'确认迁移':'确认恢复'}}</button></div>
+   </form>
+  }
+  </article>
+ </ng-template>
+}

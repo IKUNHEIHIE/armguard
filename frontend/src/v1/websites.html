@@ -1,0 +1,182 @@
+<div class="title">
+  <h1>网站管理</h1>
+  <div class="inline toolbar">
+    <button matButton="outlined" (click)="refresh()" [disabled]="busy()">刷新</button>
+    <button matButton="filled" [disabled]="busy()||!!job()||!info()" (click)="ssl.set(false);edit()">新建网站</button>
+  </div>
+</div>
+@if(busy()||job()){<mat-progress-bar mode="indeterminate" aria-label="网站操作中"/>}
+@if(job()){<p class="notice" role="status">证书任务 #{{job()}} 正在执行，离开此页后可在「任务」查看结果。</p>}
+@if(error()&&!draft()){<p class="alert" role="alert">{{error()}} @if(!info()){<button type="button" matButton="text" (click)="configure.emit()">检查服务</button>}</p>}
+@if(message()){<p class="notice" role="status">{{message()}}</p>}
+@if(info();as data){
+  @if(created();as site){
+    <aside class="success">
+      <div><b>{{site.domain}} 已创建</b><small>域名解析生效后即可访问。{{job()?'证书申请中，HTTP 仍可用。':''}}</small></div>
+      <div class="inline">
+        <a matButton="outlined" [href]="(site.tls?'https://':'http://')+site.domain+'/'" target="_blank" rel="noopener noreferrer">访问网站 ↗</a>
+        @if(site.root){<button matButton="filled" (click)="files.emit(site.root)">管理文件</button>}
+        <button matButton="text" (click)="created.set(null)">完成</button>
+      </div>
+    </aside>
+  }
+  <article>
+    <div class="title">
+      <div class="switch" role="group" aria-label="网站分类">
+        <button matButton="text" [class.chosen]="!ssl()" [attr.aria-pressed]="!ssl()" (click)="ssl.set(false)">网站列表</button>
+        <button matButton="text" [class.chosen]="ssl()" [attr.aria-pressed]="ssl()" (click)="ssl.set(true)">SSL 证书</button>
+      </div>
+      <mat-form-field class="search" appearance="outline" subscriptSizing="dynamic"><mat-label>搜索域名或备注</mat-label><input matInput type="search" [(ngModel)]="search"></mat-form-field>
+    </div>
+    <div class="health"><b>{{ssl()?certificates.length+' 个域名':visible.length+' 个网站'}}</b>
+      <span [class.warn]="!data.nginx">Nginx {{data.nginx?'运行中':'未运行'}}</span>
+      <span [class.warn]="!data.timer">自动续期 {{data.timer?'已启用':'未启用'}}</span>
+    </div>
+    @if(!ssl()){
+      @for(site of visible;track site.domain){
+        <div class="entry">
+          <div><b>{{site.domain}}</b>
+            @if(site.aliases?.length){<small>{{site.aliases?.join(' · ')}}</small>}
+            @if(site.remark){<small>{{site.remark}}</small>}
+            <small>{{target(site)?'反向代理 · '+target(site):site.root?'静态网站':site.bundle?'静态目录':'静态首页'}} · {{site.tls?'HTTPS':'HTTP'}}{{site.route==='spa'?' · 单页应用':site.route==='php'?' · PHP 伪静态':site.route==='socket'?' · WebSocket':''}}</small>
+            @if(site.root){
+              <button matButton="text" class="site-path" title="在文件管理中打开根目录" [disabled]="busy()" (click)="files.emit(site.root)">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h5l3 3h6a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg>{{site.root}}
+              </button>
+            }
+          </div>
+          <div><span class="status" [class.warn]="!site.enabled">{{site.enabled?'运行中':'已停用'}}</span></div>
+          <div class="controls">
+            @if(site.enabled){<a matButton="text" [href]="(site.tls?'https://':'http://')+site.domain+'/'" target="_blank" rel="noopener noreferrer">访问 ↗</a>}
+            <button matButton="outlined" (click)="edit(site)" [disabled]="busy()||!!job()">设置</button>
+            <button matIconButton [matMenuTriggerFor]="siteMenu" [attr.aria-label]="site.domain+' 更多操作'" [disabled]="busy()||!!job()">⋯</button>
+            <mat-menu #siteMenu="matMenu">
+              <button mat-menu-item (click)="change(site,'toggle')">{{site.enabled?'停用':'启用'}}</button>
+              <button mat-menu-item (click)="edit(site,1)">SSL 证书</button>
+              <button mat-menu-item (click)="edit(site,2)">网站备份</button>
+              @if(!site.tls){<button mat-menu-item class="danger" (click)="change(site,'remove')">移除</button>}
+            </mat-menu>
+          </div>
+        </div>
+      }@empty{@if(!busy()&&!error()){
+        @if(search){<ag-empty scene="search" heading="没有匹配的域名" action="清除筛选" (proceed)="search=''"/>}
+        @else{<ag-empty scene="web" heading="暂无托管网站" hint="新建网站后即可申请证书。"/>}
+      }}
+      <p>面板域名 {{data.panel}} 受保护。已签发证书的网站可停用，保留域名验证路径以供续期。</p>
+    }@else{
+      @for(host of certificates;track host.domain){
+        <div class="entry">
+          <div><b>{{host.domain}}</b><small>{{host.domain===data.panel?'面板 · 受保护':'托管网站'}}</small>
+            @if(host.certificate;as cert){<details><summary>证书详情</summary>
+              <small>{{cert.issuer}}</small><small>序列号 {{cert.serial}}</small>
+              <small>续期配置{{cert.renewal?'已就绪':'缺失'}}</small>
+            </details>}
+          </div>
+          @if(host.certificate;as cert){
+            <div><span class="status" [class.warn]="days(cert)<=30">{{expiry(cert)}}</span>
+              @if(cert.expires){<small>{{cert.expires*1000|date:'yyyy-MM-dd HH:mm'}} 到期</small>}
+            </div>
+            <div class="controls">
+              <button matButton="outlined" [disabled]="busy()||!!job()||!cert.renewal" (click)="certificate(host,'test')">续期演练</button>
+              <button matButton="outlined" [disabled]="busy()||!!job()||!cert.renewal" (click)="certificate(host,'renew')">检查续期</button>
+            </div>
+          }@else{
+            <small>尚无证书</small>
+            @if(host.revision){<div class="controls"><button matButton="outlined" [disabled]="busy()||!!job()" (click)="certificate(host,'issue')">申请证书</button></div>}
+          }
+        </div>
+      }@empty{@if(!busy()&&!error()){<ag-empty scene="search" heading="没有匹配的域名" action="清除筛选" (proceed)="search=''"/>}}
+      <p>续期演练使用测试环境，保留当前证书。检查续期只在 Certbot 判断需要时更新正式证书。</p>
+    }
+  </article>
+  @if(draft();as d){
+    <ng-template agDialog="网站设置" width="630px" [pending]="busy()||modified" (dismissed)="draft.set(null);error.set('')">
+      <form (ngSubmit)="save(d)" class="site-form">
+       <h2><ag-dialog-icon kind="website"/>{{d.site?.domain|| (d.type==='folder'?'从工作区发布':'新建网站')}}</h2>
+       @if(d.site){
+        <div class="switch" role="group" aria-label="网站设置分类">
+          @for(label of sections;track label){<button matButton="text" type="button" [class.chosen]="section===$index" [disabled]="busy()||modified&&$index!==0" (click)="section=$index">{{label}}</button>}
+        </div>
+       }@else if(d.type!=='folder'){
+        <div class="switch" role="group" aria-label="网站类型">
+          <button matButton="text" type="button" [class.chosen]="d.type==='static'" (click)="d.type='static';d.route='plain'">静态网站</button>
+          <button matButton="text" type="button" [class.chosen]="d.type==='proxy'" (click)="d.type='proxy';d.route='plain'">反向代理</button>
+        </div>
+       }
+       @if(section===0){
+        <mat-form-field appearance="outline" subscriptSizing="dynamic">
+          <mat-label>绑定域名</mat-label>
+          <textarea matInput required name="domain" [(ngModel)]="d.domain" rows="2" [readOnly]="!!d.site?.tls" placeholder="example.com&#10;www.example.com" spellcheck="false" autocapitalize="none"></textarea>
+          <mat-hint>{{d.site?.tls?'已绑定证书，域名暂不可更改。':d.site?'首行为固定主域名，其他域名每行一个。':'每行一个域名，第一行作为主域名。请先将域名解析到本机。'}}</mat-hint>
+        </mat-form-field>
+        @if(d.type==='static'){
+          <mat-form-field appearance="outline" subscriptSizing="dynamic">
+            <mat-label>根目录</mat-label>
+            <input matInput required name="root" [ngModel]="rootPath(d)" (ngModelChange)="d.root=$event" autocomplete="off" spellcheck="false">
+            @if(!d.site&&d.root!==undefined){<button matButton="text" type="button" matSuffix (click)="d.root=undefined;d.adopt=false">默认</button>}
+            <button matIconButton type="button" matSuffix title="选择已有目录" aria-label="选择已有目录" (click)="picking=true">
+             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 6a2 2 0 0 1 2-2h5l3 3h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2Z"/></svg>
+            </button>
+            <mat-hint>{{d.adopt?'保留全部文件，使用目录中的 index.html 作为首页。':d.welcome===false?'自动创建空目录，上传 index.html 后即可访问。':'自动创建目录、首页 index.html 和错误页 404.html。'}}</mat-hint>
+          </mat-form-field>
+          @if(!d.site){<mat-checkbox name="adopt" [(ngModel)]="d.adopt">使用已有目录</mat-checkbox>}
+          @if(picking){<ag-directory-picker [api]="api" base="www/wwwroot" (cancel)="picking=false" (selected)="choose(d,$event)"/>}
+        }@else if(d.type==='proxy'){
+          <mat-form-field appearance="outline" subscriptSizing="dynamic">
+            <mat-label>代理目标地址</mat-label>
+            <input matInput required name="upstream" [(ngModel)]="d.upstream" placeholder="例如 http://127.0.0.1:3000" autocomplete="off" maxlength="1024" inputmode="url">
+            <mat-hint>支持 IP 或域名，可带端口和路径。请确认服务适合公开。</mat-hint>
+          </mat-form-field>
+        }@else if(d.type==='folder'){
+          <mat-form-field appearance="outline"><mat-label>工作区相对路径</mat-label><input matInput required name="directory" [(ngModel)]="d.directory" placeholder="例如 blog/dist"></mat-form-field>
+          <p>重新发布会替换原内容。目录内需有 index.html，最多 512 个静态文件、4 MiB。</p>
+        }@else{
+          <div class="title"><small>首页 HTML · 最多 48 KiB</small>
+            @if(source){<button matButton="text" type="button" (click)="d.html=source">使用已打开的文件</button>}</div>
+          <textarea class="legacy" name="html" aria-label="首页 HTML" [(ngModel)]="d.html" required spellcheck="false"></textarea>
+        }
+        <mat-form-field appearance="outline" class="remark"><mat-label>备注</mat-label><input matInput name="remark" [(ngModel)]="d.remark" placeholder="可选" maxlength="100"></mat-form-field>
+        @if(!d.site){
+          <mat-checkbox name="issue" [(ngModel)]="d.issue">同时申请 SSL 证书</mat-checkbox>
+          @if(d.issue){<small>所有域名须能通过公网 80 端口访问。签发后自动启用 HTTPS，失败时保留 HTTP 网站。</small>}
+        }
+        <details [open]="d.route!=='plain'">
+          <summary>高级设置</summary>
+          @if(d.type==='static'&&!d.adopt){<mat-checkbox name="welcome" [(ngModel)]="d.welcome">生成默认首页和错误页</mat-checkbox>}
+          <mat-form-field appearance="outline"><mat-label>路由规则</mat-label><select matNativeControl name="route" [(ngModel)]="d.route">
+           <option value="plain">默认</option>
+           @if(d.type!=='proxy'){<option value="spa">单页应用 · 回退至首页</option>}
+           @else{<option value="php">PHP 伪静态 · 404 转至 /index.php</option><option value="socket">WebSocket 长连接</option>}
+          </select></mat-form-field>
+        </details>
+       }@else if(d.site;as s){
+         @if(section===1){
+           @if(s.certificate;as cert){
+            <p>HTTPS 已启用 · {{expiry(cert)}}</p><small>{{cert.issuer}}</small>
+            <p>证书覆盖的站点域名</p><strong>{{d.domain}}</strong>
+            <div class="inline">
+              <button type="button" matButton="outlined" [disabled]="busy()||!!job()" (click)="certificate(s,'test')">续期演练</button>
+              <button type="button" matButton="filled" [disabled]="busy()||!!job()" (click)="certificate(s,'renew')">检查续期</button>
+            </div>
+           }@else{
+            <p>{{s.enabled?'请将全部域名解析至本机，并确认公网 80 端口可访问。':'请先启用网站再申请证书。'}}</p>
+            <strong>{{d.domain}}</strong>
+            <button type="button" matButton="filled" [disabled]="busy()||!!job()||!s.enabled" (click)="certificate(s,'issue')">申请证书</button>
+           }
+         }@else{
+           <p>保存网站配置{{s.root?'和目录内的文件（最多 1 GiB、10000 项）':target(s)?'，不含代理目标的数据':'和已发布内容'}}。证书需单独备份。</p>
+           <div class="inline">
+            <button type="button" matButton="filled" [disabled]="busy()" (click)="backup(s)">{{busy()?'正在备份…':'立即备份'}}</button>
+            <button type="button" matButton="outlined" [disabled]="busy()" (click)="draft.set(null);backups.emit()">查看备份</button>
+           </div>
+         }
+       }
+       @if(error()){<p class="alert" role="alert">{{error()}}</p>}
+       <div class="controls">
+        <button matButton="outlined" type="button" [disabled]="busy()" (click)="cancel()">{{section===0?'取消':'关闭'}}</button>
+        @if(section===0){<button matButton="filled" [disabled]="busy()||!d.domain.trim()||(d.type==='proxy'?!d.upstream.trim():d.type==='folder'?!d.directory?.trim():d.type==='html'?!d.html.trim():!rootPath(d).trim())">{{busy()?'保存中…':d.site?'保存设置':'创建网站'}}</button>}
+       </div>
+      </form>
+    </ng-template>
+  }
+}@else if(busy()){<p>正在读取网站与证书…</p>}

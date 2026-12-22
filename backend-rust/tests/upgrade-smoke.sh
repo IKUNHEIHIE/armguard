@@ -1,0 +1,42 @@
+#!/bin/bash
+# Deliberately simulate a broken unit only in a disposable installation.
+set -euo pipefail
+[[ $EUID == 0 && ${AG_DISPOSABLE:-} == yes && -f /root/.armguard-install-test ]]
+cd "$(dirname "$0")/.."
+version=$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml)
+old=$(cat /opt/armguard-v1/VERSION)
+[[ $old == "$version" || $old == 1.0.0-alpha.12 || $old == 1.0.0-beta.1 || $old == 1.0.0-beta.2 || $old == 1.0.0-beta.3 || $old =~ ^1\.0\.0-rc\.[1-5]$ ]]
+checks=(--upgrade)
+if [[ $old == 1.0.0-alpha.12 ]]; then checks+=(--legacy); fi
+cd release
+file=armguard-v$version-linux.tar.gz
+sha256sum --quiet -c "$file.sha256"
+stage=$(mktemp -d)
+trap 'rm -rf -- "$stage"' EXIT
+tar -xzf "$file" -C "$stage"
+candidate="$stage/armguard-v$version-linux"
+test -s "$candidate/VERSION"
+state=/var/lib/armguard-v1
+runuser -u ag-panel -- mkdir -p "$state/files"
+runuser -u ag-panel -- bash -c 'set -C; if [[ ! -f $1 ]]; then echo keep-12 > "$1"; fi; grep -qx keep-12 "$1"' _ "$state/files/upgrade.txt"
+armguard backup
+verify_old() {
+    armguard doctor
+    python3 -B ../tests/installed.py "$old" "${checks[@]}"
+}
+verify_old
+pid=$(systemctl show -p MainPID --value armguard-v1)
+bash "$candidate/install.sh" check
+test "$pid" = "$(systemctl show -p MainPID --value armguard-v1)"
+# Recalculate only the internal manifest of the isolated failure fixture.
+(
+    cd "$candidate"
+    sed -i 's|^ExecStart=.*|ExecStart=/usr/bin/false|' deploy/armguard-v1.service
+    sha256sum armguard-* VERSION install.sh README.md TESTING.md GUIDE.md deploy/* > SHA256SUMS
+    if bash install.sh upgrade > "$stage/attempt.log" 2>&1; then exit 1; fi
+    grep 'Activation failed' "$stage/attempt.log"
+)
+verify_old
+armguard update "$file" "$(cut -d ' ' -f1 "$file.sha256")"
+armguard doctor
+python3 -B ../tests/installed.py "$version" --upgrade

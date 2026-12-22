@@ -51,6 +51,16 @@
             ]
           },
           "configurations": {
+            "armguard-v1": {
+              "browser": "src/v1/main.ts",
+              "assets": [{"glob": "favicon.svg", "input": "src/v1", "output": "/"}],
+              "index": "src/v1/index.html",
+              "styles": ["node_modules/@xterm/xterm/css/xterm.css", "src/v1/styles.scss"],
+              "tsConfig": "tsconfig.v1.json",
+              "outputPath": {"base": "dist-v1", "browser": ""},
+              "outputHashing": "all",
+              "optimization": {"styles": {"inlineCritical": false}}
+            },
             "production": {
               "budgets": [
                 {

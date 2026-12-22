@@ -1,0 +1,14 @@
+[Unit]
+Description=ArmGuard website administration socket
+
+[Socket]
+ListenStream=/run/armguard-web.sock
+SocketUser=root
+SocketGroup=ag-panel
+SocketMode=0660
+Accept=yes
+MaxConnections=8
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target

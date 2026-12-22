@@ -1,0 +1,11 @@
+.catalog{grid-template-columns:repeat(auto-fit,minmax(min(340px,100%),1fr));margin-bottom:22px}
+.head{display:flex;align-items:center;gap:14px}
+.icon{display:grid;place-items:center;color:white;background:#088563;border-radius:14px;font-size:26px;font-weight:bold;width:52px;height:52px}
+.redis{background:#bc493b}
+.catalog p{flex:1;margin:18px 0 24px}
+article>h2{margin-bottom:8px}
+
+.icon{flex-shrink:0}.head>div:last-child{min-width:0;overflow-wrap:anywhere}
+.icon[data-kind=wordpress]{background:#236898}.icon[data-kind=kuma]{background:#196d71}
+.icon[data-kind=gitea]{background:#517524}.icon[data-kind=openlist]{background:#5355a6}
+.entry{flex-wrap:wrap}

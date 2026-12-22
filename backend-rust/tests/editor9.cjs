@@ -1,0 +1,36 @@
+const {chromium}=require('playwright-core')
+const assert=require('node:assert/strict')
+const fs=require('node:fs')
+async function run(){
+ const url=process.env.ARMGUARD_TEST_URL
+ assert.equal(url,'http://127.0.0.1:18289/')
+ const pw=fs.readFileSync(0,'utf8').trim()
+ const browser=await chromium.launch({headless:true})
+ try{
+  const page=await browser.newPage({viewport:{width:1360,height:900}})
+  page.setDefaultTimeout(15000)
+  const click=name=>page.getByRole('button',{name,exact:true}).click()
+  await page.goto(url)
+  await page.locator('[name=password]').fill(pw)
+  await click('登录')
+  await click('文件')
+  await click('工作区')
+  await click('新建文件')
+  const name='editor'+Date.now()+'.txt'
+  await page.locator('input[aria-label=文件名]').fill(name)
+  await page.locator('textarea.code-editor').fill('one two one')
+  await page.getByText('查找与替换',{exact:true}).click()
+  await page.getByLabel('查找文本').fill('one')
+  await page.getByLabel('替换为').fill('three')
+  await click('下一处')
+  await click('全部替换')
+  await click('保存')
+  await page.getByText('文件已保存',{exact:true}).waitFor()
+  await click('新建文件')
+  await page.getByText(name,{exact:true}).click()
+  await page.waitForFunction(()=>document.querySelector('textarea.code-editor').value==='three two three')
+  await click('退出')
+  console.log('PASS editor search, replace, save and reopen')
+ }finally{await browser.close()}
+}
+run().catch(e=>{console.error(e);process.exitCode=1})

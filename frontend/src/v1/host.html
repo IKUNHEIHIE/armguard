@@ -1,0 +1,228 @@
+<article class="explorer">
+ <div class="directories" role="group" aria-label="目录标签">
+   @for(tab of tabs;track $index){
+     <div [class.active]="activeTab===$index">
+       <button matButton="text" [disabled]="busy()" [title]="'/'+tab" [attr.aria-pressed]="activeTab===$index" (click)="switchTab($index)">
+         <svg viewBox="0 0 24 24" aria-hidden="true"><path [attr.d]="art.dir"/></svg>
+         <span>{{tab.split('/').at(-1)||'根目录'}}</span>
+       </button>
+       @if(tabs.length>1){<button matIconButton aria-label="关闭目录标签" [disabled]="busy()" (click)="closeTab($index)"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>}
+     </div>
+   }
+   <button matIconButton aria-label="新建目录标签" title="在新标签中打开当前目录" [disabled]="busy()" (click)="switchTab(tabs.length)"><svg viewBox="0 0 24 24"><path d="M12 4v16M4 12h16"/></svg></button>
+ </div>
+ <div class="pathbar">
+   <button matIconButton aria-label="上一级" [disabled]="busy()||(!path&&!bin)" (click)="up()"><svg viewBox="0 0 24 24"><path d="M20 12H4m7-7-7 7 7 7"/></svg></button>
+   @if(address!==null){
+    <input matInput class="address" aria-label="目录路径" [(ngModel)]="address" (keydown.enter)="go()" (keydown.escape)="address=null" autocapitalize="none" spellcheck="false">
+    <button matButton="text" (click)="go()" [disabled]="busy()">前往</button>
+   }@else{
+    <div class="trail">
+     <button matButton="text" [disabled]="busy()" (click)="load('')">根目录</button>
+     @for(s of parts;track $index){<span>›</span><button matButton="text" [disabled]="busy()" (click)="load(parts.slice(0,$index+1).join('/'))">{{s}}</button>}
+     @if(bin){<span>› 回收站</span>}
+    </div>
+    <button matIconButton aria-label="输入路径" title="输入路径" (click)="editPath()" [disabled]="busy()"><svg viewBox="0 0 24 24"><path d="M3 20l1-5L16 3l5 5-12 12zM13 6l5 5"/></svg></button>
+   }
+   <button matIconButton aria-label="刷新目录" [disabled]="busy()" (click)="reload()"><svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2 6m2-13v7h-7"/></svg></button>
+   <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>搜索此目录，按回车确认</mat-label><input matInput type="search" [(ngModel)]="query" (keydown.enter)="find()" (search)="find()"></mat-form-field>
+   <button matButton="text" [disabled]="busy()" (click)="find()">搜索</button>
+ </div>
+ <div class="tools">
+   @if(!bin){
+    <input type="file" #picker hidden multiple [disabled]="busy()" (change)="upload(picker)">
+    <button matButton="filled" [disabled]="busy()||!!transfer.paused()" title="单个文件最大 8 GiB，可暂停续传" (click)="picker.click()"><svg viewBox="0 0 24 24"><path d="M12 16V3m-6 6 6-6 6 6M4 15v5h16v-5"/></svg>上传文件</button>
+    <button matButton="outlined" [disabled]="busy()" (click)="edit('mkdir')">新建目录</button>
+    <button matButton="outlined" [disabled]="busy()" (click)="edit('save')">新建文本</button>
+    <button matButton="text" [disabled]="busy()" (click)="terminal.emit()" aria-label="打开工作区终端">工作区终端</button>
+    @if(sourceName){<button matButton="text" [disabled]="busy()" (click)="fromWorkspace()">从工作区复制</button>}
+   }
+   <button class="bin" matButton="outlined" [disabled]="busy()" (click)="load(path,!bin)">{{bin?'返回目录':'目录回收站'}}</button>
+   <div class="view" role="group" aria-label="文件视图">
+     <button matIconButton aria-label="列表视图" [attr.aria-pressed]="!grid()" (click)="grid.set(false)"><svg viewBox="0 0 24 24"><path d="M4 5h1m4 0h11M4 12h1m4 0h11M4 19h1m4 0h11"/></svg></button>
+     <button matIconButton aria-label="网格视图" [attr.aria-pressed]="grid()" (click)="grid.set(true)"><svg viewBox="0 0 24 24"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z"/></svg></button>
+   </div>
+ </div>
+ @if(clipboard;as c){@if(!bin){
+  <div class="inline clipbar">
+   <b>{{c.action==='move'?'剪切':'复制'}} · {{c.names.length}} 项</b>
+   <span title="/{{c.path}}">{{c.names[0]}}</span>
+   <button matButton="filled" [disabled]="busy()||c.path===path" (click)="paste()">粘贴到此处</button>
+   <button matButton="outlined" [disabled]="busy()" (click)="choosing=true">选择目标</button>
+   <button matButton="text" [disabled]="busy()" (click)="clipboard=null">取消</button>
+  </div>
+ }}
+ @if(choosing){<ag-directory-picker [api]="api" [start]="path" (selected)="choosing=false;paste($event.slice(1))" (cancel)="choosing=false"/>}
+ @if(archive();as a){
+  <ng-template agDialog="压缩与解压" width="490px" [pending]="busy()" (dismissed)="archive.set(null)">
+   <form (ngSubmit)="runArchive()">
+    <h2><ag-dialog-icon kind="file"/>{{a.extract?'解压到新目录':'压缩为 ZIP'}}</h2>
+    <p>已选 {{a.names.length}} 项 · 不覆盖同名文件或目录。最多 10000 项、1 GiB，不支持链接及特殊文件。</p>
+    <mat-form-field appearance="outline"><mat-label>{{a.extract?'新目录名称':'压缩包名称'}}</mat-label>
+      <input matInput name="target" required [(ngModel)]="a.target">
+    </mat-form-field>
+    @if(error()){<p class="alert" role="alert">{{error()}}</p>}
+    <div class="controls"><button type="button" matButton="text" [disabled]="busy()" (click)="archive.set(null);error.set('')">取消</button>
+     <button matButton="filled" [disabled]="busy()||!a.target.trim()||(!a.extract&&!a.target.toLowerCase().endsWith('.zip'))">{{busy()?'处理中…':a.extract?'解压':'压缩'}}</button></div>
+   </form>
+  </ng-template>
+ }
+ @if(transfer.meter();as t){
+   <div class="transfer-box">
+     <div class="title">
+       <b>{{t.label}}</b>
+       <div class="controls">
+         @if(t.upload){<button matButton="outlined" [disabled]="!!transfer.stop()" (click)="transfer.stop.set('pause')">暂停</button>}
+         <button matButton="text" [disabled]="!!transfer.stop()" (click)="transfer.stop.set('cancel')">取消{{t.upload?'上传':'下载'}}</button>
+       </div>
+     </div>
+     <mat-progress-bar mode="determinate" [value]="100*t.offset/(t.size||1)" aria-label="宿主机传输进度"/>
+     <small>{{format(t.offset)}} / {{format(t.size)}} · {{format(t.speed)}}/s @if(transfer.stop()){ · 等待当前分片结束}</small>
+   </div>
+ }@else if(busy()){<mat-progress-bar mode="indeterminate" aria-label="宿主机操作中"/>}
+ @if(transfer.paused();as job){
+   <div class="transfer-box title">
+     <div><b>上传未完成 · {{job.files[0].name}}</b><small>目标 /{{job.path}} · 剩余 {{job.files.length}} 项 · 刷新后可重选原文件续传</small></div>
+     <div class="controls">
+       @if(job.files.length>1){<button matButton="text" [disabled]="busy()" (click)="skipFile(job)">跳过当前文件</button>}
+       <button matButton="text" [disabled]="busy()" (click)="discardUpload(job)">取消上传</button>
+       <button matButton="filled" [disabled]="busy()" (click)="sendFiles(job)">继续上传</button>
+     </div>
+   </div>
+ }
+ @if(error()&&!mode()&&!permission()&&!archive()){<p role="alert" class="alert">{{error()}}</p>}
+ @if(note()){<p role="status" class="notice">{{note()}}</p>}
+ @if(page();as p){
+  @if(bin){<p>回收站只显示本目录移除的项目。可在恢复时改名，已有文件不会被覆盖。</p>}
+  <div class="meta">
+    <span>{{bin?'目录回收站':'宿主机'}} · {{visible().length}} 项</span>
+    @if(chosen.size){
+      <button matButton="text" (click)="chosen.clear()" [disabled]="busy()">取消选择 · {{chosen.size}}</button>
+      <button matButton="text" [disabled]="busy()" (click)="clip(false)">复制</button>
+      <button matButton="text" [disabled]="busy()" (click)="clip(true)">剪切</button>
+      <button matButton="text" [disabled]="busy()" (click)="compress(false)">压缩</button>
+      <button matButton="text" class="danger" [disabled]="busy()" (click)="removeSelected()">批量移除</button>
+    }
+    @if(offset||p.truncated){
+      <span>第 {{offset/500+1}} 页</span>
+      <button matButton="text" [disabled]="busy()||!offset" (click)="load(path,bin,offset-500)">上一页</button>
+      <button matButton="text" [disabled]="busy()||!p.truncated" (click)="load(path,bin,offset+500)">下一页</button>
+    }
+  </div>
+  <div class="row-grid heading">
+    @if(!bin){<input type="checkbox" aria-label="全选当前页" [checked]="!!selectable().length&&chosen.size===selectable().length" [indeterminate]="!!chosen.size&&chosen.size<selectable().length" (change)="selectAll()" [disabled]="busy()||!selectable().length">}@else{<span></span>}
+    @for(k of columns;track k.key){
+      <button [class]="k.key" (click)="sort(k.key)" [attr.aria-label]="'按'+k.label+'排序'">{{k.label}} <span>{{order()===k.key?(desc()?'↓':'↑'):'↕'}}</span></button>
+    }
+    <span>操作</span>
+  </div>
+  <div [class.tiles]="grid()">
+  @for(f of visible();track f.id||f.name){
+    @let normal = f.kind==='file';
+    @let blocked = f.kind==='special'||(!path&&['sys','dev','proc'].includes(f.name));
+    <div class="entry row-grid" [class.checked]="chosen.has(f.name)">
+      @if(!bin){<input type="checkbox" [attr.aria-label]="'选择 '+f.name" [checked]="chosen.has(f.name)" [disabled]="busy()||!movable(f)" (change)="choose(f.name)">}@else{<span></span>}
+      <button class="filename" [disabled]="busy()||bin||blocked||(normal&&f.size>49152)" (click)="open(f)" [title]="f.link||f.name">
+        <svg viewBox="0 0 24 24" [attr.data-type]="f.kind" aria-hidden="true"><path [attr.d]="art[f.kind]"/></svg>
+        <span><b>{{f.name}}</b>
+        @if(f.kind==='link'){<small>→ {{f.link||'目标不存在'}}</small>}
+        @else if(blocked){<small>系统设备</small>}
+        @else if(normal&&f.size>49152){<small>请下载后查看</small>}
+        <small class="compact">{{f.mode}} · {{owner(f)}} · {{f.dir?'目录':format(f.size)}} · {{f.modified*1000|date:'MM-dd HH:mm'}}</small>
+        </span>
+      </button>
+      <span class="mode">
+        @if(!bin&&!blocked&&(normal||f.dir)){<button class="mode-link" [disabled]="busy()" [attr.aria-label]="f.name+' 修改权限'" (click)="permissions(f)">{{f.mode}}</button>}
+        @else{ {{f.mode}} } <small>/ {{owner(f)}}</small>
+      </span>
+      <span class="size">{{f.dir?'—':format(f.size)}}</span>
+      <span class="modified">{{f.modified*1000|date:'yyyy-MM-dd HH:mm'}}</span>
+      <div class="ops">
+       @if(bin){
+         <button matButton="text" [disabled]="busy()" (click)="edit('recover',f.name,'',f.id)">恢复</button>
+       }@else if(!blocked){
+         @if(normal){<button matButton="text" [disabled]="busy()" (click)="download(f)">下载</button>}
+         @else if(f.dir){<button matButton="text" [disabled]="busy()" (click)="open(f)">进入</button>}
+         @if(movable(f)||normal||f.dir){
+           <button matIconButton [disabled]="busy()" [matMenuTriggerFor]="actions" [matMenuTriggerData]="{file:f}" [attr.aria-label]="f.name+' 更多操作'"><svg viewBox="0 0 24 24"><path d="M5 12h.1m6.9 0h.1m6.9 0h.1" stroke-width="4"/></svg></button>
+         }
+       }
+      </div>
+    </div>
+  }@empty{@if(!busy()&&!error()){
+   @if(filter()){<ag-empty scene="search" heading="没有匹配的文件" action="清除筛选" (proceed)="query='';find()"/>}
+   @else if(bin){<ag-empty scene="trash" heading="此目录的回收站为空" hint="每个目录都有独立的回收站。"/>}
+   @else{<ag-empty scene="folder" heading="目录为空" hint="上传文件或新建目录。"/>}
+  }}
+  </div>
+  <mat-menu #actions="matMenu" class="file-actions">
+    <ng-template matMenuContent let-f="file">
+      @if(f.kind==='file'){
+       @if(f.size<=49152){<button mat-menu-item (click)="open(f)">编辑</button>}
+       @if(f.name.toLowerCase().endsWith('.zip')){<button mat-menu-item (click)="compress(true,f)">解压</button>}
+      }
+      @if(f.dir&&(path==='www/wwwroot'||path.startsWith('www/wwwroot/'))){
+        <button mat-menu-item (click)="publish.emit('/'+path+'/'+f.name)">用此目录建站</button>
+      }
+      @if(f.dir||f.kind==='file'){<button mat-menu-item (click)="permissions(f)">修改权限</button>}
+      @if(movable(f)){
+      @if(f.dir||f.kind==='file'){
+        <button mat-menu-item (click)="clip(false,f)">复制</button>
+        <button mat-menu-item (click)="compress(false,f)">压缩</button>
+      }
+      <button mat-menu-item (click)="clip(true,f)">剪切</button>
+      <button mat-menu-item (click)="edit('rename',f.name)">重命名</button>
+      <button mat-menu-item class="danger" (click)="trash(f)">移除</button>
+      }
+    </ng-template>
+  </mat-menu>
+ }
+</article>
+ @if(permission();as f){
+  <ng-template agDialog="修改权限" width="470px" [pending]="busy()" (dismissed)="permission.set(null);error.set('')">
+   <form (ngSubmit)="applyMode(f)">
+    <h2><ag-dialog-icon kind="security"/>修改权限</h2>
+    <small>/{{path}}{{path?'/':''}}{{f.name}} · {{owner(f)}} · GID {{f.gid}}</small>
+    <div class="permissions">
+      <span></span>@for(b of bits;track b.bit){<small>{{b.label}}</small>}
+      @for(role of roles;track role;let i=$index){
+        <b>{{role}}</b>
+        @for(b of bits;track b.bit){
+         <mat-checkbox [aria-label]="role+b.label" [checked]="has(i,b.bit)" [disabled]="busy()||!octalValid" (change)="flip(i,b.bit)"/>
+        }
+      }
+    </div>
+    <mat-form-field appearance="outline"><mat-label>权限值</mat-label>
+      <input matInput name="octal" inputmode="numeric" maxlength="3" pattern="[0-7]{3}" [(ngModel)]="octal" required [readonly]="busy()">
+      <mat-hint>输入三位 0 至 7 的数字，原权限为 {{f.mode}}</mat-hint>
+    </mat-form-field>
+    <p>仅修改当前{{f.dir?'目录，不影响子项。目录的执行权限用于进入目录。':'文件。'}}</p>
+    @if(octalValid&&has(2,2)){<p class="alert">其他用户也能写入，请确认需要此权限。</p>}
+    @if(error()){<p class="alert" role="alert">{{error()}}</p>}
+    <div class="controls">
+      <button type="button" matButton="outlined" [disabled]="busy()" (click)="permission.set(null);error.set('')">取消</button>
+      <button matButton="filled" [disabled]="busy()||!octalValid||octal===f.mode.slice(-3)">保存权限</button>
+    </div>
+   </form>
+  </ng-template>
+ }
+ @if(mode();as m){
+  <ng-template [agDialog]="titles[m]" width="680px" [pending]="busy()||changed" (dismissed)="mode.set(null)">
+   <form (ngSubmit)="save(m)" (keydown.control.s)="$event.preventDefault();save(m)">
+    <h2><ag-dialog-icon kind="file"/>{{titles[m]}}</h2>
+    <small>/{{path}}{{path?'/':''}}{{original}}</small>
+    @if(m==='save'){<small>UTF-8 · 最大 48 KiB · {{revision?'保留原属主和普通权限位':path.startsWith('www/wwwroot/')?'站点静态文件默认可公开访问':'新文件默认仅 root 可读写'}}</small>}
+    @if(m==='move'||m==='copy'){<p>填写以 / 开头的完整目标路径，包含名称。上级目录须已存在，同名项目不会被覆盖。</p>}
+    @if(!revision||m==='recover'){<mat-form-field appearance="outline"><mat-label>{{m==='rename'?'新名称':m==='move'||m==='copy'?'目标路径':m==='recover'?'恢复名称':'名称'}}</mat-label><input matInput required name="filename" [(ngModel)]="name"></mat-form-field>}
+    @if(m==='save'){
+     <mat-form-field appearance="outline"><mat-label>文本内容</mat-label><textarea matInput rows="10" name="content"  [(ngModel)]="body"></textarea></mat-form-field>
+    }
+    @if(error()){<p class="alert" role="alert">{{error()}}</p>}
+    <div class="controls">
+     <button type="button" matButton="text" [disabled]="busy()" (click)="cancel()">{{changed?'放弃修改':'关闭'}}</button>
+     @if(m==='save'){<button type="button" matButton="outlined" [disabled]="busy()||!name" (click)="workspace()">另存到工作区</button>}
+     <button matButton="filled" [disabled]="busy()||!name||(!changed&&m!=='recover')">{{m==='recover'?'确认恢复':m==='move'?'确认移动':m==='copy'?'确认复制':'确认保存'}}</button>
+    </div>
+   </form>
+  </ng-template>
+ }

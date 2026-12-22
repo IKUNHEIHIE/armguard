@@ -1,0 +1,318 @@
+<div class="title">
+  <h1>{{docker?'Docker 管理':'数据库管理'}}</h1>
+  <div class="inline toolbar">
+    <button matButton="outlined" (click)="refresh()" [disabled]="busy()">刷新</button>
+    @if(!docker){<button matButton="outlined" [disabled]="busy()" (click)="beginImport()">从电脑导入</button>}
+    @if(tab==='SQLite'){<button matButton="outlined" [disabled]="busy()" (click)="openTransfer()">从工作区导入</button>}
+    @if(docker&&(tab==='容器'||tab==='Compose')){
+      <button matButton="filled" (click)="openCreate()" [disabled]="busy()||!data()">{{tab==='容器'?'新建容器':'新建项目'}}</button>
+    }
+  </div>
+</div>
+@if(busy()){<mat-progress-bar mode="indeterminate" aria-label="操作进行中"/>}
+@if(error()&&!creating()&&!restore()&&!tool()&&!transfer()&&!importing()&&!removing()){<p class="alert" role="alert">{{error()}} @if(docker||tab!=='SQLite'){<button type="button" matButton="text" (click)="configure.emit()">检查服务</button>}</p>}
+@if(notice()){<p class="notice" role="status">{{notice()}}</p>}
+<article>
+  <div class="title">
+    <div class="switch" [class.docker-tabs]="docker">@for(t of tabs;track t){<button matButton="text" [attr.aria-pressed]="t===tab" [class.chosen]="t===tab" [disabled]="busy()" (click)="switchTo(t)">{{t}}</button>}</div>
+    @if(tab==='容器'||!docker){<mat-form-field class="search" appearance="outline" subscriptSizing="dynamic"><mat-label>筛选名称</mat-label><input matInput type="search" [(ngModel)]="query"></mat-form-field>}
+  </div>
+  @if(docker){
+    @if(tab==='资源监控'){
+      <p>运行中的容器 · 每次采样后 5 秒刷新 · {{sampled()||'正在采样…'}}</p>
+      @for(m of metrics();track m.Name){
+        <div class="entry"><div><b>{{m.Name}}</b><small>{{m.PIDs}} 个进程</small></div>
+          <div>CPU {{m.CPUPerc}}<small>内存 {{m.MemUsage}} · {{m.MemPerc}}</small><mat-progress-bar aria-label="内存占比" mode="determinate" [value]="+m.MemPerc.replace('%','')"/></div>
+          <div><small>网络收发 {{m.NetIO}}</small><small>磁盘读写 {{m.BlockIO}}</small></div>
+        </div>
+      }@empty{ @if(sampled()){<ag-empty scene="box" heading="暂无运行中的容器" hint="启动容器后即可查看资源占用。"/>} }
+    }@else if(data();as inv){
+      @if(tab==='容器'){
+        <div class="health"><b>{{counts.total}} 个容器</b><span>运行中 {{counts.running}}</span><span>数据卷 {{inv.volumes.length}}</span></div>
+        <p>Compose 服务按项目启停。数据库和外部容器只显示状态。</p>
+        @for(c of filtered;track c.id){
+          <div class="entry">
+            <div><b>{{c.name}}</b><small>{{c.image}} · {{c.id.slice(0,12)}}</small>
+              @if(c.networks&&c.networks!=='none'){<small>网络 · {{c.networks}}</small>}
+              @if(c.ports){<small>{{c.ports}}</small>}</div>
+            <div><span class="status" [class.warn]="c.state!=='running'">{{c.state==='running'?'运行中':c.state==='exited'?'已停止':c.state}}</span></div>
+            <div class="controls">
+              @for(port of ports(c);track port){
+                <button matButton="tonal" (click)="bindPort.emit(port)" [disabled]="busy()" title="用本机端口创建反向代理">绑定域名 · {{port}}</button>
+              }
+              @if(c.owner==='standalone'||c.owner.startsWith('compose-')){
+                <button matButton="outlined" (click)="operate('docker','logs',c.name,c.id)" [disabled]="busy()">日志</button>
+              }@else{<small>只读</small>}
+              @if(c.owner==='standalone'){
+                @if(c.state==='running'){
+                  <button matButton="outlined" (click)="operate('docker','restart',c.name,c.id)" [disabled]="busy()">重启</button>
+                  <button matButton="outlined" (click)="operate('docker','stop',c.name,c.id)" [disabled]="busy()">停止</button>
+                }@else{
+                  <button matButton="outlined" (click)="operate('docker','start',c.name,c.id)" [disabled]="busy()">启动</button>
+                  <button matButton="text" class="danger" (click)="operate('docker','remove',c.name,c.id)" [disabled]="busy()">移除</button>
+                }
+              }
+            </div>
+          </div>
+        }@empty{@if(!busy()&&!error()){
+          @if(query){<ag-empty scene="search" heading="没有匹配的容器" action="清除筛选" (proceed)="query=''"/>}
+          @else{<ag-empty scene="box" heading="暂无容器" hint="点击「新建容器」，输入镜像名即可自动拉取。"/>}
+        }}
+      }@else if(tab==='网络'){
+        <div class="inline"><mat-form-field class="grow" appearance="outline" subscriptSizing="dynamic"><mat-label>网络名</mat-label><input matInput [(ngModel)]="name" placeholder="例如 backend"></mat-form-field>
+          <button matButton="filled" [disabled]="busy()||!valid" (click)="createNetwork()">新建内部网络</button>
+        </div>
+        <p>创建独立容器时选择网络。同一网络的容器可按容器名互访，不发布宿主机端口。仅管理面板创建的内部桥接网络。</p>
+        @for(n of inv.networks;track n){
+          <div class="entry"><div><b>{{n}}</b><small>agn-{{n}} · bridge</small></div>
+            <small>{{networkMembers(n).join('、')||'暂无关联容器'}}</small>
+            <div class="controls"><button matButton="text" class="danger" [disabled]="busy()||networkMembers(n).length>0" (click)="operate('network','remove',n)">移除</button></div>
+          </div>
+        }@empty{@if(!busy()&&!error()){<ag-empty scene="box" heading="暂无托管网络" hint="填写网络名，为容器创建独立的内部网络。"/>}}
+      }@else if(tab==='数据卷'){
+        <div class="inline"><mat-form-field class="grow" appearance="outline" subscriptSizing="dynamic"><mat-label>卷名</mat-label><input matInput aria-label="卷名" [(ngModel)]="name" placeholder="例如 cache"></mat-form-field>
+        <button matButton="filled" [disabled]="busy()||!valid" (click)="createVolume()">新建数据卷</button></div>
+        <p>卷名须以小写字母开头，最多 32 位。移除容器会保留命名卷。引用中的卷无法移除。</p>
+        @for(v of inv.volumes;track v){
+          <div class="entry"><b>{{v}}</b><small>agv-{{v}}</small>
+            <div class="controls"><button matButton="text" class="danger" [disabled]="busy()" (click)="operate('volume','remove',v)">移除</button></div>
+          </div>
+        }@empty{@if(!busy()&&!error()){<ag-empty scene="database" heading="暂无托管数据卷" hint="新建数据卷后，可在创建容器时挂载。"/>}}
+      }@else if(tab==='镜像'){
+        <div class="inline">
+          <mat-form-field class="grow" appearance="outline" subscriptSizing="dynamic"><mat-label>镜像地址</mat-label><input matInput [(ngModel)]="pullImage" placeholder="例如 nginx:alpine 或 registry.example.com/app:1.0"></mat-form-field>
+          <button matButton="filled" (click)="operate('image','pull',pullImage.trim())" [disabled]="busy()||!pullImage.trim()">拉取镜像</button>
+        </div><p>显示本机镜像和推荐镜像。拉取新版本不会改变正在运行的容器。</p>
+        @for(i of inv.images;track i.image){
+          <div class="entry">
+            <b>{{i.image}}</b><span>{{i.size===null?'尚未拉取':i.size}}</span>
+            <div class="controls"><button matButton="outlined" (click)="operate('image','pull',i.image)" [disabled]="busy()">拉取</button>
+            @if(i.size!==null){<button matButton="outlined" (click)="tab='容器';openCreate(i.image)" [disabled]="busy()">创建容器</button><button matButton="text" class="danger" (click)="operate('image','remove',i.image)" [disabled]="busy()">移除</button>}</div>
+          </div>
+        }
+      }@else{
+        <p>粘贴或导入 Compose 文件，同一项目中的服务可通过服务名互访。删除项目保留命名卷。</p>
+        @for(name of inv.projects;track name){
+          <div class="entry">
+            <div><b>{{name}}</b>@for(c of project(name);track c.id){<small>{{c.image}} · {{c.state}}</small>}</div>
+            <span>{{project(name).length}} 个服务</span>
+            <div class="controls">
+              <button matButton="outlined" [disabled]="busy()" (click)="editProject(name)">编辑编排</button>
+              <button matButton="outlined" [disabled]="busy()" (click)="operate('compose',running(name)?'stop':'start',name)">{{running(name)?'停止':'启动'}}</button>
+              <button matButton="text" class="danger" [disabled]="busy()" (click)="operate('compose','remove',name)">移除</button>
+            </div>
+          </div>
+        }@empty{@if(!busy()&&!error()){<ag-empty scene="box" heading="暂无 Compose 项目" hint="新建项目后，可以在这里一起管理关联的服务。"/>}}
+      }
+
+    }
+  }@else{
+    <div class="health"><b>{{stores().length}} 个数据库</b><span>{{counts.backups}} 份备份</span></div>
+    @if(version()){<p>{{tab}} {{version()}} · 独立数据卷 · 仅内部网络 · 实际库名带 ag_ 前缀</p>}
+    <div class="inline">
+      <mat-form-field class="grow" appearance="outline" subscriptSizing="dynamic"><mat-label>数据库名</mat-label><input matInput aria-label="数据库名" placeholder="例如 orders" [(ngModel)]="name" (keyup.enter)="!busy()&&dbValid&&createDb()" [disabled]="busy()"></mat-form-field>
+      @if(engine!=='sqlite'){<mat-checkbox [disabled]="busy()" [(ngModel)]="withAccount">同时创建应用账号</mat-checkbox>}
+      <button matButton="filled" [disabled]="busy()||!dbValid" (click)="createDb()">创建</button>
+    </div>
+    <p>{{engine==='sqlite'?'1 至 48 个英文字母、数字、短横线或下划线':'小写字母开头，可含数字和下划线，最长 32 位'}}</p>
+    @for(d of databases;track d.name){
+      <div class="entry">
+        <div><b>{{d.name}}</b><small>{{bytes(d.size)}} · {{d.backups.length}} 份备份</small></div>
+        <small>@if(d.backups.length){最近备份 {{d.backups[0].created_at*1000|date:'MM-dd HH:mm:ss'}}}</small>
+        <div class="controls">
+          @if(engine!=='sqlite'){<button matButton="outlined" [disabled]="busy()" (click)="openTool(d.name,'account')">连接信息</button>}
+          <button matButton="outlined" [disabled]="busy()" (click)="openTool(d.name,'sql')">查询</button>
+          <button matButton="outlined" [disabled]="busy()" (click)="backup(d)">备份</button>
+          <button matButton="text" [disabled]="busy()" [matMenuTriggerFor]="options">更多 ▾</button>
+          <mat-menu #options="matMenu">
+            <button mat-menu-item (click)="downloadDb(d.name)">下载快照 {{extension}}</button>
+            <button mat-menu-item (click)="openRestore(d,true)">复制到新库</button>
+            <button mat-menu-item [disabled]="!d.backups.length" (click)="openRestore(d)">{{engine==='sqlite'?'恢复备份':'恢复 / 异地备份'}}</button>
+            @if(engine==='sqlite'){<button mat-menu-item (click)="openTransfer(d.name)">导出到工作区</button>}
+            <button mat-menu-item class="danger" (click)="confirmed='';error.set('');removing.set(d.name)">删除数据库</button>
+          </mat-menu>
+        </div>
+      </div>
+    }@empty{
+      @if(busy()){<p>正在读取…</p>}@else if(!error()){
+        @if(query){<ag-empty scene="search" heading="没有匹配的数据库" action="清除筛选" (proceed)="query=''"/>}
+        @else{<ag-empty scene="database" heading="暂无数据库" [hint]="'在上方输入名称，创建第一个 '+tab+' 数据库。'"/>}
+      }
+    }
+  }
+</article>
+@if(importing()){
+ <ng-template agDialog="从电脑导入" width="540px" [pending]="busy()" (dismissed)="importing.set(false);upload=undefined;error.set('')">
+  <form (ngSubmit)="importFile()">
+    <h2><ag-dialog-icon kind="database"/>导入 {{tab}}</h2>
+    <p>请选择可信的{{format}}，最大 16 MiB。导入只会新建数据库。{{engine==='sqlite'?'':'完成后会生成独立的应用账号和密码。'}}</p>
+    <input hidden #file type="file" [accept]="engine==='sqlite'?'.db,.sqlite,.sqlite3':engine==='postgres'?'.dump,.backup':'.sql'" (change)="chooseFile(file)">
+    <div class="inline"><button type="button" matButton="outlined" [disabled]="busy()" (click)="file.click()">选择文件</button>
+    @if(upload){<small>{{upload.name}} · {{bytes(upload.size)}}</small>}</div>
+    <mat-form-field appearance="outline"><mat-label>新数据库名</mat-label><input matInput name="target" [disabled]="busy()" required [(ngModel)]="target"></mat-form-field>
+    @if(target&&!validTarget){<p class="alert">请检查库名格式或更换已存在的名称</p>}
+    @if(error()){<p class="alert" role="alert">{{error()}}</p>}
+    <div class="controls"><button matButton="outlined" type="button" [disabled]="busy()" (click)="importing.set(false);upload=undefined;error.set('')">取消</button>
+    <button matButton="filled" [disabled]="busy()||!validTarget||!upload">{{busy()?'正在导入…':'导入新库'}}</button></div>
+  </form>
+ </ng-template>
+}
+@if(removing();as db){
+ <ng-template agDialog="删除数据库" width="490px" [pending]="busy()" (dismissed)="removing.set('');error.set('')">
+  <form (ngSubmit)="deleteDb()">
+   <h2><ag-dialog-icon kind="database"/>删除 {{tab}} · {{db}}</h2>
+   <p>请先断开应用连接。系统会先保存备份，成功后删除数据库{{engine==='sqlite'?'':'和关联应用账号'}}。如需恢复，请在「备份 → 本地版本」恢复到新库。</p>
+   <mat-form-field appearance="outline"><mat-label>输入 {{db}} 确认删除</mat-label><input matInput name="confirm" [disabled]="busy()" [(ngModel)]="confirmed" autocomplete="off"></mat-form-field>
+   @if(error()){<p class="alert" role="alert">{{error()}}</p>}
+   <div class="controls"><button matButton="outlined" type="button" [disabled]="busy()" (click)="removing.set('');error.set('')">取消</button>
+   <button matButton="filled" class="danger" [disabled]="busy()||confirmed!==db">{{busy()?'处理中…':'备份并删除'}}</button></div>
+  </form>
+ </ng-template>
+}
+@if(transfer();as action){
+  <ng-template agDialog="SQLite 文件传输" width="540px" [pending]="busy()" (dismissed)="transfer.set(null);error.set('')">
+    <form #movement="ngForm" (ngSubmit)="moveDb()">
+      <h2><ag-dialog-icon kind="database"/>{{action==='import'?'从工作区导入 SQLite':'导出 SQLite 快照'}}</h2>
+      <mat-form-field appearance="outline"><mat-label>{{action==='import'?'新数据库名称':'数据库名称'}}</mat-label>
+        <input matInput name="database" required maxlength="48" pattern="[a-zA-Z0-9_\-]+" [readOnly]="action==='export'" [(ngModel)]="databaseName">
+      </mat-form-field>
+      <mat-form-field appearance="outline"><mat-label>工作区相对路径</mat-label>
+        <input matInput required name="path" [(ngModel)]="filePath" placeholder="例如 backups/shop.db">
+      </mat-form-field>
+      <p>{{action==='import'?'请先在文件管理中上传可信的独立 SQLite 快照。请勿上传依赖 WAL 的运行中数据库文件。':'导出后可在文件管理中下载。请确保父目录已存在。'}}最大 64 MiB，不覆盖同名目标。</p>
+      @if(error()){<p class="alert" role="alert">{{error()}}</p>}
+      <div class="controls"><button type="button" matButton="text" [disabled]="busy()" (click)="transfer.set(null);error.set('')">取消</button>
+        <button matButton="filled" [disabled]="busy()||movement.invalid">{{action==='import'?'导入新库':'导出到工作区'}}</button>
+      </div>
+    </form>
+  </ng-template>
+}
+@if(creating()){
+ <ng-template agDialog="创建资源" width="650px" [pending]="busy()" (dismissed)="creating.set(false);error.set('');env='';yaml=''">
+  <form class="resource-form" #form="ngForm" (ngSubmit)="create()">
+   <h2><ag-dialog-icon kind="box"/>{{tab==='容器'?'新建容器':projectRevision?'编辑 Compose 项目':'新建 Compose 项目'}}</h2>
+   <mat-form-field appearance="outline"><mat-label>{{tab==='容器'?'容器名称':'项目名称'}}</mat-label><input matInput name="resource" required [(ngModel)]="name" [readonly]="!!projectRevision" pattern="[a-z][a-z0-9_]{0,31}" placeholder="小写字母开头，可含数字和下划线"></mat-form-field>
+   @if(tab==='Compose'){
+    <div class="title"><b>compose.yaml</b>
+      <input type="file" #file hidden accept=".yml,.yaml,.json" (change)="loadYaml(file)">
+      <button matButton="outlined" type="button" (click)="file.click()">导入文件</button>
+    </div>
+    <textarea class="yaml" name="yaml" aria-label="Compose 配置" rows="11" [(ngModel)]="yaml" required spellcheck="false"></textarea>
+    <small>支持最多 12 个服务、48 KB。端口简写仅本机可用，外部访问请明确填写 0.0.0.0。配置按实际值保存，请勿粘贴不可信内容。</small>
+    <details><summary>可用配置</summary>
+      <p>支持 image、ports、volumes、environment、depends_on、restart、command、cpus、mem_limit（如 256m）。可用 networks 加入 default 和 ag-db-private。暂不支持 build、变量插值、特权模式和 YAML 别名。</p>
+    </details>
+   }@else{
+    <mat-form-field appearance="outline"><mat-label>镜像 · 本地没有时自动拉取</mat-label>
+      <input matInput required list="images" name="image" placeholder="例如 nginx:alpine" [(ngModel)]="image" autocapitalize="none" spellcheck="false">
+      <datalist id="images">@for(i of data()?.images;track i.image){<option [value]="i.image"></option>}</datalist>
+    </mat-form-field>
+    @if(!network){
+     <div class="pair">
+      <mat-form-field appearance="outline"><mat-label>主机端口</mat-label><input matInput type="number" min="1024" max="65535" [(ngModel)]="port" name="port" placeholder="留空不发布"></mat-form-field>
+      <mat-form-field appearance="outline"><mat-label>容器端口 · TCP</mat-label><input matInput name="containerPort" type="number" [(ngModel)]="containerPort" [required]="!!port" [disabled]="!port" min="1" max="65535"></mat-form-field>
+     </div>
+     @if(port){<mat-checkbox [(ngModel)]="publicPort" name="public">允许外部访问此端口</mat-checkbox>}
+    }
+    <mat-form-field appearance="outline"><mat-label>持久化存储</mat-label><select matNativeControl [(ngModel)]="storage" name="storage">
+      <option value="none">不挂载</option><option value="bind">服务器目录</option><option value="volume">命名卷</option>
+    </select></mat-form-field>
+    @if(storage==='bind'){
+      <mat-form-field appearance="outline"><mat-label>服务器目录</mat-label><input matInput name="mount" [(ngModel)]="mount" required placeholder="/srv、/data、/www/wwwroot、/mnt 或 /opt 下的目录">
+       <button matButton="text" type="button" matSuffix (click)="picking=true">选择目录</button>
+      </mat-form-field>
+      @if(picking){<ag-directory-picker [api]="api" (selected)="mount=$event;picking=false" (cancel)="picking=false"/>}
+    }@else if(storage==='volume'){
+      <mat-form-field appearance="outline"><mat-label>选择命名卷</mat-label><select matNativeControl required name="volume" [(ngModel)]="volume">
+       <option value="">请先在「数据卷」中新建</option>@for(v of data()?.volumes;track v){<option [value]="v">{{v}}</option>}
+      </select></mat-form-field>
+    }
+    @if(storage!=='none'){
+      <mat-form-field appearance="outline"><mat-label>容器内路径</mat-label><input matInput name="destination" required [(ngModel)]="destination" placeholder="/data"></mat-form-field>
+      @if(storage==='bind'){<mat-checkbox name="readonly" [(ngModel)]="readonly">只读挂载</mat-checkbox>}
+    }
+    <mat-checkbox name="dbNetwork" [(ngModel)]="dbNetwork">接入数据库网络 · MySQL / PostgreSQL</mat-checkbox>
+    <details><summary>环境变量、网络和资源限制</summary>
+     <mat-form-field appearance="outline"><mat-label>环境变量 · 每行一个</mat-label><textarea matInput name="env" [(ngModel)]="env" rows="3" maxlength="8192" placeholder="TZ=Asia/Shanghai"></textarea></mat-form-field>
+     <small>环境变量会保存在容器配置中，拥有 Docker 管理权限的用户可以查看。</small>
+     <div class="pair">
+      <mat-form-field appearance="outline"><mat-label>CPU 上限 · 核</mat-label><input matInput required type="number" min="0.05" max="64" step="0.05" name="cpu" [(ngModel)]="cpu"></mat-form-field>
+      <mat-form-field appearance="outline"><mat-label>内存上限 · MiB</mat-label><input matInput required type="number" min="32" max="32768" name="memory" [(ngModel)]="memory"></mat-form-field>
+     </div>
+     <mat-form-field appearance="outline"><mat-label>重启策略</mat-label><select matNativeControl name="restart" [(ngModel)]="restart">
+      <option value="unless-stopped">除非手动停止</option><option value="always">总是重启</option><option value="on-failure">失败时重启</option><option value="no">不自动重启</option>
+     </select></mat-form-field>
+     <mat-form-field appearance="outline"><mat-label>网络</mat-label><select matNativeControl name="network" [(ngModel)]="network" (change)="port=null;publicPort=false">
+      <option value="">默认桥接网络</option>@for(n of data()?.networks;track n){<option [value]="n">{{n}} · 内部网络，不发布端口</option>}
+     </select></mat-form-field>
+    </details>
+   }
+   @if(busy()){<mat-progress-bar mode="indeterminate"/><small>{{notice()}}</small>}
+   @if(error()){<p class="alert" role="alert">{{error()}}</p>}
+   <div class="controls"><button type="button" matButton="outlined" [disabled]="busy()" (click)="creating.set(false);env='';yaml='';error.set('')">取消</button>
+    <button matButton="filled" [disabled]="busy()||form.invalid">{{busy()?'部署中…':tab==='Compose'?'部署项目':'创建并启动'}}</button></div>
+  </form>
+ </ng-template>
+}
+@if(logs();as log){
+  <ng-template agDialog="容器日志" width="800px" [pending]="busy()" (dismissed)="logs.set(null)"><article class="logview">
+    <div class="title"><h2><ag-dialog-icon kind="log"/>{{log.name}} · 最近日志</h2><button matButton="outlined" (click)="logs.set(null)">关闭</button></div>
+    <pre>{{log.body||'暂无日志'}}</pre><small>最多 80 行，标准输出和错误输出各限 32 KiB。</small>
+  </article></ng-template>
+}
+@if(restore();as d){
+  <ng-template agDialog="恢复备份" width="540px" [pending]="busy()" (dismissed)="restore.set(null);error.set('')"><form (ngSubmit)="recover(d)">
+    <h2><ag-dialog-icon kind="backup"/>{{copyMode?'复制数据库':'管理备份'}} · {{d.name}}</h2>
+    @if(!copyMode){
+    <mat-form-field appearance="outline"><mat-label>备份版本</mat-label><select matNativeControl name="backup" [(ngModel)]="backupId">
+      @for(b of d.backups;track b.id){<option [value]="b.id">{{b.created_at*1000|date:'yyyy-MM-dd HH:mm:ss'}} · {{bytes(b.size)}} · {{b.id.slice(0,8)}}</option>}
+    </select></mat-form-field>
+    @if(engine!=='sqlite'){<button matButton="outlined" type="button" (click)="ship(d)" [disabled]="busy()">上传至加密异地存储</button>
+    <p>上传完成后，可在目标服务器「备份 → 异地版本」中迁入新库。</p>}
+    }
+    <mat-form-field appearance="outline"><mat-label>新数据库名</mat-label><input matInput name="target" required [(ngModel)]="target"></mat-form-field>
+    <p>{{copyMode?'读取当前快照，创建同引擎的新库。':'从所选版本恢复到同引擎新库。'}}不会覆盖已有库。{{engine==='sqlite'?'': '请单独设置应用账号与权限。'}}</p>
+    @if(target&&!validTarget){<p class="alert">新库名称不符合规则或已存在</p>}
+    @if(error()){<p class="alert">{{error()}}</p>}
+    <div class="controls"><button matButton="outlined" type="button" [disabled]="busy()" (click)="restore.set(null);error.set('')">取消</button>
+      <button matButton="filled" [disabled]="busy()||!validTarget">{{copyMode?'确认复制':'恢复到新库'}}</button></div>
+  </form></ng-template>
+}
+
+@if(tool();as t){
+  <ng-template agDialog="数据库工具" width="800px" [pending]="busy()" (dismissed)="closeTool()"><article class="logview">
+    <div class="title"><h2><ag-dialog-icon kind="database"/>{{t.kind==='sql'?'SQL 查询':'连接信息'}} · {{t.name}}</h2><button matButton="outlined" [disabled]="busy()" (click)="closeTool()">关闭</button></div>
+    @if(t.kind==='sql'){
+      <div class="switch">@for(table of tables();track table){<button matButton="outlined" [disabled]="busy()" (click)="pickTable(table)">{{table}}</button>}@empty{<small>{{busy()?'读取中…':'没有可查询的表'}}</small>}</div>
+      <textarea aria-label="SQL" rows="4" spellcheck="false" [(ngModel)]="sql" maxlength="1024" placeholder="SELECT id, amount FROM orders WHERE id = 1 ORDER BY id DESC LIMIT 10"></textarea>
+      <div class="title"><small>只读单表查询 · 整数条件 · 最多 100 行 / 64 KiB</small>
+        <button matButton="filled" [disabled]="busy()||!sql.trim()" (click)="runSql(t.name)">运行查询</button></div>
+      @if(result()){<button type="button" matButton="outlined" (click)="downloadRows(t.name)">导出查询结果</button><pre class="results">{{result()}}</pre>}
+    }@else{
+      @if(credentials();as c){
+        <p>创建应用容器时勾选「接入数据库网络」，即可通过 {{c.network}} 连接。</p>
+        <div class="connection">
+          <div>主机和端口<b>{{c.host}}:{{c.port}}</b></div>
+          <div>实际库名<b>{{c.database}}</b></div>
+          <div>用户名<b>{{c.exists?c.login:'尚未创建'}}</b></div>
+          @if(c.password){<div>密码 · 仅本次显示<b>{{c.password}}</b></div>}
+        </div>
+        @if(c.exists){
+          <div class="inline"><button matButton="outlined" (click)="copyConnection()">{{copied()?'已复制':c.password?'复制连接配置（含密码）':'复制连接配置（不含密码）'}}</button></div>
+        }
+        @if(c.password){<p class="notice">请立即保存密码，关闭后无法再次查看。</p>}
+        @else if(c.access){<p class="notice">{{c.access==='disable'?'已停用账号':'权限已更新，密码保持不变'}}</p>}
+        @if(!c.password){
+          <mat-form-field appearance="outline"><mat-label>{{c.exists?'更改权限':'应用账号权限'}}</mat-label><select matNativeControl aria-label="账号权限" [(ngModel)]="access" [disabled]="busy()">
+            <option value="" disabled>选择权限</option>
+            <option value="schema">应用开发 · 建表和读写</option><option value="write">读写数据</option><option value="read">只读</option>
+            @if(c.exists){<option value="disable">停用账号</option>}
+          </select></mat-form-field>
+          @if(c.exists&&access!=='disable'){<mat-checkbox [(ngModel)]="rotate" [disabled]="busy()">同时重置密码</mat-checkbox>}
+          <button matButton="filled" [disabled]="busy()||!access" (click)="applyAccount(t.name)">{{!c.exists?'创建应用账号':access==='disable'?'停用账号':'应用更改'}}</button>
+        }
+      }
+    }
+    @if(error()){<p role="alert" class="alert">{{error()}}</p>}
+  </article></ng-template>
+}

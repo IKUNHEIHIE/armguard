@@ -1,0 +1,459 @@
+<div class="shell" [class.guest]="!user()">
+<mat-sidenav-container [hasBackdrop]="compact()&&!!user()">
+@if(user()){
+<mat-sidenav [mode]="compact()?'over':'side'" [opened]="drawer()" (openedChange)="drawer.set($event)"
+  [attr.role]="compact()?'dialog':'navigation'" aria-label="工作区" [disableClose]="!compact()">
+<header>
+  <div class="brand"><img width="37" height="40" src="favicon.svg" alt="">ArmGuard</div>
+  @if(user();as account){
+    <nav aria-label="主导航">@for(t of tabs;track t){
+      @if(t==='概览'||t==='网站'||t==='任务'){<small>{{t==='概览'?'工作台':t==='网站'?'应用与服务':'管理'}}</small>}
+      <button matButton="text" [attr.data-tab]="t" [class.current]="tab()===t" [attr.aria-current]="tab()===t?'page':null" [disabled]="busy()" (click)="open(t)">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path [attr.d]="icons[t]"/></svg>{{t}}
+      </button>
+    }</nav>
+    <button type="button" class="identity" (click)="open('账户')" [disabled]="busy()" aria-label="账号设置"><b>{{account.username.slice(0,1).toUpperCase()}}</b><div>{{account.username}}<small>{{account.role==='admin'?'管理员':'只读账号'}}</small></div><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
+  }
+</header>
+</mat-sidenav>
+}
+<mat-sidenav-content>
+<mat-toolbar class="bar">
+  @if(user()){
+    <button type="button" matIconButton class="menu" (click)="drawer.set(!drawer())" aria-label="切换导航" [attr.aria-expanded]="drawer()">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18"/></svg>
+    </button>
+    <span class="location">{{tab()}}</span>
+    <span class="divider"></span>
+    <button matButton="text" class="jump-open" aria-label="搜索功能" aria-keyshortcuts="Control+k Meta+k" [disabled]="busy()" (click)="showSearch()">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="7"/><path d="M16 16l5 5"/></svg><span>搜索功能</span><kbd>Ctrl K</kbd>
+    </button>
+  }
+  @if(user()){
+    <span class="connection" [class.down]="offline()">{{offline()?'连接中断':'已连接'}}</span>
+    <span class="machine" [title]="host()?.hostname||''">{{host()?.hostname}}</span>
+    @if(user()?.role==='admin'){
+      <ag-notifications [inbox]="inbox()" [failed]="noticeFailed()" [api]="webApi"
+        (refresh)="checkNotices(true)" (readThrough)="readNotices($event)"/>
+    }
+  }
+  <button matIconButton class="theme" (click)="toggleTheme()" [attr.aria-label]="dark()?'浅色模式':'深色模式'" [title]="dark()?'浅色模式':'深色模式'">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path [attr.d]="dark()?'M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1':'M21 14A9 9 0 1 1 10 3a8 8 0 0 0 11 11Z'"/></svg>
+  </button>
+  @if(user()){<button matButton="outlined" class="signout" (click)="logout()" [disabled]="busy()">退出</button>}
+</mat-toolbar>
+@if(busy()&&user()){<mat-progress-bar mode="indeterminate" class="loading" aria-label="正在处理"/>}
+<main>
+@if(user()&&error()){<p class="alert" role="alert">{{error()}}</p>}
+@if(message()){<p class="notice" role="status">{{message()}}</p>}
+@if(!user()){
+  <div class="signin">
+    <div class="intro"><div class="brand"><img width="37" height="40" src="favicon.svg" alt="">ArmGuard</div>
+      <p>Linux 服务器管理面板</p>
+      <svg class="landscape" viewBox="0 0 460 310" aria-hidden="true" focusable="false">
+  <defs>
+    <clipPath id="scene"><rect width="460" height="310" rx="32"/></clipPath>
+    <linearGradient id="sky" x2="0" y2="1"><stop [attr.stop-color]="dark()?'#162b5b':'#bad8ff'"/><stop offset="1" [attr.stop-color]="dark()?'#4166af':'#e9f5ff'"/></linearGradient>
+  </defs>
+  <g clip-path="url(#scene)">
+    <rect width="460" height="310" fill="url(#sky)"/>
+    @if(dark()){
+      <path d="M350 27a44 44 0 1 0 37 56 44 44 0 0 1-37-56" fill="#ffecaa"/>
+      <g fill="#fff">@for(x of [32,79,140,270,320,414];track x){<circle [attr.cx]="x" [attr.cy]="x%61+8" r="2.4"/>}</g>
+    }@else{<circle cx="341" cy="78" r="46" fill="#ffcb44"/>}
+    <path d="M-10 103H95a15 15 0 0 0-17-16 30 30 0 0 0-57-7A24 24 0 0 0-10 103M460 114H322a18 18 0 0 1 22-17 31 31 0 0 1 60-6q19-5 23 12 19-11 33 11" fill="#fff" opacity=".92"/>
+    <path d="M0 184Q60 146 142 204T322 192T490 161V330H0" fill="#79b4ff"/>
+    <path d="M-10 212Q42 168 158 231T460 178V310H0" fill="#88d5aa"/>
+    <path d="M0 268Q136 187 287 254T477 236V310H0" fill="#40ae80"/>
+    <path d="M157 310q-22-55 78-82h33q-95 32-46 82" fill="#ffedb6"/>
+    <g stroke="#246096" stroke-width="4" stroke-linecap="round">
+      <path d="M60 243v-54m327 47v-64m35 61v-29"/>
+    </g>
+    <g fill="#16825e"><rect x="41" y="152" width="38" height="74" rx="19"/><rect x="367" y="131" width="40" height="79" rx="20"/></g>
+    <rect x="409" y="179" width="26" height="40" rx="13" fill="#27aa70"/>
+    <path d="M109 116V70c0-22 28-21 50-21M294 55h-19M326 118h22v47" stroke="#5287d6" stroke-width="2.5" stroke-dasharray="4 7" fill="none" stroke-linecap="round"/>
+    <g transform="translate(160 12)">
+      <path d="M24 64C-6 64-8 22 22 20 31-9 76-5 81 22 112 18 119 64 90 64Z" fill="#fff"/>
+      <path d="M51 49V21m-12 12 12-12 12 12" fill="none" stroke="#2875ed" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+    <ellipse cx="226" cy="245" rx="124" ry="12" fill="#114b78" opacity=".18"/>
+    <rect x="133" y="120" width="173" height="123" rx="12" fill="#103e97"/>
+    @for(y of [195,143,91];track y){
+      <g [attr.transform]="'translate(0 '+y+')'">
+        <rect x="118" y="4" width="208" height="45" rx="13" fill="#154fb4"/>
+        <rect x="118" width="208" height="45" rx="13" fill="#377df5"/>
+        <rect x="118" width="173" height="45" rx="13" fill="#fff"/>
+        <path d="M137 17h51M137 27h34" stroke="#97baf4" stroke-width="5" stroke-linecap="round"/>
+        <circle cx="249" cy="22" r="5" fill="#2db477"/><circle cx="266" cy="22" r="5" fill="#ffb92f"/>
+      </g>
+    }
+    <g transform="rotate(-10 106 156)">
+      <rect x="67" y="118" width="83" height="64" rx="15" fill="#1854bb"/>
+      <path d="m82 151 10 9-10 9m18 0h14" stroke="white" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+      <circle cx="82" cy="133" r="3" fill="#ff8076"/><circle cx="92" cy="133" r="3" fill="#ffd44e"/><circle cx="102" cy="133" r="3" fill="#76e6a7"/>
+    </g>
+    <g transform="rotate(10 310 212)">
+      <path d="M311 157c17 12 37 15 44 16v29c0 32-22 47-44 57-23-10-44-25-44-57v-29q26-3 44-16" fill="#10a469" stroke="#f3fff8" stroke-width="6" stroke-linejoin="round"/>
+      <path d="m292 205 13 13 25-28" fill="none" stroke="white" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+    <path d="M123 18q1 13 13 14-12 1-13 14-1-13-13-14 12-1 13-14M394 33q1 10 11 11-10 1-11 11-1-10-11-11 10-1 11-11" fill="#fff"/>
+    <path d="M19 301q-16-45 3-38 11 4 15 23 8-43 25-32 11 9-10 34 38-25 37-3 0 16-35 25H17Z" fill="#0c7957"/>
+    <path d="M378 311q-27-25-13-31t32 14q-7-39 9-40t15 37q28-29 35-15t-23 35" fill="#0c7957"/>
+    <g fill="#ff796b"><circle cx="97" cy="277" r="6"/><circle cx="343" cy="287" r="5"/></g>
+    <g fill="#ffe282"><circle cx="81" cy="259" r="5"/><circle cx="357" cy="270" r="4"/></g>
+  </g>
+</svg>
+    </div>
+    <form class="login" (ngSubmit)="login()">
+      <h1>登录服务器</h1>
+      <div class="login-host"><svg viewBox="0 0 24 24" aria-hidden="true"><path [attr.d]="icons['服务']"/></svg>{{loginHost}}</div>
+      <mat-form-field appearance="outline"><mat-label>用户名</mat-label>
+        <svg matIconPrefix viewBox="0 0 24 24" aria-hidden="true"><path [attr.d]="icons['账户']"/></svg>
+        <input matInput required name="username" [readOnly]="dirty" [(ngModel)]="username" autocomplete="username" autocapitalize="none" spellcheck="false">
+      </mat-form-field>
+      <mat-form-field appearance="outline"><mat-label>密码</mat-label>
+        <svg matIconPrefix viewBox="0 0 24 24" aria-hidden="true"><path d="M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3m-4 4v3"/></svg>
+        <input matInput required name="password" [type]="reveal()?'text':'password'" [(ngModel)]="password" autocomplete="current-password"
+          (keydown)="capsLock.set($event.getModifierState('CapsLock'))" (keyup)="capsLock.set($event.getModifierState('CapsLock'))" (blur)="capsLock.set(false)" spellcheck="false" autocapitalize="none">
+        <button matIconSuffix matIconButton type="button" [attr.aria-label]="reveal()?'隐藏密码':'显示密码'" (click)="reveal.set(!reveal())">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12q10-15 20 0-10 15-20 0M15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0"/>@if(reveal()){<path d="M3 3l18 18"/>}</svg>
+        </button>
+        @if(capsLock()){<mat-hint role="status">大写锁定已开启</mat-hint>}
+      </mat-form-field>
+      <mat-form-field appearance="outline"><mat-label>动态码或恢复码（可选）</mat-label>
+        <svg matIconPrefix viewBox="0 0 24 24" aria-hidden="true"><path [attr.d]="icons['安全']"/></svg>
+        <input matInput name="otp" autocomplete="one-time-code" autocapitalize="none" spellcheck="false" maxlength="32" [(ngModel)]="otp">
+      </mat-form-field>
+      @if(error()){<p class="alert" role="alert">{{error()}}</p>}
+      <button class="submit" matButton="filled" [disabled]="!username||!password||busy()">{{busy()?'正在登录…':'登录'}}
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"/></svg>
+      </button>
+      <button matButton="text" type="button" class="help-trigger" (click)="loginHelp.set(true)">首次登录或忘记密码？</button>
+      @if(loginHelp()){
+        <ng-template agDialog="登录帮助" (dismissed)="loginHelp.set(false)">
+          <article class="login-help">
+            <h2><ag-dialog-icon kind="security"/>登录帮助</h2>
+            <b>首次登录</b>
+            <p>默认账号为 admin。在自己的 SSH 终端运行以下命令，查看初始密码。登录后请更换密码。</p>
+            <code>sudo cat /var/lib/armguard-v1/initial_admin_password</code>
+            <b>忘记密码</b>
+            <p>修改密码后，初始密码文件会被删除。可在 SSH 终端重置密码，已启用的二次验证仍然有效。</p>
+            <code>sudo armguard reset-password</code>
+            <div class="controls"><button type="button" matButton="filled" (click)="loginHelp.set(false)">返回登录</button></div>
+          </article>
+        </ng-template>
+      }
+    </form>
+  </div>
+}@else{
+  @if(offline()){<p class="alert">连接中断，以下为最近一次采样。正在重试…</p>}
+  @for(view of [tab()];track view){
+  <div class="ag-page" [attr.data-page]="view">
+  @switch(view){
+    @case('备份'){<ag-backups [api]="webApi" [preset]="resourcePreset" (plan)="open('任务',null,'',$event)"/>}
+    @case('监控'){<ag-monitor [api]="webApi"/>}
+    @case('概览'){
+      <div class="title overview-title"><h1>主机概览</h1><div class="inline">@if(data();as d){<small>最近采样 {{d.timestamp|date:'HH:mm:ss'}}</small>}
+      @if(user()?.role==='admin'){<button matButton="outlined" [attr.aria-expanded]="guide()" (click)="toggleGuide()">{{guide()?'收起引导':'入门引导'}}</button>}</div></div>
+      @if(guide()&&user()?.role==='admin'){
+       <article class="first-steps">
+        <div class="title">
+          <h2>开始使用 ArmGuard</h2>
+          <button matButton="text" [disabled]="checking()" (click)="inspectSetup()">重新检查</button>
+        </div>
+        @if(guideError()){<p class="alert" role="alert">{{guideError()}}</p>}
+        @if(setup();as s){
+         @let done = (s.initial?0:1)+(s.backup?1:0);
+         <div class="setup-progress">
+           <span>{{s.initial?'建议先更换初始密码':s.backup?'基础设置已完成':'建议备份面板设置'}}</span>
+           <mat-progress-bar [mode]="checking()?'indeterminate':'determinate'" [value]="done*50" aria-label="基础设置完成度"/>
+           <b>{{done}} / 2</b>
+         </div>
+         <div class="setup-grid">
+          <section>
+           <b><svg viewBox="0 0 24 24" aria-hidden="true"><path [attr.d]="icons['安全']"/></svg>管理员账户</b>
+           <p>{{s.initial?'设置自己的密码，修改后需重新登录。':'已更换初始密码，可继续设置二次验证。'}}</p>
+           <button [matButton]="s.initial?'filled':'outlined'" [disabled]="busy()" (click)="open(s.initial?'账户':'安全')">{{s.initial?'修改初始密码':'安全设置'}}</button>
+          </section>
+          <section>
+           <b><svg viewBox="0 0 24 24" aria-hidden="true"><path [attr.d]="icons['备份']"/></svg>面板备份</b>
+           <p>{{s.backup?'已有本地面板备份。':'备份账户与面板设置。'}}{{s.vault?'已配置加密存储。':'网站和数据库需单独备份。'}}</p>
+           <button [matButton]="!s.initial&&!s.backup?'filled':'outlined'" [disabled]="busy()" (click)="open('备份')">备份与恢复</button>
+          </section>
+          <section>
+           <b><svg viewBox="0 0 24 24" aria-hidden="true"><path [attr.d]="icons['服务']"/></svg>服务 <small>可选</small></b>
+           <p>{{!s.modules?'系统管理未连接，请在服务器运行 armguard doctor。':s.modules.running?'正在初始化，可前往服务页查看进度。':s.modules.web||s.modules.docker||s.modules.mysql||s.modules.postgres?'已启用 '+(s.modules.web?'网站 ':'')+(s.modules.docker?'Docker ':'')+(s.modules.mysql?'MySQL ':'')+(s.modules.postgres?'PostgreSQL':''):'已内置 SQLite，可按需安装网站服务、Docker 等。'}}</p>
+           <button matButton="outlined" [disabled]="busy()" (click)="open('服务')">管理服务</button>
+          </section>
+         </div>
+        }@else if(checking()){<mat-progress-bar mode="indeterminate" aria-label="检查安装状态"/>}
+       </article>
+      }
+      @if(data();as d){
+      <section class="grid">
+        @for(m of [{name:'CPU 使用率',icon:'M5 5h14v14H5zM9 9h6v6H9zM9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3',value:d.cpu.percent,hint:(host()?.cpu_cores||'—')+' 核 · '+host()?.arch},
+                    {name:'内存使用率',icon:'M2 5h20v12H2zM6 9v4m4-4v4m4-4v4m4-4v4M5 17v3m5-3v3m4-3v3m5-3v3',value:d.memory.percent,hint:format(d.memory.used)+' / '+format(d.memory.total)},
+                    {name:'根分区使用率',icon:'M2 14l3-10h14l3 10M2 14h20v6H2zM6 17h1m3 0h1',value:d.disk.percent,hint:'可用 '+format(d.disk.free)}];track m.name){
+          <mat-card appearance="outlined" class="dashboard-card"><mat-card-content><h2>{{m.name}}</h2><strong>{{m.value??'—'}}@if(m.value!=null){<span>%</span>}</strong><small>{{m.hint}}</small></mat-card-content>
+          <svg viewBox="0 0 68 68" aria-hidden="true"><circle cx="34" cy="34" r="28" class="rim"/>@if(m.value){<circle cx="34" cy="34" r="28" pathLength="100" [attr.stroke-dasharray]="m.value+' 100'" transform="rotate(-90 34 34)"/>}
+            <path [attr.d]="m.icon" transform="translate(22 22)" stroke-width="1.9" stroke-linejoin="round"/></svg></mat-card>
+        }
+      </section>
+      <section class="pair overview-details">
+        <mat-card appearance="outlined" class="dashboard-card"><mat-card-header><mat-card-title>资源趋势</mat-card-title>@if(user()?.role==='admin'){<button matButton="text" (click)="open('监控')" [disabled]="busy()">查看监控 <span aria-hidden="true">→</span></button>}</mat-card-header><mat-card-content>
+          <div class="legend"><span>CPU</span><span>内存</span><small>@if(trend().first!==trend().last){ {{trend().first|date:'HH:mm:ss'}} – {{trend().last|date:'HH:mm:ss'}} }@else{正在采样}</small></div>
+          <div class="plot"><div><small>100%</small><small>50%</small><small>0%</small></div>
+          <svg role="img" aria-label="CPU 与内存历史曲线" viewBox="0 0 600 150" preserveAspectRatio="none">
+            <defs>
+              @for(color of ['var(--cpu)','var(--ram)'];track $index){
+                <linearGradient [attr.id]="'fill-'+$index" x1="0" y1="0" x2="0" y2="1">
+                  <stop [attr.stop-color]="color" stop-opacity=".18"/><stop offset="1" [attr.stop-color]="color" stop-opacity=".02"/>
+                </linearGradient>
+              }
+            </defs>
+            @for(y of [0,37.5,75,112.5,150];track y){<path [attr.d]="'M0 '+y+'H600'" stroke="var(--line)" stroke-dasharray="5 4"/>}
+            @for(series of trend().series;track $index){
+              @if(series.line){
+                <g [attr.stroke]="$index?'var(--ram)':'var(--cpu)'" fill="none" stroke-linejoin="round">
+                <path [attr.d]="series.area" [attr.fill]="'url(#fill-'+$index+')'" stroke="none"/>
+                <path [attr.d]="series.line" stroke-width="2.5" vector-effect="non-scaling-stroke"/>
+                @if(series.latest!=null){<circle cx="600" [attr.cy]="150-series.latest*1.5" r="3" stroke-width="3" vector-effect="non-scaling-stroke"/>}
+              </g>}
+            }
+          </svg></div>
+          <div class="traffic"><div><i aria-hidden="true">↓</i> 接收 <b>{{format(d.network.rx_bytes_sec)}}/s</b></div><div><i aria-hidden="true">↑</i> 发送 <b>{{format(d.network.tx_bytes_sec)}}/s</b></div></div>
+        </mat-card-content></mat-card>
+        <mat-card appearance="outlined" class="dashboard-card"><mat-card-header><mat-card-title>系统信息</mat-card-title><span class="system-arch">{{host()?.arch}}</span></mat-card-header><mat-card-content>
+          <dl><dt>发行版</dt><dd>{{host()?.distribution}}</dd><dt>内核</dt><dd>{{host()?.kernel}}</dd>
+          <dt>运行时间</dt><dd>{{uptime(host()?.uptime_seconds||0)}}</dd><dt>负载均值</dt><dd>{{d.load_avg.join(' · ')}}</dd><dt>面板版本</dt><dd>{{host()?.panel_version}}</dd></dl>
+        </mat-card-content></mat-card>
+      </section>
+      @if(user()?.role==='admin'){
+        <section class="shortcuts" aria-label="快捷入口">
+          @for(link of shortcuts;track link.tab){
+            <button matButton="outlined" (click)="open(link.tab)">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path [attr.d]="icons[link.tab]"/></svg>{{link.label}}
+              <span aria-hidden="true">↗</span>
+            </button>
+          }
+        </section>
+      }}
+    }
+    @case('终端'){<ag-terminal [token]="token"></ag-terminal>}
+    @case('文件'){
+      <div class="title file-title">
+        <h1>文件管理</h1>
+        @if(hostMode()){
+          <button matButton="text" [disabled]="busy()" (click)="workspaceFiles()" title="兼容原有的导入、导出和发布流程">工作区</button>
+        }@else{
+          <button matButton="outlined" [disabled]="busy()||!!dialog()||!!transfer()" (click)="hostMode.set(true)">返回服务器文件</button>
+        }
+      </div>
+      @if(hostMode()){<ag-host (publish)="open('网站',null,$event)" [initialPath]="hostDirectory" [api]="webApi" [request]="hostRequest" [sourceName]="revision&&!dirty?name:''" [sourceText]="content" (terminal)="open('终端')"/>}@else{
+      <div class="title">
+        <div class="inline toolbar">
+          <button matButton="outlined" [disabled]="busy()" (click)="toggleTrash()">{{recycle()?'返回文件':'回收站'}}</button>
+          @if(!recycle()){
+            <button matButton="outlined" (click)="ask('mkdir')" [disabled]="busy()">新建目录</button>
+            <button matButton="outlined" (click)="edit()" [disabled]="busy()">新建文件</button>
+            <input #picker type="file" hidden multiple style="display:none" (change)="upload(picker)">
+            <button matButton="filled" (click)="picker.click()" [disabled]="busy()">上传文件</button>
+          }
+        </div>
+      </div>
+      @if(transfer()){
+        <section class="transfer-box">
+          <div class="title"><b role="status">{{transfer()}}</b>
+            <div class="controls">
+              @if(sending()){<button matButton="outlined" (click)="cancelUpload(true)" [disabled]="progress()===100">暂停</button>}
+              @if(sending()||downloading()){<button matButton="text" (click)="cancelUpload()" [disabled]="progress()===100">{{sending()?'取消上传':'取消下载'}}</button>}
+            </div>
+          </div>
+          @if(sending()||downloading()){
+            <mat-progress-bar mode="determinate" [value]="progress()" aria-label="文件传输进度"/>
+            <div class="title"><small>{{transportNote()}}</small><b>{{progress()}}%</b></div>
+          }
+        </section>
+      }@else if(paused();as p){
+        <section class="transfer-box title"><div><b>传输未完成 · {{p.files[0].name}}</b>
+          <small>目标为工作区 /{{p.directory}}，剩余 {{p.files.length}} 个文件。刷新后可重选原文件继续。</small></div>
+          <div class="controls"><button matButton="text" (click)="paused.set(null)">收起</button>
+          <button matButton="filled" [disabled]="busy()" (click)="startUpload(p.files,p.directory)">继续上传</button></div>
+        </section>
+      }
+      @if(recycle()){
+        <article><h2>回收站</h2><p>恢复时可以更改目标路径，不会替换同名文件。</p>
+          @for(f of removed();track f.id){
+            <div class="item"><b>{{f.path}}</b><small>{{f.modified*1000|date:'yyyy-MM-dd HH:mm'}}</small>
+              <button matButton="text" [disabled]="busy()" (click)="ask('restore',f.id,f.path)">恢复</button></div>
+          }@empty{@if(!busy()&&!error()){<ag-empty scene="trash" heading="回收站为空" hint="从工作区移除的文件和目录会显示在这里。"/>}}
+        </article>
+      }@else{
+        <div class="crumbs"><button matButton="outlined" (click)="navigate('')" [disabled]="busy()">工作区</button>
+          @for(segment of crumbs;track $index){<span>/</span>
+            <button matButton="outlined" (click)="navigate(crumbs.slice(0,$index+1).join('/'))" [disabled]="busy()">{{segment}}</button>}
+          <button matButton="outlined" (click)="open('文件')" [disabled]="busy()">刷新</button>
+        </div>
+        <section class="workspace"><article>
+          <div class="title"><h2>工作区文件</h2><small>{{folderCount}} 个目录 · {{fileCount()}} 个文件</small></div>
+          <div class="filefilters">
+            <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>筛选当前目录</mat-label><input matInput type="search" aria-label="筛选" [ngModel]="filter()" (ngModelChange)="selected=[];filter.set($event)"></mat-form-field>
+            <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>排序</mat-label>
+              <select matNativeControl [ngModel]="fileOrder()" (ngModelChange)="fileOrder.set($event)"><option value="name">名称</option><option value="time">最近修改</option><option value="size">大小</option></select>
+            </mat-form-field>
+          </div>
+          @if(files().length){
+            <div class="inline toolbar">
+              <button matButton="text" [disabled]="busy()" (click)="selectVisible()">{{selected.length?'清除选择 · '+selected.length:'全选当前列表'}}</button>
+              @if(selected.length){
+                <button matButton="outlined" [disabled]="busy()" (click)="batch('zip')">压缩</button>
+                <button matButton="outlined" [disabled]="busy()" (click)="batch('move')">移动</button>
+                <button matButton="text" class="danger" [disabled]="busy()" (click)="batch('trash')">批量移除</button>
+              }
+            </div>
+          }
+          <div class="filelist">
+          @for(f of visibleFiles();track f.path){
+            <div class="fileitem">
+              <div style="display:flex;align-items:center"><input type="checkbox" style="width:18px;flex-shrink:0" [attr.aria-label]="'选择 '+f.name" [disabled]="busy()" [checked]="selected.includes(f.path)" (change)="pick(f.path)"><button class="file" [class.current]="!f.is_dir&&f.name===name" [disabled]="busy()" (click)="f.is_dir?navigate(f.path):edit(f.name)">
+                <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" [class.folder]="f.is_dir"><path [attr.d]="f.is_dir?icons['文件']:'M5 2h9l5 5v15H5zM14 2v6h5'"/></svg><b>{{f.name}}{{f.is_dir?'/':''}}</b><small>{{f.is_dir?'目录':format(f.size)}}</small>
+              </button></div>
+              <div class="actions">
+                @if(!f.is_dir){
+                  @if(f.name.toLowerCase().endsWith('.zip')){<button matButton="outlined" [disabled]="busy()" (click)="batch('extract',[f.path])">解压</button>}
+                  @if(isDatabase(f.name)){<button matButton="outlined" [disabled]="busy()" (click)="open('数据库',null,f.path)">导入 SQLite</button>}
+                  <button matButton="outlined" [disabled]="busy()" (click)="download(f)">下载</button>
+                  <button matButton="text" [disabled]="busy()" (click)="ask('copy',f.path,f.path)">复制</button>
+                }@else{
+                  <button matButton="outlined" [disabled]="busy()" (click)="open('网站',null,f.path)">发布网站</button>
+                }
+                <button matButton="text" [disabled]="busy()" (click)="ask('move',f.path,f.path)">移动 / 改名</button>
+                <button matButton="text" [disabled]="busy()" (click)="ask('trash',f.path)">移除</button>
+              </div>
+            </div>
+          }@empty{
+            @if(!busy()&&!error()){
+              @if(filter()){<ag-empty scene="search" heading="没有匹配的文件" action="清除筛选" (proceed)="filter.set('')"/>}
+              @else{<ag-empty scene="folder" heading="目录为空" hint="上传文件，或在这里新建目录。"/>}
+            }
+          }
+          </div>
+          <small>支持多选 · 每个文件最大 1 GiB · 分片上传完成后写入工作区</small>
+        </article><article><h2>{{revision?'编辑文本':'新建文本'}}</h2>
+          <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>文件名</mat-label>
+          <input matInput aria-label="文件名" placeholder="文件名，例如 notes.txt" [readOnly]="busy()||!!revision" [(ngModel)]="name"></mat-form-field>
+          <textarea #editor class="code-editor" aria-label="文本内容" [readOnly]="busy()" [(ngModel)]="content" spellcheck="false"></textarea>
+          <details><summary>查找与替换</summary>
+            <div class="inline toolbar">
+              <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>查找文本</mat-label><input matInput [(ngModel)]="findText"></mat-form-field>
+              <button matButton="outlined" [disabled]="!findText" (click)="findNext(editor)">下一处</button>
+              <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>替换为</mat-label><input matInput [(ngModel)]="replaceText"></mat-form-field>
+              <button matButton="outlined" [disabled]="!findText||busy()" (click)="replaceAll()">全部替换</button>
+            </div>
+          </details>
+          <div class="title"><span>{{dirty?'有未保存修改':'UTF-8'}} · {{format(bytesUsed)}} / 48 KiB</span>
+            <button matButton="filled" (click)="save()" [disabled]="!ready" title="Ctrl + S 保存">保存</button></div>
+          @if(bytesUsed>49152){<p class="alert">文本超出 48 KiB，无法保存</p>}@else{<small>Ctrl / ⌘ + S 保存</small>}
+        </article>
+        </section>
+      }
+      @if(dialog();as op){
+        <ng-template [agDialog]="op.title" [pending]="busy()" (dismissed)="dialog.set(null);error.set('')"><form (ngSubmit)="confirmFile(op)">
+          <h2><ag-dialog-icon [kind]="op.action==='trash'?'warning':'file'"/>{{op.title}}</h2>
+          @if(op.action==='trash'){<p>确认移除 {{op.source}} 及其中的内容？可在回收站恢复。</p>}
+          @else{<mat-form-field appearance="outline"><mat-label>目标路径</mat-label><input matInput name="destination" [(ngModel)]="op.target" [required]="!op.paths||op.action!=='move'" autocomplete="off"></mat-form-field>
+            @if(op.paths&&op.action==='move'){<p>输入已有目录的相对路径，留空移动到根目录。同名文件不会被覆盖。</p>}
+            @else{<p>相对于工作区根目录。上级目录需已存在。{{op.paths?'ZIP 最多 1024 项，总大小上限 64 MiB。':''}}</p>}}
+          @if(error()){<p class="alert">{{error()}}</p>}
+          <div class="controls"><button matButton="outlined" type="button" [disabled]="busy()" (click)="dialog.set(null);error.set('')">取消</button>
+          <button matButton="filled" [class.destructive]="op.action==='trash'" [disabled]="busy()||(op.action!=='trash'&&!(op.paths&&op.action==='move')&&!op.target)">确认</button></div>
+        </form></ng-template>
+      }
+    }
+    }
+    @case('网站'){<ag-websites (backups)="open('备份')" (files)="open('文件',null,$event)" (configure)="open('服务')" [publishDirectory]="workspaceSource" [bindPort]="bindPort" [api]="webApi" [source]="revision&&!dirty?content:''"></ag-websites>}
+    @case('应用商店'){<ag-store (bindPort)="open('网站',$event)" [api]="webApi"/>}
+    @case('Docker'){<ag-resources (bindPort)="open('网站',$event)" (configure)="open('服务')" [api]="webApi" [docker]="true"></ag-resources>}
+    @case('数据库'){<ag-resources (configure)="open('服务')" [api]="webApi" [request]="hostRequest" [importPath]="workspaceSource"></ag-resources>}
+    @case('服务'){
+      <div class="title"><h1>服务管理</h1><button matButton="outlined" [disabled]="busy()" (click)="open('服务')">刷新预览</button></div>
+      <ag-initialize [api]="webApi"/>
+      <ag-services [api]="webApi"/>
+      <section class="services">
+        <article><h2>静态页面预览</h2>
+          @if(siteError()){<p>{{siteError()}}</p>}@else{
+            <p>使用文件页中当前打开的已保存文本。预览仅在服务器本机 18090 端口提供，脚本禁用。</p>
+            <small>来源文件 · {{revision?name:'请先打开文件'}}</small>
+            <div class="inline"><mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>页面名称</mat-label><input matInput aria-label="页面名称" [(ngModel)]="siteName"></mat-form-field><button matButton="filled" [disabled]="busy()||!siteName||dirty||!revision" (click)="publish()">发布</button></div>
+            @for(s of sites();track s.name){<div class="item"><b>{{s.path}}</b><button matButton="outlined" [disabled]="busy()" (click)="unpublish(s.name)">下线</button></div>}
+          }
+        </article>
+        <article><h2>主机诊断</h2><p>以面板用户查看内核、运行时长、内存与磁盘用量。</p>
+          <div class="inline">@for(cmd of ['uname','uptime','free','df'];track cmd){
+            <button matButton="outlined" (click)="diagnose(cmd)" [disabled]="busy()">{{cmd}}</button>
+          }</div>
+          @if(diagnostic()){<pre>{{diagnostic()}}</pre>}
+        </article>
+      </section>
+    }
+    @case('任务'){
+      <div class="title"><h1>计划任务</h1><button matButton="outlined" (click)="open('备份')">备份与恢复</button></div>
+      <div class="switch">
+        <button matButton="text" [class.chosen]="!taskHistory" [attr.aria-pressed]="!taskHistory" (click)="showHistory(false)">定时备份</button>
+        <button matButton="text" [class.chosen]="taskHistory" [attr.aria-pressed]="taskHistory" (click)="showHistory(true)">执行记录</button>
+      </div>
+      @if(!taskHistory){<ag-schedules [api]="webApi" [preset]="resourcePreset" (backups)="open('备份',null,'',$event)"/>}
+      @else if(jobsLoaded()){<ag-records [api]="webApi" [jobs]="jobs()"/>}
+      @else if(!offline()){<mat-progress-bar mode="indeterminate" aria-label="正在读取任务"/>}
+    }
+    @case('日志'){<ag-records [api]="webApi" [audit]="true"/>}
+    @case('安全'){<ag-security [api]="webApi"/>}
+    @case('账户'){
+      <h1>账户</h1>
+      <section class="account-grid">
+        <article><h2>当前账户</h2>
+          <dl><dt>用户名</dt><dd>{{user()?.username}}</dd><dt>权限</dt><dd>{{user()?.role==='admin'?'管理员':'只读账号'}}</dd>
+            <dt>主机</dt><dd>{{host()?.hostname}}</dd></dl>
+          <p>当前浏览器使用{{dark()?'深色':'浅色'}}主题</p>
+          <button matButton="outlined" (click)="toggleTheme()">切换主题</button>
+        </article>
+        <form (ngSubmit)="change()" class="password-form">
+          <h2>修改密码</h2><p>修改后，当前账户的所有会话都会退出。</p>
+          <mat-form-field appearance="outline"><mat-label>当前密码</mat-label><input matInput required name="current" type="password" autocomplete="current-password" [(ngModel)]="password"></mat-form-field>
+          <mat-form-field appearance="outline"><mat-label>新密码</mat-label><input matInput required name="next" type="password" autocomplete="new-password" [(ngModel)]="newPassword"><mat-hint [class.danger]="passwordBytes>256||!!newPassword&&newPassword===password">{{newPassword&&newPassword===password?'新密码不能与当前密码相同':'12 至 256 字节 · 已输入 '+passwordBytes+' 字节'}}</mat-hint></mat-form-field>
+          <mat-form-field appearance="outline"><mat-label>确认新密码</mat-label><input matInput required name="repeat" type="password" autocomplete="new-password" [(ngModel)]="repeatPassword">
+            @if(repeatPassword&&repeatPassword!==newPassword){<mat-hint class="danger">两次输入的密码不一致</mat-hint>}
+          </mat-form-field>
+          <button matButton="filled" [disabled]="busy()||!password||!validPassword">保存并退出</button>
+        </form>
+      </section>
+    }
+  }
+  </div>
+  }
+}
+@if(searchOpen()){
+  <ng-template agDialog="搜索功能" width="560px" (dismissed)="searchOpen.set(false)">
+    <article class="jump-dialog">
+      <mat-form-field appearance="outline" subscriptSizing="dynamic">
+        <mat-label>搜索功能</mat-label>
+        <input matInput autocomplete="off" placeholder="例如 证书、上传、MySQL" [(ngModel)]="searchText" (ngModelChange)="cursor=0" (keydown)="moveCursor($event)" (keydown.enter)="choose(matches[cursor])">
+      </mat-form-field>
+      <div class="jump-list">
+        @for(t of matches;track t){
+          <button matButton="text" [id]="'jump-'+$index" [class.focused]="cursor===$index" (click)="choose(t)">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path [attr.d]="icons[t]"/></svg>
+            <span><b>{{t}}</b><small>{{keywords[t]}}</small></span>
+            @if(t===tab()){<small>当前页</small>}
+          </button>
+        }@empty{<ag-empty scene="search" heading="未找到匹配功能" hint="换个关键词，试试“证书”或“上传”。"/>}
+      </div>
+      <div class="title"><small>↑ ↓ 选择 · Enter 打开 · Esc 关闭</small><button matButton="text" (click)="searchOpen.set(false)">关闭</button></div>
+    </article>
+  </ng-template>
+}
+</main>
+</mat-sidenav-content>
+</mat-sidenav-container>
+
+</div>

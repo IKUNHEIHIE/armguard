@@ -1,0 +1,186 @@
+use crate::{
+    auth::User,
+    db::{audit, Db},
+    error::{ok, Api, Error, Result},
+    Latest,
+};
+use axum::{
+    extract::{Query, State},
+    Extension, Json,
+};
+use rusqlite::{params, Connection};
+use serde::Deserialize;
+use serde_json::{json, Value};
+use std::time::Duration;
+
+fn capture(c: &mut Connection, v: Value) -> Result<()> {
+    let tx = c.transaction()?;
+    let now = v["timestamp"]
+        .as_i64()
+        .ok_or(Error::invalid("采样时间不可用"))?
+        / 1000;
+    let percent = |key: &str| v[key]["percent"].as_f64();
+    if tx.execute(
+        "INSERT OR IGNORE INTO samples VALUES(?,?,?,?,?,?)",
+        params![
+            now,
+            percent("cpu"),
+            percent("memory"),
+            percent("disk"),
+            v["network"]["rx_bytes_sec"].as_f64(),
+            v["network"]["tx_bytes_sec"].as_f64()
+        ],
+    )? == 0
+    {
+        return Ok(());
+    }
+    tx.execute("DELETE FROM samples WHERE at<?", [now - 604800])?;
+    for metric in ["cpu", "memory", "disk"] {
+        let Some(value) = percent(metric) else {
+            continue;
+        };
+        let (limit, active, hits, enabled): (i64, bool, i64, bool) = tx.query_row(
+            "SELECT threshold,active,hits,enabled FROM limits WHERE metric=?",
+            [metric],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+        )?;
+        if !enabled {
+            continue;
+        }
+        let previous_hits = hits;
+        let hits = if value >= limit as f64 {
+            (hits + 1).min(2)
+        } else {
+            0
+        };
+        let next = if active {
+            value > (limit - 3).max(0) as f64
+        } else {
+            hits >= 2
+        };
+        if active != next {
+            tx.execute(
+                "INSERT INTO notices(at,metric,value,threshold,active) VALUES(?,?,?,?,?)",
+                params![now, metric, value, limit, next],
+            )?;
+            crate::notify::enqueue(
+                &tx,
+                if next { "alert" } else { "recovery" },
+                json!({"metric":metric,"percent":value,"threshold":limit,"at":now}),
+            )?;
+        }
+        if previous_hits == hits && active == next {
+            continue;
+        }
+        tx.execute(
+            "UPDATE limits SET hits=?,active=? WHERE metric=?",
+            params![hits, next, metric],
+        )?;
+    }
+    tx.execute(
+        "DELETE FROM notices WHERE id<=(SELECT max(id)-500 FROM notices)",
+        [],
+    )?;
+    tx.commit()?;
+    Ok(())
+}
+pub async fn worker(db: Db, rx: Latest) {
+    let mut timer = tokio::time::interval(Duration::from_secs(15));
+    timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    loop {
+        timer.tick().await;
+        let val = rx.borrow().realtime.clone();
+        if let Err(e) = db.run(move |c| capture(c, val)).await {
+            eprintln!("metric history: {e:?}")
+        }
+    }
+}
+#[derive(Deserialize)]
+pub struct Range {
+    hours: Option<i64>,
+}
+pub async fn read(
+    State(db): State<Db>,
+    Extension(user): Extension<User>,
+    Query(q): Query<Range>,
+) -> Api {
+    user.admin()?;
+    let hours = q.hours.unwrap_or(0);
+    let bucket = match hours {
+        0 => 0,
+        1 => 15,
+        24 => 300,
+        168 => 1800,
+        _ => return Err(Error::invalid("时间范围无效")),
+    };
+    let info=db.run(move|c|{
+        let mut rows=Vec::<Value>::new();
+        if bucket>0{
+            let mut stmt=c.prepare("SELECT min(at),avg(cpu),avg(memory),avg(disk),avg(rx),avg(tx) FROM samples WHERE at>=unixepoch()-? GROUP BY at/? ORDER BY min(at)")?;
+            rows=stmt.query_map([hours*3600,bucket],|r|{
+                let val=|i:usize|r.get::<_,Option<f64>>(i);
+                Ok(json!({"at":r.get::<_,i64>(0)?,"cpu":val(1)?,"memory":val(2)?,"disk":val(3)?,"rx":val(4)?,"tx":val(5)?}))
+            })?.collect::<rusqlite::Result<_>>()?;
+        }
+        let mut stmt=c.prepare("SELECT metric,threshold,active,enabled FROM limits ORDER BY rowid")?;
+        let rules=stmt.query_map([],|r|Ok(json!({"metric":r.get::<_,String>(0)?,"threshold":r.get::<_,i64>(1)?,"active":r.get::<_,bool>(2)?,"enabled":r.get::<_,bool>(3)?})))?.collect::<rusqlite::Result<Vec<_>>>()?;
+        let mut stmt=c.prepare("SELECT id,at,metric,value,threshold,active,seen FROM notices ORDER BY id DESC LIMIT 50")?;
+        let events=stmt.query_map([],|r|Ok(json!({"id":r.get::<_,i64>(0)?,"at":r.get::<_,i64>(1)?,"metric":r.get::<_,String>(2)?,"value":r.get::<_,f64>(3)?,"threshold":r.get::<_,i64>(4)?,"active":r.get::<_,bool>(5)?,"seen":r.get::<_,bool>(6)?})))?.collect::<rusqlite::Result<Vec<_>>>()?;
+        let pending=c.query_row("SELECT count(*) FROM deliveries",[],|r|r.get::<_,i64>(0))?;
+        Ok(json!({"samples":rows,"rules":rules,"events":events,"channels":crate::notify::channels(),"pending":pending}))
+    }).await?;
+    ok(info)
+}
+#[derive(Deserialize)]
+#[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Change {
+    Seen {
+        through: i64,
+    },
+    Set {
+        metric: String,
+        threshold: i64,
+        enabled: bool,
+    },
+}
+pub async fn change(
+    State(db): State<Db>,
+    Extension(user): Extension<User>,
+    Json(req): Json<Change>,
+) -> Api {
+    user.admin()?;
+    db.run(move|c|{
+        let tx=c.transaction()?;
+        match req{
+            Change::Seen{through}=>{tx.execute("UPDATE notices SET seen=1 WHERE id<=?",[through])?;}
+            Change::Set{metric,threshold,enabled}=>{
+                if !(1..=100).contains(&threshold)||tx.execute("UPDATE limits SET threshold=?,enabled=?,hits=0,active=CASE WHEN ? THEN active ELSE 0 END WHERE metric=?",params![threshold,enabled,enabled,metric])?!=1{return Err(Error::invalid("请检查指标与百分比阈值"))}
+                audit(&tx,&user.name,"alert_rule",&format!("{metric} {threshold}% {enabled}"),"success")?;
+            }
+        }
+        tx.commit()?;
+        Ok(())
+    }).await?;
+    ok(Value::Null)
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn alert_only_on_edges() {
+        let mut db = Connection::open_in_memory().unwrap();
+        db.execute_batch(include_str!("../migrations/006_monitor.sql"))
+            .unwrap();
+        db.execute_batch("CREATE TABLE deliveries(channel TEXT,event TEXT,payload TEXT)")
+            .unwrap();
+        for (i, p) in [95, 80, 94, 95, 98, 89, 85, 84].iter().enumerate() {
+            capture(&mut db, json!({"timestamp":i*15000,"cpu":{"percent":p}})).unwrap();
+        }
+        let rows: (i64, i64) = db
+            .query_row("SELECT count(*),sum(active) FROM notices", [], |r| {
+                Ok((r.get(0)?, r.get(1)?))
+            })
+            .unwrap();
+        assert_eq!(rows, (2, 1));
+    }
+}

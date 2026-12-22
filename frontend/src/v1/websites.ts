@@ -1,0 +1,211 @@
+import {DirectoryPicker} from './directory-picker'
+import {MatCheckboxModule} from '@angular/material/checkbox'
+import {MatMenuModule} from '@angular/material/menu'
+import {DialogIcon} from './dialogs'
+import {EmptyState} from './empty-state'
+import {MatButtonModule} from '@angular/material/button'
+import {MatProgressBarModule} from '@angular/material/progress-bar'
+import {inject,Output,EventEmitter} from '@angular/core'
+import {MatInputModule} from '@angular/material/input'
+import {MatFormFieldModule} from '@angular/material/form-field'
+import {Dialogs,PanelDialog} from './dialogs'
+import {Component, Input, OnDestroy, OnInit, signal} from '@angular/core'
+import {DatePipe} from '@angular/common'
+import {FormsModule} from '@angular/forms'
+
+interface Certificate { issuer:string; serial:string; expires:number|null; renewal:boolean }
+interface Host { domain:string; revision?:string; certificate:Certificate|null }
+interface Site extends Host { aliases?:string[]; root?:string; remark?:string; bundle?:boolean; route?:string; revision:string; enabled:boolean; tls:boolean; upstream?:string; port:number|null }
+interface Inventory {
+  list:Site[]
+  panel:string
+  certificate:Certificate|null
+  timer:boolean
+  nginx:boolean
+}
+interface Draft {
+  domain:string; revision?:string; remark?:string; route?:string
+  type:'static'|'proxy'|'folder'|'html'; upstream:string; html:string
+  root?:string; existingRoot?:string; directory?:string
+ adopt?:boolean; issue?:boolean; welcome?:boolean; site?:Site
+}
+interface Job { task_id:number; stage:string; detail:string }
+type Api=<T>(path:string,method?:string,body?:unknown)=>Promise<T>
+
+@Component({
+  selector:'ag-websites',standalone:true,imports:[DirectoryPicker,MatCheckboxModule,MatMenuModule,DialogIcon,EmptyState,MatButtonModule,MatProgressBarModule,MatFormFieldModule,MatInputModule,PanelDialog,FormsModule,DatePipe],
+  templateUrl:'./websites.html',styleUrl:'./websites.scss'
+})
+export class Websites implements OnInit,OnDestroy {
+  private dialogs=inject(Dialogs)
+  @Output() configure=new EventEmitter<void>()
+  @Input({required:true}) api!:Api
+  @Input() source=''
+  @Input() publishDirectory=''
+  @Input() bindPort:number|null=null
+  readonly info=signal<Inventory|null>(null)
+  readonly ssl=signal(false)
+  readonly busy=signal(false)
+  readonly draft=signal<Draft|null>(null)
+  readonly error=signal('')
+  readonly message=signal('')
+  readonly job=signal<number|null>(null)
+  private timer?:ReturnType<typeof setTimeout>
+  private disposed=false
+  search=''
+  readonly sections=['站点设置','SSL 证书','网站备份']
+  section=0
+  picking=false
+  created=signal<Site|null>(null)
+  @Output() backups=new EventEmitter<void>()
+  get visible(){return this.info()?.list.filter(s=>[s.domain,s.remark,...s.aliases??[]].some(v=>v?.toLowerCase().includes(this.search.trim().toLowerCase())))??[]}
+  get certificates():Host[]{
+    const i=this.info()
+    if(!i)return []
+    return [{domain:i.panel,certificate:i.certificate},...i.list]
+      .filter(s=>s.domain.includes(this.search.trim().toLowerCase()))
+  }
+  days(c:Certificate){return c.expires?Math.ceil((c.expires*1000-Date.now())/86400000):0}
+  expiry(c:Certificate){
+    if(!c.expires)return '无法读取'
+    const remaining=this.days(c)
+    return remaining<=0?'已过期':'剩余 '+remaining+' 天'
+  }
+  ngOnInit(){
+    this.act(async()=>{
+      await this.load()
+      const jobs=await this.api<{list:(Job & {kind:string})[]}>('/tasks')
+      const pending=jobs.list.find(j=>j.kind==='certificate' && j.stage==='running')
+      if(pending)this.watch(pending.task_id)
+      if(this.publishDirectory.startsWith('/www/wwwroot/')){
+        const leaf=this.publishDirectory.split('/').at(-1)||''
+        this.draft.set({domain:leaf.includes('.')?leaf:'',html:'',type:'static',upstream:'',route:'plain',root:this.publishDirectory,adopt:true})
+        this.original=JSON.stringify(this.draft())
+      }else if(this.publishDirectory){
+        this.draft.set({domain:'',html:'',type:'folder',upstream:'',route:'plain',directory:this.publishDirectory})
+        this.original=JSON.stringify(this.draft())
+      }else if(this.bindPort){
+        this.draft.set({domain:'',html:'',type:'proxy',upstream:'http://127.0.0.1:'+this.bindPort,route:'plain'})
+        this.original=JSON.stringify(this.draft())
+      }
+    })
+  }
+  ngOnDestroy(){this.disposed=true;clearTimeout(this.timer)}
+  async act(fn:()=>Promise<void>){
+    if(this.busy())return
+    this.busy.set(true);this.error.set('');this.message.set('')
+    try{await fn()}catch(e){this.error.set(e instanceof Error?e.message:'操作失败')}
+    finally{this.busy.set(false)}
+  }
+  private async load(){this.info.set(await this.api<Inventory>('/websites'))}
+  refresh(){this.act(()=>this.load())}
+  private original=''
+  get modified(){return this.original!==JSON.stringify(this.draft())}
+  async cancel(){
+    if(this.modified&&!await this.dialogs.confirm('未保存的域名、代理或首页修改都会丢失。','放弃网站修改？'))return
+    this.draft.set(null);this.error.set('')
+  }
+  target(site:Site){
+    return site.upstream||(site.port?'http://127.0.0.1:'+site.port:'')
+  }
+  @Output() files=new EventEmitter<string>()
+  domains(d:Draft){return d.domain.toLowerCase().trim().split(/[\s，,]+/).filter(Boolean)}
+  rootPath(d:Draft){
+    return d.root??('/www/wwwroot/'+(this.domains(d)[0]||''))
+  }
+  choose(d:Draft,path:string){this.picking=false;d.root=path;d.adopt=true}
+  edit(site?:Site,section=0){
+    this.section=section;this.picking=false;this.created.set(null)
+    this.act(async()=>{
+      let html='<!doctype html>\n<html lang="zh-CN">\n<meta charset="utf-8">\n<title>欢迎访问</title>\n<h1>网站已上线</h1>\n</html>'
+      if(site){
+        const data=await this.api<{html:string;revision:string}>('/websites','POST',{domain:site.domain,action:'read'})
+        if(data.revision!==site.revision)throw Error('网站有更新，请刷新')
+        html=data.html
+      }
+      const upstream=site?this.target(site):''
+      this.draft.set({html,route:site?.route||'plain',domain:site?[site.domain,...site.aliases??[]].join('\n'):'',revision:site?.revision,site,welcome:true,adopt:!!site?.root,
+        type:upstream?'proxy':site?.bundle?'folder':site&&!site.root?'html':'static',
+        existingRoot:site?.root,root:site?.root,remark:site?.remark??'',upstream})
+      this.original=JSON.stringify(this.draft())
+    })
+  }
+  save(d:Draft){
+    this.act(async()=>{
+      const names=this.domains(d)
+      const [domain,...aliases]=names
+      if(!domain||names.length>20||names.some(n=>n.length>200||!/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(n)))throw Error('请逐行填写有效域名，最多 20 个，不含协议、端口或路径')
+      if(new Set(names).size!==names.length)throw Error('域名重复，请每个域名只填一次')
+      if(d.site&&domain!==d.site.domain)throw Error('首行是主域名，不能修改。请在下方添加其他域名。')
+      if(names.includes(this.info()?.panel||''))throw Error('面板域名不能用于其他网站')
+      const proxy=d.type==='proxy'
+      const upstream=d.upstream.trim()
+      if(proxy&&!upstream)throw Error('请填写代理目标地址')
+      const directory=d.type==='folder'?d.directory?.trim():''
+      if(d.type==='folder'&&!directory)throw Error('请填写要发布的工作区目录')
+      const root=this.rootPath(d).trim()
+      if(d.type==='static'){
+        const rel=root.slice('/www/wwwroot/'.length).split('/')
+        if(!root.startsWith('/www/wwwroot/')||(!d.adopt&&rel.length!==1)||rel.some(s=>!/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,199}$/.test(s)))throw Error('请在 /www/wwwroot/ 下新建一级目录，或选择已有目录')
+        if(d.adopt&&root!==d.existingRoot&&!await this.dialogs.confirm('将通过 '+domain+' 公开 '+root+' 中的内容。现有文件会保留，请确认目录内没有私密数据。','使用已有目录？',false))return
+      }
+      if(directory&&!await this.dialogs.confirm('将公开工作区「'+directory+'」的全部静态文件。请确认不含私密数据。'+(d.revision?'原站点内容将被替换，建议先备份。':''),'发布到 '+domain+'？',false))return
+      if(d.type==='html'&&new TextEncoder().encode(d.html).length>49152)throw Error('静态首页最多 48 KiB')
+      const saved=await this.api<Site>('/websites','POST',{action:d.revision?'update':'create',domain,aliases,revision:d.revision,route:d.route,
+        remark:d.remark?.trim()??'',...(proxy?{upstream}:directory?{directory}:d.type==='static'?{root,adopt:!!d.adopt,welcome:d.welcome!==false}:{html:d.html})})
+      this.draft.set(null);this.search='';if(d.revision)this.message.set(domain+' 已保存，Nginx 将在几秒内生效')
+      if(!d.revision)this.created.set(saved)
+      if(d.issue){
+        try{await this.queueCertificate(saved,'issue')}
+        catch(e){this.error.set('网站已创建，证书未提交。'+(e instanceof Error?e.message:''))}
+      }
+      await this.load()
+    })
+  }
+  backup(site:Site){
+    this.act(async()=>{
+      await this.api('/copies','POST',{action:'backup',domain:site.domain})
+      this.draft.set(null);this.message.set(site.domain+' 已备份，可在「备份」中恢复到新域名。')
+    })
+  }
+  async change(site:Site,action:'toggle'|'remove'){
+    if(action==='remove' && !await this.dialogs.confirm(site.root?'将移除 '+site.domain+' 的网站配置，保留 '+site.root+' 及其中所有文件。':'确定移除 '+site.domain+' 的配置与全部已发布内容？此操作无法撤销。','移除网站'))return
+    this.act(async()=>{
+      this.created.set(null)
+      await this.api('/websites','POST',{action,domain:site.domain,revision:site.revision,enabled:!site.enabled})
+      this.message.set(site.domain+(action==='remove'?' 已移除':site.enabled?' 已停用':' 已启用'))
+      await this.load()
+    })
+  }
+  async certificate(host:Host,action:'issue'|'test'|'renew'){
+    if(action==='issue' && !await this.dialogs.confirm('确认 '+[host.domain,...(host as Site).aliases??[]].join('、')+' 已解析至本机、80 端口可访问，并向 Let’s Encrypt 申请正式证书？签发成功后将自动跳转到 HTTPS。','申请证书',false))return
+    this.act(async()=>{
+      await this.queueCertificate(host,action)
+      this.draft.set(null);this.created.set(null)
+    })
+  }
+  private async queueCertificate(host:Host,action:string){
+    const r=await this.api<{task_id:number}>('/websites','POST',{action,domain:host.domain,revision:host.revision})
+    this.watch(r.task_id)
+  }
+  private watch(id:number){
+    if(this.disposed)return
+    this.job.set(id)
+    this.timer=setTimeout(async()=>{
+      if(this.disposed)return
+      try{
+        const task=await this.api<Job>('/tasks/'+id)
+        if(this.disposed)return
+        if(['queued','running'].includes(task.stage)){this.watch(id);return}
+        this.job.set(null)
+        if(task.stage==='done')this.message.set(task.detail)
+        else this.error.set(task.detail)
+        await this.load()
+        const created=this.created()
+        if(created)this.created.set(this.info()?.list.find(s=>s.domain===created.domain)??null)
+      }catch{
+        this.job.set(null);this.error.set('任务状态暂时不可用，请在「任务」中核对结果')
+      }
+    },1600)
+  }
+}

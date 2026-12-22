@@ -1,0 +1,15 @@
+[Unit]
+Description=ArmGuard Docker inventory
+After=docker.service
+ConditionPathExists=/run/docker.sock
+
+[Service]
+Type=oneshot
+ExecStart=/opt/armguard-v1/docker-inventory.sh
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+RuntimeDirectory=armguard-inventory
+RuntimeDirectoryPreserve=yes
+TimeoutStartSec=10s

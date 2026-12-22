@@ -1,0 +1,20 @@
+.proxy-target,.root-field{margin-bottom:16px}
+.site-path[matButton]{padding:0 8px;margin-left:-8px;max-width:100%;height:auto;overflow-wrap:anywhere;text-align:left;font-size:13px}
+.site-path svg{width:17px;height:17px;vertical-align:middle;fill:var(--disk);margin-right:6px}
+.entry small{overflow-wrap:anywhere}
+summary{cursor:pointer;color:var(--accent);font-size:13px}
+.site-form .switch{margin:0 0 20px;width:max-content}
+.site-form .switch button{flex:1 0 auto}
+.site-form mat-form-field[subscriptSizing]{margin-bottom:20px}
+.site-form .remark{margin:12px 0 0}
+.site-form mat-checkbox{display:block}
+.site-form textarea[matInput]{min-height:3em;line-height:1.55;resize:vertical}
+.site-form button svg{width:22px;height:22px;fill:#f7bb42}
+.site-form strong{display:block;white-space:pre-wrap;margin:12px 0 24px;overflow-wrap:anywhere}
+.site-form details{border-radius:16px;background:var(--bg);margin-top:14px;padding:0 16px}
+.site-form details mat-form-field{margin-top:12px}
+.site-form summary{padding:12px 0;font-weight:600}
+.site-form h2{overflow-wrap:anywhere}
+.success{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;background:var(--soft);border-radius:20px;padding:18px 22px;margin-bottom:16px;overflow-wrap:anywhere}
+.success small{display:block;margin-top:5px}
+.legacy{min-height:24vh;resize:vertical;display:block;width:100%;border-radius:9px;color:var(--fg)}

@@ -1,0 +1,47 @@
+"""Smoke check for a disposable, freshly installed or upgraded systemd machine."""
+import os
+from pathlib import Path
+import subprocess
+import sys
+
+import live
+
+if not __debug__ or os.getenv("AG_DISPOSABLE") != "yes":
+    raise SystemExit("Disposable installations only")
+live.base = "http://127.0.0.1:18089"
+root = Path("/var/lib/armguard-v1")
+version = Path("/opt/armguard-v1/VERSION").read_text().strip()
+assert sys.argv[1] == version
+token = live.login((root / "initial_admin_password").read_text().strip())["token"]
+try:
+    host = live.check("/system/overview", token)["host"]
+    assert host["panel_version"] == "v" + version
+    if version not in {"1.0.0-alpha.12", "1.0.0-beta.1", "1.0.0-beta.2"}:
+        setup = live.check("/setup", token)
+        assert setup["initial"] and setup["modules"] is not None
+        if "--upgrade" in sys.argv:
+            assert setup["backup"]
+    if "--upgrade" in sys.argv:
+        assert (root / "files/upgrade.txt").read_text().strip() == "keep-12"
+        assert any((root / "backups").glob("panel-*.sqlite3"))
+    if "--seed-plan" in sys.argv:
+        plan = live.check("/schedules", token, "POST", dict(
+            action="create", engine="panel", name="", daily=123, weekdays=5,
+            offset=480, minutes=1440, retries=1, keep=0))
+        live.check("/schedules", token, "POST", dict(action="pause", id=plan["id"]))
+        Path("/root/.armguard-ci-schedule-id").write_text(str(plan["id"]))
+    if "--upgrade" in sys.argv and Path("/root/.armguard-ci-schedule-id").is_file():
+        identifier = int(Path("/root/.armguard-ci-schedule-id").read_text())
+        plan = next(p for p in live.check("/schedules", token)["list"] if p["id"] == identifier)
+        assert (plan["weekdays"], plan["offset"], plan["daily"]) == (5, 480, 123)
+        assert not plan["enabled"] and not plan["manual"]
+    if "--legacy" not in sys.argv:
+        assert subprocess.check_output(["systemctl", "show", "armguard-admin@probe.service",
+                                        "-p", "User", "--value"], text=True).strip() == "root"
+        listing = live.check("/services", token, "POST", dict(unit="", operation="list"))
+        assert any(item["unit"] == "armguard-v1.service" and item["active"] == "active"
+                   for item in listing["list"])
+        live.check("/services", token, "POST", dict(unit="ssh.service", operation="stop"), 403)
+    print("PASS", version, "login, overview, installed service checks", *sys.argv[2:])
+finally:
+    live.check("/auth/logout", token, "POST")
