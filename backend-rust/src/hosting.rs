@@ -352,6 +352,7 @@ pub async fn admin(
         req.op.as_str(),
         "modules"
             | "panel_access"
+            | "toolbox"
             | "remote_download"
             | "panel_update"
             | "panel_release"
@@ -392,15 +393,19 @@ pub async fn admin(
     let wait = if matches!(
         req.op.as_str(),
         "remote_download" | "copy" | "zip" | "extract"
-    ) {
+    ) || (req.op == "toolbox" && matches!(req.scope.as_str(), "swap" | "mirror") && req.name != "read")
+    {
         235
     } else {
         25
     };
+    let is_toolbox_read =
+        req.op == "toolbox" && matches!(req.name.as_str(), "read" | "test" | "bench");
     let result = tokio::task::spawn_blocking(move || send("ARMGUARD_ADMIN_SOCKET", &req, wait))
         .await
         .map_err(Error::internal)?;
     if !(action == "host_panel_access" && label.starts_with("read:"))
+        && !is_toolbox_read
         && !matches!(
             action.as_str(),
             "host_update_status"

@@ -7,6 +7,8 @@ mod module_settings;
 mod release_info;
 #[path = "system_files.rs"]
 pub(super) mod system_files;
+#[path = "toolbox.rs"]
+mod toolbox;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::{
@@ -340,6 +342,7 @@ pub fn handle(r: Admin) -> Result<Value> {
         "modules" => return Ok(lifecycle::inventory()),
         "module_progress" => return Ok(lifecycle::progress()),
         "module_service" => return lifecycle::service(&r.name, &r.scope),
+        "toolbox" => return toolbox::handle(r),
         _ => {}
     }
     if r.op == "initialize" {

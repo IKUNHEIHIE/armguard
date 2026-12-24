@@ -216,7 +216,7 @@ class Console implements OnDestroy {
   async api<T>(path:string,method='GET',body?:unknown):Promise<T>{
     const t=this.token
     let r:Response
-    try{r=await fetch('/api/v1'+path,{method,cache:'no-store',signal:AbortSignal.timeout(path==='/copies'||path==='/admin'&&['zip','copy','extract','remote_download'].includes((body as {op?:string})?.op??'')||path==='/operations'||path.startsWith('/vault')||path==='/files/batch'||path.endsWith('/transfer')?270000:path==='/websites'||path==='/setup'||path==='/admin'?30000:10000),
+    try{r=await fetch('/api/v1'+path,{method,cache:'no-store',signal:AbortSignal.timeout(path==='/copies'||path==='/admin'&&['zip','copy','extract','remote_download','toolbox'].includes((body as {op?:string})?.op??'')||path==='/operations'||path.startsWith('/vault')||path==='/files/batch'||path.endsWith('/transfer')?270000:path==='/websites'||path==='/setup'||path==='/admin'?30000:10000),
       headers:{'Content-Type':'application/json',...(t?{Authorization:'Bearer '+t}:{})},
       body:body===undefined?undefined:JSON.stringify(body)})}
     catch(e){
@@ -347,7 +347,7 @@ class Console implements OnDestroy {
     '概览':'主机 资源 仪表盘 入门 设置向导 dashboard','监控':'CPU 内存 历史 告警规则','文件':'宿主机 上传 下载 编辑器 回收站 ZIP',
     '网站':'Nginx 域名 证书 SSL HTTPS','应用商店':'应用 安装 Nginx Docker MariaDB PostgreSQL PGSQL','Docker':'容器 网络 镜像 数据卷 Compose',
     '数据库':'MariaDB PostgreSQL SQLite SQL 迁移','终端':'SSH Shell',
-    '备份':'恢复 副本 异地 迁入 迁移','任务':'计划 定时 执行记录','日志':'审计 操作记录','设置':'面板安全 二次验证 会话 账号 域名 端口 更新','账户':'密码 登录'
+    '备份':'恢复 副本 异地 迁入 迁移','任务':'计划 定时 执行记录','日志':'审计 操作记录','设置':'面板安全 二次验证 会话 账号 域名 端口 更新 DNS Swap 虚拟内存 时区 系统密码 内存盘 hosts 镜像源 APT 工具箱','账户':'密码 登录'
   }
   get matches(){
     const q=this.searchText.trim().toLowerCase()

@@ -5,6 +5,7 @@ import {MatInputModule} from '@angular/material/input'
 import {MatFormFieldModule} from '@angular/material/form-field'
 import {MatProgressBarModule} from '@angular/material/progress-bar'
 import {Security} from './security'
+import {Toolbox} from './toolbox'
 import {Dialogs} from './dialogs'
 
 interface Entry{domain:string;port:number;revision:string}
@@ -13,7 +14,7 @@ interface Release{version:string;newer:boolean;url?:string;hash?:string}
 
 @Component({
   selector:'ag-panel-settings',standalone:true,
-  imports:[FormsModule,MatButtonModule,MatInputModule,MatFormFieldModule,MatProgressBarModule,Security],
+  imports:[FormsModule,MatButtonModule,MatInputModule,MatFormFieldModule,MatProgressBarModule,Security,Toolbox],
   templateUrl:'./panel-settings.html',
   styles:[`
     .switch{flex-wrap:wrap}
@@ -32,7 +33,7 @@ interface Release{version:string;newer:boolean;url?:string;hash?:string}
 export class PanelSettings{
   @Input({required:true}) api!:<T>(url:string,method?:string,body?:unknown)=>Promise<T>
   readonly current=location.origin
-  readonly tabs=['登录安全','访问设置','版本更新']
+  readonly tabs=['登录安全','访问设置','系统工具','版本更新']
   tab=0
   readonly info=signal<Access|null>(null)
   readonly release=signal<Release|null>(null)
@@ -57,7 +58,7 @@ export class PanelSettings{
     }catch{
       if(!this.progress()||retry++>=12){this.progress.set(null);this.error.set('无法读取升级进度，请刷新或重新登录。');return}
     }
-    if(!this.disposed&&this.tab===2)this.timer=window.setTimeout(()=>this.watch(retry),4000)
+    if(!this.disposed&&this.tab===3)this.timer=window.setTimeout(()=>this.watch(retry),4000)
   }
   async upgrade(r:Release){
     if(!await this.dialogs.confirm('升级至 '+r.version+' 将创建快照并短暂重启面板。请先保存编辑中的文件，等待其他任务完成。','立即升级？'))return
@@ -68,9 +69,9 @@ export class PanelSettings{
   }
   select(i:number){
     clearTimeout(this.timer)
-    if(i===2)void this.watch()
+    if(i===3)void this.watch()
     this.tab=i;this.error.set('');this.note.set('')
-    if(i&&!this.info())this.load()
+    if((i===1||i===3)&&!this.info())this.load()
   }
   private async act(fn:()=>Promise<void>){
     if(this.busy())return

@@ -1,11 +1,14 @@
 <div class="title">
-  <h1>面板设置</h1>
-  <div class="switch" role="group" aria-label="面板设置分类">
+  <h1>系统与面板设置</h1>
+  <div class="switch" role="group" aria-label="设置分类">
     @for(name of tabs;track name){<button matButton="text" [class.chosen]="tab===$index" [attr.aria-pressed]="tab===$index" [disabled]="busy()" (click)="select($index)">{{name}}</button>}
   </div>
 </div>
 <ag-security [hidden]="tab!==0" [api]="api"/>
-@if(tab!==0){
+@if(tab===2){
+  <ag-toolbox [api]="api"/>
+}
+@if(tab===1||tab===3){
   @if(busy()){<mat-progress-bar mode="indeterminate" aria-label="处理面板设置"/>}
   @if(error()){<p class="alert" role="alert">{{error()}}</p>}
   @if(note()){<p class="notice" role="status">{{note()}}</p>}

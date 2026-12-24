@@ -1,0 +1,390 @@
+<div class="toolbox-shell">
+  <aside class="tool-rail" aria-label="Linux 系统工具">
+    <div class="rail-head">
+      <b>Linux 工具箱</b>
+      @if(overview();as o){<small>{{o.os_name||'Linux 主机'}}</small>}
+    </div>
+    <div class="rail-list" role="tablist">
+      @for(t of tools;track t.id){
+        <button type="button" class="rail-item" role="tab" [attr.aria-selected]="active()===t.id" [class.active]="active()===t.id" [disabled]="busy()" (click)="select(t.id)">
+          <span class="badge" [attr.data-tone]="t.tone" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><path [attr.d]="t.icon"/></svg>
+          </span>
+          <span class="meta">
+            <b>{{t.label}}</b>
+            <small>{{summary(t.id)||t.desc}}</small>
+          </span>
+        </button>
+      }
+    </div>
+  </aside>
+
+  <section class="tool-stage">
+    <div class="stage-head">
+      <div class="stage-title">
+        <span class="badge lg" [attr.data-tone]="currentTool.tone" aria-hidden="true">
+          <svg viewBox="0 0 24 24"><path [attr.d]="currentTool.icon"/></svg>
+        </span>
+        <div>
+          <h2>{{currentTool.label}}</h2>
+          <small>{{currentTool.desc}}</small>
+        </div>
+      </div>
+      <button matButton="outlined" [disabled]="busy()||benching()" (click)="refresh()">刷新</button>
+    </div>
+
+    @if(busy()||benching()){<mat-progress-bar mode="indeterminate" aria-label="正在处理系统设置"/>}
+    @if(error()){<p class="alert" role="alert">{{error()}}</p>}
+    @if(notice()){<p class="notice" role="status">{{notice()}}</p>}
+
+    @switch(active()){
+      @case('dns'){
+        @if(dns();as d){
+          <div class="stat-strip">
+            <div class="stat-box"><small>管理模式</small><b>{{d.mode==='resolved'?'systemd-resolved':'/etc/resolv.conf'}}</b></div>
+            <div class="stat-box"><small>当前生效 DNS</small><b class="mono">{{d.active.join(' · ')||'未检测到'}}</b></div>
+          </div>
+
+          <article class="card">
+            <h3>常用公共 DNS 预设</h3>
+            <div class="chip-row">
+              @for(p of dnsPresets;track p.name){
+                <button type="button" class="chip" [class.selected]="dnsPrimary===p.a&&dnsSecondary===p.b" [disabled]="busy()" (click)="pickDnsPreset(p.a,p.b)">
+                  <b>{{p.name}}</b><small>{{p.a}}</small>
+                </button>
+              }
+            </div>
+            <div class="field-grid">
+              <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                <mat-label>首选 DNS 服务器</mat-label>
+                <input matInput [(ngModel)]="dnsPrimary" placeholder="例如 1.1.1.1 或 223.5.5.5" [disabled]="busy()">
+              </mat-form-field>
+              <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                <mat-label>备用 DNS 服务器（可选）</mat-label>
+                <input matInput [(ngModel)]="dnsSecondary" placeholder="例如 8.8.8.8" [disabled]="busy()">
+              </mat-form-field>
+            </div>
+            <mat-form-field appearance="outline" subscriptSizing="dynamic">
+              <mat-label>附加 DNS（可选，逗号或空格分隔，总计最多 4 个）</mat-label>
+              <input matInput [(ngModel)]="dnsExtra" placeholder="例如 2606:4700:4700::1111" [disabled]="busy()">
+            </mat-form-field>
+            <small class="hint">{{d.mode==='resolved'?'写入 /etc/systemd/resolved.conf.d/armguard-dns.conf 并重启 systemd-resolved，不会破坏系统符号链接。':'修改 /etc/resolv.conf 的 nameserver 行，首次修改自动备份原文件。DHCP 续约后可能需重新设置。'}}</small>
+            <div class="controls">
+              @if(d.custom){<button matButton="text" class="danger" [disabled]="busy()" (click)="restoreDns()">恢复系统默认</button>}
+              <button matButton="filled" [disabled]="busy()||!dnsPrimary.trim()" (click)="saveDns()">保存并生效</button>
+            </div>
+          </article>
+
+          <article class="card">
+            <h3>域名解析测试</h3>
+            <div class="inline">
+              <mat-form-field class="grow" appearance="outline" subscriptSizing="dynamic">
+                <mat-label>测试域名</mat-label>
+                <input matInput [(ngModel)]="dnsTestDomain" placeholder="deb.debian.org" (keyup.enter)="testDns()" [disabled]="busy()">
+              </mat-form-field>
+              <button matButton="tonal" [disabled]="busy()" (click)="testDns()">开始测试</button>
+            </div>
+            @if(dnsTestResult();as r){
+              <p [class]="r.ok?'notice':'alert'" role="status">
+                {{r.ok?'解析成功 · '+r.domain+' → '+r.ips.join(', ')+'（'+r.elapsed_ms+' ms）':'解析失败 · '+r.domain+'（'+r.elapsed_ms+' ms），请检查 DNS 地址与网络连通性'}}
+              </p>
+            }
+          </article>
+        }
+      }
+
+      @case('swap'){
+        @if(swap();as s){
+          <div class="stat-strip tri">
+            <div class="stat-box"><small>物理内存</small><b>{{s.mem_total_mb}} MiB</b><span>可用 {{s.mem_avail_mb}} MiB</span></div>
+            <div class="stat-box">
+              <small>Swap 虚拟内存</small>
+              <b>{{s.swap_total_mb?s.swap_used_mb+' / '+s.swap_total_mb+' MiB':'未启用'}}</b>
+              @if(s.swap_total_mb){<mat-progress-bar mode="determinate" [value]="s.swap_used_mb*100/s.swap_total_mb"/>}
+            </div>
+            <div class="stat-box"><small>根分区可用空间</small><b>{{s.disk_free_mb}} MiB</b>@if(s.swappiness!=null){<span>swappiness {{s.swappiness}}</span>}</div>
+          </div>
+
+          <article class="card">
+            <h3>配置托管 Swap 文件（{{s.managed_path}}）</h3>
+            <p>低配置 ARM / 小内存 VPS 建议开启 1024 ～ 2048 MiB 虚拟内存，避免构建或数据库峰值触发 OOM 进程被杀。</p>
+            <div class="chip-row">
+              @for(sz of swapPresets;track sz){
+                <button type="button" class="chip" [class.selected]="swapSize===sz" [disabled]="busy()" (click)="swapSize=sz">
+                  <b>{{sz===0?'关闭 Swap':sz>=1024?(sz/1024)+' GiB':sz+' MiB'}}</b>
+                  <small>{{sz===0?'0 MiB':sz+' MiB'}}</small>
+                </button>
+              }
+            </div>
+            <div class="inline">
+              <mat-form-field class="grow" appearance="outline" subscriptSizing="dynamic">
+                <mat-label>自定义大小（MiB，填 0 关闭）</mat-label>
+                <input matInput type="number" min="0" max="32768" step="64" [(ngModel)]="swapSize" [disabled]="busy()">
+              </mat-form-field>
+              <button matButton="filled" [class.destructive]="swapSize===0" [disabled]="busy()" (click)="saveSwap()">{{swapSize===0?'关闭并删除 Swap':'应用 Swap 配置'}}</button>
+            </div>
+            <small class="hint">配置将写入 /etc/fstab 开机自动生效，调整时会自动检查剩余磁盘与内存安全余量。</small>
+          </article>
+
+          <article class="card">
+            <h3>当前已激活的 Swap 设备</h3>
+            @for(d of s.devices;track d.path){
+              <div class="entry">
+                <div><b class="mono">{{d.path}}</b><small>{{d.kind}} · 优先级 {{d.priority}}{{d.managed?' · 面板托管':''}}</small></div>
+                <span>已用 {{d.used_mb}} / {{d.size_mb}} MiB</span>
+              </div>
+            }@empty{
+              <ag-empty class="compact" scene="box" heading="当前未启用任何 Swap" hint="在上方选择容量并点击「应用 Swap 配置」即可一键创建。"/>
+            }
+          </article>
+        }
+      }
+
+      @case('tz'){
+        @if(tz();as t){
+          <div class="hero-clock">
+            <div>
+              <small>当前服务器本地时间</small>
+              <strong class="mono">{{t.local_time||'—'}}</strong>
+              <span class="status" [class.warn]="!t.synced">{{t.timezone}} · {{t.synced?'时间已同步':'未同步'}}</span>
+            </div>
+            <mat-slide-toggle [checked]="t.ntp" [disabled]="busy()" (change)="toggleNtp($event.checked)">NTP 自动时间同步</mat-slide-toggle>
+          </div>
+
+          <article class="card">
+            <h3>常用时区一键切换</h3>
+            <div class="chip-row">
+              @for(q of tzQuick;track q.value){
+                <button type="button" class="chip" [class.selected]="t.timezone===q.value" [disabled]="busy()" (click)="applyTimezone(q.value)">
+                  <b>{{q.label}}</b><small>{{q.value}}</small>
+                </button>
+              }
+            </div>
+
+            <h3>选择完整系统时区</h3>
+            <div class="field-grid">
+              <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                <mat-label>地区分类</mat-label>
+                <select matNativeControl [(ngModel)]="tzRegion" [disabled]="busy()">
+                  @for(r of tzRegions();track r){<option [value]="r">{{r}}</option>}
+                </select>
+              </mat-form-field>
+              <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                <mat-label>搜索城市或时区</mat-label>
+                <input matInput type="search" [(ngModel)]="tzQuery" placeholder="例如 Shanghai、Tokyo、UTC" [disabled]="busy()">
+              </mat-form-field>
+            </div>
+            <div class="inline">
+              <mat-form-field class="grow" appearance="outline" subscriptSizing="dynamic">
+                <mat-label>目标时区（共 {{filteredZones().length}} 项）</mat-label>
+                <select matNativeControl [(ngModel)]="tzSelected" [disabled]="busy()">
+                  @for(z of filteredZones();track z){<option [value]="z">{{z}}</option>}
+                </select>
+              </mat-form-field>
+              <button matButton="filled" [disabled]="busy()||!tzSelected||tzSelected===t.timezone" (click)="applyTimezone()">应用时区</button>
+            </div>
+          </article>
+        }
+      }
+
+      @case('passwd'){
+        <article class="card">
+          <div class="callout">
+            <b>仅修改 Linux 系统用户密码</b>
+            <small>用于 SSH 或服务器终端登录，不会修改 ArmGuard 面板登录密码。新密码不会记录到操作日志。</small>
+          </div>
+          <mat-form-field appearance="outline" subscriptSizing="dynamic">
+            <mat-label>选择系统账号</mat-label>
+            <select matNativeControl [(ngModel)]="selectedUser" [disabled]="busy()">
+              @for(u of users();track u.name){
+                <option [value]="u.name">{{u.name}}（UID {{u.uid}} · {{u.shell}}）</option>
+              }
+            </select>
+          </mat-form-field>
+          <div class="field-grid">
+            <mat-form-field appearance="outline" subscriptSizing="dynamic">
+              <mat-label>新的系统密码</mat-label>
+              <input matInput [type]="revealPass?'text':'password'" autocomplete="new-password" [(ngModel)]="newPass" [disabled]="busy()">
+              <button matButton="text" type="button" matSuffix (click)="revealPass=!revealPass">{{revealPass?'隐藏':'显示'}}</button>
+            </mat-form-field>
+            <mat-form-field appearance="outline" subscriptSizing="dynamic">
+              <mat-label>确认新密码</mat-label>
+              <input matInput [type]="revealPass?'text':'password'" autocomplete="new-password" [(ngModel)]="confirmPass" [disabled]="busy()">
+            </mat-form-field>
+          </div>
+          <small [class.danger-text]="(!!confirmPass&&confirmPass!==newPass)||passBytes>128">
+            @if(confirmPass&&confirmPass!==newPass){两次输入的密码不一致}
+            @else{密码长度 8 至 128 字节 · 当前 {{passBytes}} 字节}
+          </small>
+          <div class="controls">
+            <button type="button" matButton="outlined" [disabled]="busy()" (click)="generatePassword()">生成强密码</button>
+            @if(newPass){<button type="button" matButton="outlined" (click)="copyPassword()">{{copiedPass?'已复制':'复制密码'}}</button>}
+            <button matButton="filled" [disabled]="busy()||!passValid" (click)="savePassword()">修改系统密码</button>
+          </div>
+        </article>
+      }
+
+      @case('ramdisk'){
+        @if(ramdisk();as r){
+          <div class="stat-strip tri">
+            <div class="stat-box"><small>物理内存</small><b>{{r.mem_total_mb}} MiB</b></div>
+            <div class="stat-box"><small>当前可用内存</small><b>{{r.mem_avail_mb}} MiB</b></div>
+            <div class="stat-box"><small>单盘允许上限</small><b>{{r.max_size_mb}} MiB</b><span>物理内存 50%</span></div>
+          </div>
+
+          <article class="card">
+            <h3>新建内存盘（tmpfs）</h3>
+            <p>将一部分内存挂载为高速临时文件系统，适合缓存或编译目录。<b>服务器重启或卸载后数据会清空</b>。</p>
+            <div class="field-grid">
+              <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                <mat-label>挂载目录路径</mat-label>
+                <input matInput [(ngModel)]="ramPath" placeholder="/mnt/ramdisk" [disabled]="busy()">
+              </mat-form-field>
+              <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                <mat-label>容量上限（MiB）</mat-label>
+                <input matInput type="number" min="16" [max]="r.max_size_mb" step="16" [(ngModel)]="ramSize" [disabled]="busy()">
+              </mat-form-field>
+            </div>
+            <div class="chip-row">
+              @for(sz of [64,128,256,512];track sz){
+                @if(sz<=r.max_size_mb){
+                  <button type="button" class="chip" [class.selected]="ramSize===sz" [disabled]="busy()" (click)="ramSize=sz"><b>{{sz}} MiB</b></button>
+                }
+              }
+            </div>
+            <div class="inline between">
+              <mat-slide-toggle [(ngModel)]="ramPersist" [disabled]="busy()">写入 /etc/fstab 开机自动挂载</mat-slide-toggle>
+              <button matButton="filled" [disabled]="busy()||!ramPath.trim()||ramSize<16||ramSize>r.max_size_mb" (click)="addRamdisk()">挂载内存盘</button>
+            </div>
+          </article>
+
+          <article class="card">
+            <h3>已挂载的内存盘（{{r.list.length}}）</h3>
+            @for(item of r.list;track item.path){
+              <div class="entry">
+                <div>
+                  <b class="mono">{{item.path}}</b>
+                  <small>上限 {{item.size_mb}} MiB · 已用 {{item.used_mb}} MiB · 可用 {{item.avail_mb}} MiB · {{item.persist?'开机自启':'仅本次运行'}}</small>
+                </div>
+                <span class="status" [class.warn]="!item.mounted">{{item.mounted?'已挂载':'未挂载'}}</span>
+                <div class="controls">
+                  <button matButton="text" class="danger" [disabled]="busy()" (click)="removeRamdisk(item)">卸载并移除</button>
+                </div>
+              </div>
+            }@empty{
+              <ag-empty class="compact" scene="box" heading="暂无托管内存盘" hint="可为临时缓存目录创建一个轻量 tmpfs 内存盘。"/>
+            }
+          </article>
+        }
+      }
+
+      @case('hosts'){
+        @if(hosts();as h){
+          <div class="inline between">
+            <div class="switch" role="group" aria-label="Hosts 编辑模式">
+              <button matButton="text" [class.chosen]="hostsTab==='table'" [attr.aria-pressed]="hostsTab==='table'" (click)="hostsTab='table'">快捷映射 ({{h.entries.length}})</button>
+              <button matButton="text" [class.chosen]="hostsTab==='raw'" [attr.aria-pressed]="hostsTab==='raw'" (click)="hostsTab='raw'">原始文件编辑</button>
+            </div>
+            @if(h.has_backup){<button matButton="text" class="danger" [disabled]="busy()" (click)="restoreHosts()">恢复原始备份</button>}
+          </div>
+
+          @if(hostsTab==='table'){
+            <article class="card">
+              <h3>添加 Hosts 映射</h3>
+              <div class="host-add">
+                <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>IP 地址</mat-label><input matInput [(ngModel)]="newHostIp" placeholder="127.0.0.1" [disabled]="busy()"></mat-form-field>
+                <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>域名 / 主机名（空格分隔）</mat-label><input matInput [(ngModel)]="newHostNames" placeholder="app.local api.local" [disabled]="busy()"></mat-form-field>
+                <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>备注（可选）</mat-label><input matInput [(ngModel)]="newHostComment" placeholder="本地测试" [disabled]="busy()"></mat-form-field>
+                <button matButton="filled" [disabled]="busy()||!newHostIp.trim()||!newHostNames.trim()" (click)="addHostMapping()">添加</button>
+              </div>
+            </article>
+
+            <article class="card">
+              <div class="title">
+                <h3>当前有效映射</h3>
+                <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>筛选 IP 或域名</mat-label><input matInput type="search" [(ngModel)]="hostsSearch"></mat-form-field>
+              </div>
+              @for(e of filteredHostEntries;track e.line){
+                <div class="entry">
+                  <div>
+                    <b class="mono">{{e.ip}}</b>
+                    <span class="host-names mono">{{e.hosts}}</span>
+                    @if(e.comment){<small># {{e.comment}}</small>}
+                  </div>
+                  <div class="controls">
+                    <button matButton="text" class="danger" [disabled]="busy()" (click)="deleteHostEntry(e)">删除</button>
+                  </div>
+                </div>
+              }@empty{
+                <ag-empty class="compact" scene="search" heading="没有匹配的 Hosts 映射" hint="试试更换关键词或在上方添加新映射。"/>
+              }
+            </article>
+          }@else{
+            <article class="card">
+              <h3>/etc/hosts 原始文本</h3>
+              <p>每行格式为 <code>IP 主机名 [别名...]</code>，注释以 <code>#</code> 开头。保存前会校验格式并保护并发修改。</p>
+              <textarea class="code-box" rows="13" spellcheck="false" [(ngModel)]="hostsDraft" [disabled]="busy()"></textarea>
+              <div class="controls">
+                @if(hostsDirty){<button matButton="text" [disabled]="busy()" (click)="hostsDraft=h.raw">放弃修改</button>}
+                <button matButton="filled" [disabled]="busy()||!hostsDirty" (click)="saveHostsRaw()">保存 /etc/hosts</button>
+              </div>
+            </article>
+          }
+        }
+      }
+
+      @case('mirror'){
+        @if(mirror();as m){
+          <div class="stat-strip tri">
+            <div class="stat-box"><small>发行版与架构</small><b>{{m.pretty_name}}</b><span>{{m.codename}} · {{m.arch}}</span></div>
+            <div class="stat-box"><small>配置文件格式</small><b>{{m.format==='deb822'?'DEB822 (.sources)':'sources.list'}}</b><span class="mono">{{m.path}}</span></div>
+            <div class="stat-box"><small>当前镜像地址</small><b class="mono small-uri">{{m.current_uris[0]||'未识别'}}</b></div>
+          </div>
+
+          <article class="card">
+            <div class="title">
+              <h3>选择 APT 软件镜像源</h3>
+              <button matButton="tonal" [disabled]="busy()||benching()" (click)="benchMirrors()">{{benching()?'测速中…':'一键测速'}}</button>
+            </div>
+            <div class="mirror-grid">
+              @for(c of mirrorCards;track c.id){
+                <button type="button" class="mirror-card" [class.selected]="mirrorPreset===c.id" [disabled]="busy()" (click)="mirrorPreset=c.id">
+                  <div class="m-head">
+                    <b>{{c.name}}</b>
+                    @if(latencyLabel(c.id);as ms){
+                      <span class="lat" [attr.data-tone]="latencyTone(c.id)">{{ms}}</span>
+                    }@else if(m.current_preset===c.id){
+                      <span class="lat" data-tone="cur">当前</span>
+                    }
+                  </div>
+                  <small class="mono">{{c.host}}</small>
+                  <small>{{c.desc}}</small>
+                </button>
+              }
+            </div>
+
+            @if(mirrorPreset==='custom'){
+              <mat-form-field appearance="outline" subscriptSizing="dynamic" class="custom-uri">
+                <mat-label>自定义镜像源基础 URL</mat-label>
+                <input matInput [(ngModel)]="mirrorCustomUrl" [placeholder]="m.os_id==='ubuntu'?'https://mirrors.example.com/ubuntu':'https://mirrors.example.com/debian'" [disabled]="busy()">
+              </mat-form-field>
+            }
+
+            <div class="inline between">
+              <mat-slide-toggle [(ngModel)]="mirrorUpdateIndex" [disabled]="busy()">切换后立即刷新 apt-get update（失败自动回退）</mat-slide-toggle>
+              <div class="controls">
+                @if(m.has_backup){<button matButton="text" class="danger" [disabled]="busy()" (click)="restoreMirror()">恢复初始软件源</button>}
+                <button matButton="filled" [disabled]="busy()||(mirrorPreset==='custom'&&!mirrorCustomUrl.trim())" (click)="saveMirror()">应用镜像源</button>
+              </div>
+            </div>
+
+            <details class="raw-preview">
+              <summary>查看当前配置文件（{{m.path}}）</summary>
+              <pre>{{m.raw}}</pre>
+            </details>
+          </article>
+        }
+      }
+    }
+  </section>
+</div>
