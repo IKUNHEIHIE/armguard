@@ -81,6 +81,36 @@ async fn upgrade(
         .on_upgrade(move |socket| session(db, socket))
 }
 
+fn same_https_origin(origin: &str, host: &str) -> bool {
+    let Some(rest) = origin.strip_prefix("https://") else {
+        return false;
+    };
+    !host.is_empty()
+        && !host.contains(['/', '\\', '@', ' '])
+        && rest.eq_ignore_ascii_case(host)
+}
+
+pub async fn upgrade_https(
+    State(db): State<Db>,
+    headers: HeaderMap,
+    ws: WebSocketUpgrade,
+) -> Response {
+    let host = headers
+        .get(header::HOST)
+        .and_then(|s| s.to_str().ok())
+        .unwrap_or("");
+    let origin = headers
+        .get(header::ORIGIN)
+        .and_then(|s| s.to_str().ok())
+        .unwrap_or("");
+    if !same_https_origin(origin, host) {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    ws.max_frame_size(65536)
+        .max_message_size(65536)
+        .on_upgrade(move |socket| session(db, socket))
+}
+
 async fn session(db: Db, mut socket: WebSocket) {
     // A credential is accepted only in the first frame, never in a URL or command.
     let Ok(Some(Ok(Message::Text(token)))) = timeout(Duration::from_secs(5), socket.recv()).await
@@ -308,4 +338,18 @@ fn shell(
     let _ = child.kill();
     child.wait()?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::same_https_origin;
+
+    #[test]
+    fn validates_same_origin_https_ws() {
+        assert!(same_https_origin("https://18.220.173.87:18443", "18.220.173.87:18443"));
+        assert!(same_https_origin("https://[2001:db8::1]:18443", "[2001:db8::1]:18443"));
+        assert!(!same_https_origin("http://18.220.173.87:18443", "18.220.173.87:18443"));
+        assert!(!same_https_origin("https://evil.example", "18.220.173.87:18443"));
+        assert!(!same_https_origin("https://18.220.173.87:18443/path", "18.220.173.87:18443"));
+    }
 }

@@ -100,7 +100,7 @@ sha256sum --quiet -c SHA256SUMS
 version=$(cat VERSION)
 [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+(-(alpha|beta|rc)\.[0-9]+)?$ ]] || die 'Invalid release version'
 packages=()
-for pair in curl:curl python3:python3 ss:iproute2 free:procps flock:util-linux prlimit:util-linux runuser:util-linux bwrap:bubblewrap systemd-sysusers:systemd tar:tar; do
+for pair in curl:curl python3:python3 ss:iproute2 free:procps flock:util-linux prlimit:util-linux runuser:util-linux bwrap:bubblewrap systemd-sysusers:systemd tar:tar openssl:openssl; do
     command -v "${pair%:*}" >/dev/null || packages+=("${pair#*:}")
 done
 [[ -s /etc/ssl/certs/ca-certificates.crt ]] || packages+=(ca-certificates)

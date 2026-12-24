@@ -11,8 +11,12 @@ case $base in
     *) die 'Use the installed armguard command' ;;
 esac
 settings=$(systemctl show "$unit" -p Environment --value 2>/dev/null || true)
+https_port=''
 if [[ $settings =~ (^|[[:space:]])ARMGUARD_PORT=([0-9]{1,5})($|[[:space:]]) ]]; then
     port=$((10#${BASH_REMATCH[2]}))
+fi
+if [[ $settings =~ (^|[[:space:]])ARMGUARD_HTTPS_PORT=([0-9]{1,5})($|[[:space:]]) ]]; then
+    https_port=$((10#${BASH_REMATCH[2]}))
 fi
 state=/var/lib/$unit
 config=/etc/$unit-notify.json
@@ -92,7 +96,7 @@ except FileNotFoundError:
 PY
         ;;
     doctor)
-        echo "ArmGuard $(cat "$base/VERSION") · $(uname -m) · 127.0.0.1:$port"
+        echo "ArmGuard $(cat "$base/VERSION") · $(uname -m) · 127.0.0.1:$port${https_port:+ · https://:$https_port}"
         grep '^PRETTY_NAME=' /etc/os-release
         systemctl show "$unit" -p ActiveState -p MemoryCurrent -p CPUUsageNSec -p NRestarts
         df -h "$state"
@@ -110,6 +114,9 @@ PY
             fi
         fi
         if curl -q -fsS --max-time 3 "http://127.0.0.1:$port/healthz"; then echo 'Health: OK'; else failed=1; fi
+        if [[ -n $https_port ]]; then
+            if curl -q -kfsS --max-time 3 "https://127.0.0.1:$https_port/healthz"; then echo "HTTPS (:$https_port): OK"; else failed=1; fi
+        fi
         as_panel python3 -I - "$state/panel.sqlite3" <<'PY'
 import sqlite3,sys
 db=sqlite3.connect('file:'+sys.argv[1]+'?mode=ro',uri=True)

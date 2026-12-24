@@ -43,7 +43,7 @@ try:
                    for item in listing["list"])
         live.check("/services", token, "POST", dict(unit="ssh.service", operation="stop"), 403)
         if not version.startswith(("1.0.", "1.1.")):
-            import urllib.request, urllib.error
+            import ssl, urllib.request, urllib.error
             for spa_path in ("/", "/host-security", "/tasks", "/security"):
                 with urllib.request.urlopen(live.base + spa_path, timeout=5) as resp:
                     assert resp.status == 200 and "text/html" in resp.headers.get("Content-Type", "")
@@ -52,6 +52,11 @@ try:
                 raise AssertionError("/routes.json must not be publicly served")
             except urllib.error.HTTPError as err:
                 assert err.code == 404
+            if (root / "tls" / "panel.crt").is_file():
+                ctx = ssl._create_unverified_context()
+                for https_path in ("/healthz", "/", "/host-security"):
+                    with urllib.request.urlopen("https://127.0.0.1:18443" + https_path, timeout=5, context=ctx) as resp:
+                        assert resp.status == 200
     print("PASS", version, "login, overview, installed service checks", *sys.argv[2:])
 finally:
     live.check("/auth/logout", token, "POST")

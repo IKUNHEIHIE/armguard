@@ -6,6 +6,7 @@ export PATH=/usr/sbin:/usr/bin:/sbin:/bin
 die() { echo "$*" >&2; exit 1; }
 unit=armguard-v1
 port=18089
+https_port=''
 if [[ ${1:-} == --trial ]]; then unit=armguard-trial; port=18489; shift; fi
 base=/opt/$unit
 state=/var/lib/$unit
@@ -30,6 +31,12 @@ configured_port() {
         (( value > 0 && value <= 65535 )) || return 1
         port=$value
     fi
+    https_port=''
+    if [[ $settings =~ (^|[[:space:]])ARMGUARD_HTTPS_PORT=([0-9]{1,5})($|[[:space:]]) ]]; then
+        value=$((10#${BASH_REMATCH[2]}))
+        (( value > 0 && value <= 65535 )) || return 1
+        https_port=$value
+    fi
 }
 if [[ -f $service && $action != install ]]; then configured_port || die '无法确认现有面板端口'; fi
 # An ARM64 kernel can run a 32-bit Debian armhf userspace.
@@ -49,6 +56,7 @@ case "$action" in
     *) echo "Usage: sudo bash deploy/manage.sh [--trial] check|status|install|upgrade|rollback SNAPSHOT"; exit 2 ;;
 esac
 requirements=(ldd systemctl systemd-sysusers sha256sum curl tar flock prlimit bwrap python3 runuser ss)
+if [[ $action == install && $unit == armguard-v1 ]]; then requirements+=(openssl); fi
 if [[ $action == check && ! -e $base ]]; then requirements=(ldd systemctl sha256sum tar); fi
 for cmd in "${requirements[@]}"; do
     command -v "$cmd" >/dev/null || die "Missing $cmd"
@@ -108,7 +116,9 @@ if version>=8 and c.execute('SELECT count(*) FROM schedules WHERE manual=1').fet
 PY
     }
 check_ports() {
-    for p in "$port" "$((port+1))" "$((port+2))"; do
+    local check_list=("$port" "$((port+1))" "$((port+2))")
+    if [[ $unit == armguard-v1 ]]; then check_list+=(18443); fi
+    for p in "${check_list[@]}"; do
         if ((p==port+1)) && [[ ! -x $base/nginx && ! -x /usr/sbin/nginx ]]; then continue; fi
         listeners=$(ss -H -ltn "sport = :$p")
         [[ -z $listeners ]] || die "Port $p in use"
@@ -159,7 +169,8 @@ healthy() {
         if systemctl is-active --quiet "$unit" &&
            curl -fs --max-time 3 "http://127.0.0.1:$port/healthz" >/dev/null &&
            curl -fs --max-time 3 "http://127.0.0.1:$port/" | grep -q ag-console &&
-           [[ $(curl -s -o /dev/null -w '%{http_code}' --max-time 3 "http://127.0.0.1:$port/api/v1/system/info") == 401 ]]; then return 0; fi
+           [[ $(curl -s -o /dev/null -w '%{http_code}' --max-time 3 "http://127.0.0.1:$port/api/v1/system/info") == 401 ]] &&
+           [[ -z $https_port || $(curl -k -s -o /dev/null -w '%{http_code}' --max-time 3 "https://127.0.0.1:$https_port/healthz") == 200 ]]; then return 0; fi
     done
     return 1
 }
@@ -300,14 +311,53 @@ else
         install -m0644 "deploy/$item" "/etc/systemd/system/$item"
     done
     install -m0644 deploy/armguard-v1.service "$service"
+    public_ip=''
+    lan_ip=''
+    if [[ $action == install ]]; then
+        https_port=18443
+        install -d -m0700 -o ag-panel -g ag-panel "$state" "$state/tls"
+        for ip_url in https://api.ipify.org https://icanhazip.com https://ifconfig.me/ip; do
+            cand=$(curl -q -4 -fsS --connect-timeout 2 --max-time 4 "$ip_url" 2>/dev/null | tr -d '[:space:]' || true)
+            if [[ $cand =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]]; then
+                public_ip=$cand
+                break
+            fi
+        done
+        san='IP:127.0.0.1,DNS:localhost'
+        if [[ -n $public_ip ]]; then
+            san="$san,IP:$public_ip"
+        fi
+        for addr in $(hostname -I 2>/dev/null || true); do
+            [[ $addr == 127.* || $addr == ::1 || $addr == fe80:* || $addr == *%* ]] && continue
+            if [[ -z $lan_ip && $addr =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ && $addr != 172.17.* && $addr != 172.18.* ]]; then
+                lan_ip=$addr
+            fi
+            if [[ $san != *"IP:$addr"* ]]; then
+                san="$san,IP:$addr"
+            fi
+        done
+        openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 3650 \
+            -subj '/CN=ArmGuard Panel' \
+            -addext "subjectAltName=$san" \
+            -addext 'basicConstraints=CA:FALSE' \
+            -addext 'keyUsage=digitalSignature,keyEncipherment' \
+            -addext 'extendedKeyUsage=serverAuth' \
+            -keyout "$state/tls/panel.key" -out "$state/tls/panel.crt" >/dev/null 2>&1
+        chown ag-panel:ag-panel "$state/tls/panel.key" "$state/tls/panel.crt"
+        chmod 0600 "$state/tls/panel.key"
+        chmod 0644 "$state/tls/panel.crt"
+        sed -i "/^Environment=ARMGUARD_PORT=/a Environment=ARMGUARD_HTTPS_PORT=$https_port\nEnvironment=ARMGUARD_TLS_CERT=$state/tls/panel.crt\nEnvironment=ARMGUARD_TLS_KEY=$state/tls/panel.key" "$service"
+    fi
     if [[ $action == upgrade ]]; then
-        # Preserve ports set directly in pre-RC service files, without carrying
+        # Preserve ports and TLS paths set in service files, without carrying
         # obsolete service hardening, ExecStart or arbitrary shell text forward.
-        for key in ARMGUARD_PORT ARMGUARD_PREVIEW_PORT ARMGUARD_TERMINAL_PORT ARMGUARD_TERMINAL_ORIGIN; do
+        for key in ARMGUARD_PORT ARMGUARD_PREVIEW_PORT ARMGUARD_TERMINAL_PORT ARMGUARD_TERMINAL_ORIGIN ARMGUARD_HTTPS_PORT ARMGUARD_TLS_CERT ARMGUARD_TLS_KEY; do
             old=$(sed -n "s/^Environment=$key=//p" "$snapshot/unit" | tail -n1)
             [[ -n $old ]] || continue
             if [[ $key == ARMGUARD_TERMINAL_ORIGIN ]];then
                 [[ $old =~ ^http://127\.0\.0\.1:[0-9]{1,5}$ ]] || continue
+            elif [[ $key == ARMGUARD_TLS_CERT || $key == ARMGUARD_TLS_KEY ]];then
+                [[ $old =~ ^/(var/lib/armguard-v1|etc)/[a-zA-Z0-9._/-]+$ ]] || continue
             else
                 [[ $old =~ ^[0-9]{1,5}$ ]] || continue
             fi
@@ -338,14 +388,30 @@ if [[ $action == install ]]; then
     echo "=================================================="
     echo "ArmGuard $(cat "$base/VERSION") 安装完成！"
     echo "=================================================="
-    echo "面板地址：http://127.0.0.1:$port"
+    if [[ -n $https_port ]]; then
+        if [[ -n ${public_ip:-} ]]; then
+            echo "公网面板：https://$public_ip:$https_port"
+        fi
+        if [[ -n ${lan_ip:-} && ${lan_ip:-} != ${public_ip:-} ]]; then
+            echo "内网面板：https://$lan_ip:$https_port"
+        fi
+        if [[ -z ${public_ip:-} && -z ${lan_ip:-} ]]; then
+            echo "面板地址：https://127.0.0.1:$https_port"
+        fi
+    else
+        echo "面板地址：http://127.0.0.1:$port"
+    fi
     echo "默认用户：admin"
     if [[ -n $init_pw ]]; then
         echo "默认密码：$init_pw"
     fi
-    echo "SSH 转发：ssh -N -L $port:127.0.0.1:$port -L $((port+2)):127.0.0.1:$((port+2)) user@<服务器IP>"
     echo "=================================================="
-    echo "首次登录后请及时修改密码。"
+    if [[ -n $https_port ]]; then
+        echo "提示：已自动配置自签 IP HTTPS 证书，首次打开请在浏览器点击「继续前往」，登录后请及时修改密码。"
+        echo "如无法连接，请在云服务商安全组放行 TCP $https_port 端口。"
+    else
+        echo "首次登录后请及时修改密码。"
+    fi
 else
     echo "ArmGuard $(cat "$base/VERSION") 已启动，服务状态正常。"
     echo "请刷新浏览器。原有账号保持不变。回退命令：sudo ${cli##*/} rollback ${snapshot##*/}"

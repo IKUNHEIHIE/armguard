@@ -21,6 +21,7 @@ mod select;
 mod sites;
 mod static_site;
 mod terminal;
+mod tls;
 mod vault;
 mod web;
 
@@ -271,19 +272,65 @@ async fn main() -> error::Result<()> {
         .parse::<u16>()
         .map_err(error::Error::internal)?;
     let listener = TcpListener::bind(("127.0.0.1", port)).await?;
+
+    let https_listener = match (
+        std::env::var("ARMGUARD_HTTPS_PORT").ok(),
+        std::env::var("ARMGUARD_TLS_CERT").ok(),
+        std::env::var("ARMGUARD_TLS_KEY").ok(),
+    ) {
+        (Some(p), Some(cert), Some(key)) if !p.is_empty() && !cert.is_empty() && !key.is_empty() => {
+            let https_port = p.parse::<u16>().map_err(error::Error::internal)?;
+            Some(
+                tls::TlsListener::bind(
+                    https_port,
+                    std::path::Path::new(&cert),
+                    std::path::Path::new(&key),
+                )
+                .await?,
+            )
+        }
+        _ => None,
+    };
+
+    let https_app = app.clone().merge(
+        Router::new()
+            .route("/api/v1/terminal/ws", get(terminal::upgrade_https))
+            .with_state(db.clone()),
+    );
+
     let mut preview = sites::launch(&db.root).await?;
     let terminal = terminal::serve(db);
+    let (shutdown_tx, mut shutdown_rx) = watch::channel(false);
+    let mut shutdown_https_rx = shutdown_tx.subscribe();
     let mut terminate = signal(SignalKind::terminate())?;
-    let server = axum::serve(listener, app).with_graceful_shutdown(async move {
+    tokio::spawn(async move {
         tokio::select! {
             _ = terminate.recv() => {},
             _ = tokio::signal::ctrl_c() => {},
         }
+        let _ = shutdown_tx.send(true);
     });
+
+    let server = axum::serve(listener, app).with_graceful_shutdown(async move {
+        let _ = shutdown_rx.wait_for(|v| *v).await;
+    });
+    let https_server = async move {
+        match https_listener {
+            Some(tls) => {
+                axum::serve(tls, https_app)
+                    .with_graceful_shutdown(async move {
+                        let _ = shutdown_https_rx.wait_for(|v| *v).await;
+                    })
+                    .await
+            }
+            None => std::future::pending().await,
+        }
+    };
     tokio::select! {
         result = sample_loop(host, tx) => result,
         result = terminal => result,
         result = async { server.await } => result,
+        result = https_server => result,
         status = async {
             match &mut preview {
                 Some(child)=>child.wait().await,

@@ -587,6 +587,23 @@ fn detect_armguard_http_port() -> u16 {
     .unwrap_or(18089)
 }
 
+fn detect_armguard_https_port() -> Option<u16> {
+    text(
+        "/usr/bin/systemctl",
+        &[
+            "show",
+            "armguard-v1.service",
+            "--property=Environment",
+            "--value",
+        ],
+    )
+    .and_then(|env| {
+        env.split_whitespace()
+            .find_map(|s| s.strip_prefix("ARMGUARD_HTTPS_PORT=")?.parse::<u16>().ok())
+    })
+    .filter(|p| *p > 0)
+}
+
 fn detect_panel_ports(client_port: Option<u16>) -> Vec<(u16, String)> {
     let mut found: Vec<(u16, String)> = Vec::new();
     let mut push_unique = |port: u16, note: &str| {
@@ -597,6 +614,9 @@ fn detect_panel_ports(client_port: Option<u16>) -> Vec<(u16, String)> {
 
     if let Some(p) = client_port {
         push_unique(p, "ArmGuard 当前面板端口（自动保护）");
+    }
+    if let Some(p) = detect_armguard_https_port() {
+        push_unique(p, "ArmGuard HTTPS 面板端口（自动保护）");
     }
     if let Some(p) = detect_panel_entry_port() {
         push_unique(p, "ArmGuard 自定义面板入口（自动保护）");
