@@ -2,6 +2,7 @@ name: Linux release
 on:
   workflow_dispatch:
   push:
+    branches: ['main']
     tags: ['v1.*']
   pull_request:
     paths:
@@ -23,7 +24,19 @@ permissions:
   contents: read
 
 jobs:
+  consistency:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check versions, LF line endings, shell syntax, and SPA route manifest
+        run: bash backend-rust/tests/check-consistency.sh
+
   linux:
+    if: github.event_name != 'push' || github.ref_type == 'tag'
+    needs: consistency
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 50
     steps:

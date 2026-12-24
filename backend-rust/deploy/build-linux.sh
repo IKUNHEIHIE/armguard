@@ -11,6 +11,7 @@ if [[ ${GITHUB_REF_TYPE:-} == tag && ${GITHUB_REF_NAME:-} != "v$version" ]]; the
     exit 1
 fi
 for f in deploy/*.sh tests/*.sh; do bash -n "$f"; done
+bash tests/check-consistency.sh
 export CARGO_BUILD_JOBS=${CARGO_BUILD_JOBS:-2}
 cargo test --release --locked
 cargo build --release --locked

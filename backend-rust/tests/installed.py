@@ -42,6 +42,15 @@ try:
         assert any(item["unit"] == "armguard-v1.service" and item["active"] == "active"
                    for item in listing["list"])
         live.check("/services", token, "POST", dict(unit="ssh.service", operation="stop"), 403)
+        import urllib.request, urllib.error
+        for spa_path in ("/", "/host-security", "/tasks", "/security"):
+            with urllib.request.urlopen(live.base + spa_path, timeout=5) as resp:
+                assert resp.status == 200 and "text/html" in resp.headers.get("Content-Type", "")
+        try:
+            urllib.request.urlopen(live.base + "/routes.json", timeout=5)
+            raise AssertionError("/routes.json must not be publicly served")
+        except urllib.error.HTTPError as err:
+            assert err.code == 404
     print("PASS", version, "login, overview, installed service checks", *sys.argv[2:])
 finally:
     live.check("/auth/logout", token, "POST")

@@ -1,6 +1,7 @@
 use axum::{http::header, routing::get, Router};
 
 const ASSETS: &[(&str, &str, &[u8])] = include!(concat!(env!("OUT_DIR"), "/assets.rs"));
+const SPA_ROUTES: &[&str] = include!(concat!(env!("OUT_DIR"), "/spa_routes.rs"));
 
 pub fn routes() -> Router {
     let mut app = Router::new();
@@ -27,26 +28,38 @@ pub fn routes() -> Router {
             )
         });
         if path == "/" {
-            // Explicit paths only: missing assets and API calls must still return 404.
-            for route in [
-                "/monitor",
-                "/files",
-                "/websites",
-                "/store",
-                "/docker",
-                "/databases",
-                "/terminal",
-                "/backups",
-                "/tasks",
-                "/host-security",
-                "/logs",
-                "/security",
-                "/account",
-            ] {
+            // Explicit paths derived from frontend/src/v1/routes.json at build time:
+            // missing assets and API calls still return 404.
+            for &route in SPA_ROUTES {
                 app = app.route(route, serve.clone());
             }
         }
         app = app.route(path, serve);
     }
     app
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn spa_routes_synced_from_manifest_and_manifest_not_exposed() {
+        assert!(!SPA_ROUTES.is_empty(), "SPA_ROUTES must be populated from routes.json");
+        for expected in ["/monitor", "/tasks", "/backups", "/host-security", "/security", "/account"] {
+            assert!(
+                SPA_ROUTES.contains(&expected),
+                "missing expected SPA route {expected} in {SPA_ROUTES:?}"
+            );
+        }
+        let mut seen = std::collections::HashSet::new();
+        for &route in SPA_ROUTES {
+            assert!(route.starts_with('/') && route.len() > 1, "invalid route {route}");
+            assert!(seen.insert(route), "duplicate SPA route {route}");
+        }
+        assert!(
+            !ASSETS.iter().any(|(path, _, _)| *path == "/routes.json"),
+            "routes.json must not be served publicly"
+        );
+    }
 }

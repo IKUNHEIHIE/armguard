@@ -1,4 +1,19 @@
-*.sh text eol=lf
-*.service text eol=lf
-*.timer text eol=lf
-*.socket text eol=lf
+# Enforce LF line endings across all cross-platform source, config, and script files.
+* text=auto eol=lf
+
+# Windows-native scripts keep CRLF.
+*.ps1 text eol=crlf
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# Binary assets.
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.webp binary
+*.ico binary
+*.woff binary
+*.woff2 binary
+*.gz binary
+*.tar binary
+*.zip binary
