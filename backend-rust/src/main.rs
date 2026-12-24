@@ -6,6 +6,7 @@ mod databases;
 mod db;
 mod diagnostics;
 mod docker;
+mod entry;
 mod error;
 mod files;
 mod hosting;
@@ -122,6 +123,15 @@ async fn main() -> error::Result<()> {
             return Ok(());
         }
         Some("reset-password") => return auth::reset_admin(root),
+        Some("unlock-login") => return auth::unlock_login(root),
+        Some("disable-2fa") => {
+            if auth::disable_admin_2fa(root)? {
+                println!("已关闭 admin 的双因素认证 (2FA)。");
+            } else {
+                println!("admin 当前未开启双因素认证 (2FA)。");
+            }
+            return Ok(());
+        }
         Some(_) => return Err(error::Error::invalid("未知维护命令")),
         None => {}
     }
@@ -292,11 +302,21 @@ async fn main() -> error::Result<()> {
         _ => None,
     };
 
-    let https_app = app.clone().merge(
-        Router::new()
-            .route("/api/v1/terminal/ws", get(terminal::upgrade_https))
-            .with_state(db.clone()),
-    );
+    let https_app = app
+        .clone()
+        .merge(
+            Router::new()
+                .route("/api/v1/terminal/ws", get(terminal::upgrade_https))
+                .with_state(db.clone()),
+        )
+        .layer(axum::middleware::from_fn_with_state(
+            entry::EntryGate::new(&db.root, true)?,
+            entry::guard,
+        ));
+    let app = app.layer(axum::middleware::from_fn_with_state(
+        entry::EntryGate::new(&db.root, false)?,
+        entry::guard,
+    ));
 
     let mut preview = sites::launch(&db.root).await?;
     let terminal = terminal::serve(db);

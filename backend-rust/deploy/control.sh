@@ -6,32 +6,46 @@ die() { echo "$*" >&2; exit 1; }
 base=$(dirname "$(readlink -f "$0")")
 flags=()
 case $base in
-    /opt/armguard-v1) unit=armguard-v1; port=18089; cli=/usr/local/bin/armguard ;;
-    /opt/armguard-trial) unit=armguard-trial; port=18489; flags=(--trial); cli=/usr/local/bin/armguard-trial ;;
+    /opt/armguard-v1) unit=armguard-v1; port=18089; cli=/usr/local/bin/armguard; alias_cli=/usr/local/bin/ag ;;
+    /opt/armguard-trial) unit=armguard-trial; port=18489; flags=(--trial); cli=/usr/local/bin/armguard-trial; alias_cli='' ;;
     *) die 'Use the installed armguard command' ;;
 esac
-settings=$(systemctl show "$unit" -p Environment --value 2>/dev/null || true)
-https_port=''
-if [[ $settings =~ (^|[[:space:]])ARMGUARD_PORT=([0-9]{1,5})($|[[:space:]]) ]]; then
-    port=$((10#${BASH_REMATCH[2]}))
-fi
-if [[ $settings =~ (^|[[:space:]])ARMGUARD_HTTPS_PORT=([0-9]{1,5})($|[[:space:]]) ]]; then
-    https_port=$((10#${BASH_REMATCH[2]}))
-fi
+service=/etc/systemd/system/$unit.service
 state=/var/lib/$unit
 config=/etc/$unit-notify.json
 snapshots=/var/backups/$unit
+
+refresh_ports() {
+    local settings
+    settings=$(systemctl show "$unit" -p Environment --value 2>/dev/null || true)
+    https_port=''
+    if [[ $settings =~ (^|[[:space:]])ARMGUARD_PORT=([0-9]{1,5})($|[[:space:]]) ]]; then
+        port=$((10#${BASH_REMATCH[2]}))
+    fi
+    if [[ $settings =~ (^|[[:space:]])ARMGUARD_HTTPS_PORT=([0-9]{1,5})($|[[:space:]]) ]]; then
+        https_port=$((10#${BASH_REMATCH[2]}))
+    fi
+}
+refresh_ports
+
 usage() {
     cat <<'HELP'
-ArmGuard · 管理命令
+ArmGuard · 管理命令（直接运行 sudo armguard 或 sudo ag 打开交互菜单）
+  info                        查看面板访问地址、端口与安全入口
   status | doctor | start | stop | restart
+  logs                        查看面板最近运行日志
+  port [PORT]                 修改面板公网 HTTPS 端口
+  entry [SLUG|random|off]     修改或关闭面板安全入口路径
+  reset-password              重置 admin 密码并解除登录锁定
+  disable-2fa                 关闭 admin 双因素认证 (2FA)
+  unlock                      清除登录锁定限制
+  disable-firewall            应急关闭系统防火墙
   init web DOMAIN | docker | mariadb | pgsql   单独初始化模块
   vault FILE                  接入加密存储
   observe [1-168]             后台观察资源用量及健康状态，默认 24 小时
   report                      查看最近一次观察报告
   backup                      在线备份面板数据库
   restore FILE                离线恢复面板数据库，暂停备份计划
-  reset-password              重置 admin 密码，保留已启用的二次验证
   notify-test CHANNEL         测试 smtp / webhook / telegram
   check-update FILE_OR_HTTPS SHA256  升级前检查，不停服
   update FILE_OR_HTTPS SHA256 校验并升级
@@ -40,6 +54,7 @@ ArmGuard · 管理命令
   uninstall                   归档并卸载核心面板，保留业务数据
 HELP
 }
+
 lock() {
     exec 9>"/run/$unit-activate.lock"
     flock -n 9 || die 'Maintenance in progress'
@@ -52,20 +67,266 @@ confirm() {
     read -r -p "$1 输入 $2 继续 > " answer
     [[ $answer == "$2" ]] || die '已取消'
 }
+
+read_entry_path() {
+    if [[ -f $state/entry_path ]]; then
+        tr -d '[:space:]/' < "$state/entry_path" 2>/dev/null || true
+    fi
+}
+
+valid_entry_slug() {
+    local slug=$1
+    [[ $slug =~ ^[a-zA-Z0-9_-]{4,32}$ ]] || return 1
+    case "${slug,,}" in
+        api|healthz|monitor|files|websites|store|docker|databases|terminal|tasks|backups|host-security|logs|security|account|favicon.svg|routes.json|index.html)
+            return 1 ;;
+    esac
+    return 0
+}
+
+detect_ips() {
+    pub_ip=''
+    lan_ip=''
+    local ip_url cand addr
+    for ip_url in https://api.ipify.org https://icanhazip.com https://ifconfig.me/ip; do
+        cand=$(curl -q -4 -fsS --connect-timeout 2 --max-time 3 "$ip_url" 2>/dev/null | tr -d '[:space:]' || true)
+        if [[ $cand =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]]; then
+            pub_ip=$cand
+            break
+        fi
+    done
+    for addr in $(hostname -I 2>/dev/null || true); do
+        if [[ $addr =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ && $addr != 127.* && $addr != 172.17.* && $addr != 172.18.* ]]; then
+            lan_ip=$addr
+            break
+        fi
+    done
+}
+
+show_info() {
+    refresh_ports
+    detect_ips
+    local entry suffix state_active init_pw
+    entry=$(read_entry_path)
+    suffix=''
+    if [[ -n $entry ]]; then suffix="/$entry"; fi
+    state_active=$(systemctl is-active "$unit" 2>/dev/null || true)
+    echo "=================================================="
+    echo "ArmGuard $(cat "$base/VERSION") 面板访问信息"
+    echo "=================================================="
+    echo "运行状态：${state_active:-unknown}"
+    if [[ -n $https_port ]]; then
+        if [[ -n $pub_ip ]]; then
+            echo "公网面板：https://$pub_ip:$https_port$suffix"
+        fi
+        if [[ -n $lan_ip && $lan_ip != "$pub_ip" ]]; then
+            echo "内网面板：https://$lan_ip:$https_port$suffix"
+        fi
+        if [[ -z $pub_ip && -z $lan_ip ]]; then
+            echo "面板地址：https://127.0.0.1:$https_port$suffix"
+        fi
+        echo "面板端口：$https_port (HTTPS)"
+    else
+        echo "本机面板：http://127.0.0.1:$port"
+        echo "面板端口：$port (仅本机/反向代理)"
+    fi
+    if [[ -n $entry ]]; then
+        echo "安全入口：/$entry（已启用）"
+    else
+        echo "安全入口：未启用（建议运行 sudo armguard entry random 开启）"
+    fi
+    echo "默认用户：admin"
+    if [[ -f $state/initial_admin_password ]]; then
+        init_pw=$(cat "$state/initial_admin_password" 2>/dev/null || true)
+        echo "初始密码：$init_pw"
+    else
+        echo "登录密码：已由管理员修改（忘记可使用菜单 5 重置）"
+    fi
+    echo "=================================================="
+}
+
+change_port() {
+    refresh_ports
+    [[ -f $service ]] || die "未找到服务文件 $service"
+    if [[ -z $https_port ]]; then
+        [[ -f $state/tls/panel.crt && -f $state/tls/panel.key ]] || die '当前实例未启用内置 HTTPS 端口（可能使用 Nginx 反向代理，请在面板「设置 → 面板入口」修改）。'
+    fi
+    local new_port=${1:-}
+    if [[ -z $new_port ]]; then
+        [[ -t 0 ]] || die 'Usage: armguard port NEW_PORT'
+        read -r -p "请输入新的面板 HTTPS 端口 (1024-65535，当前 ${https_port:-未开启}) > " new_port
+    fi
+    [[ $new_port =~ ^[0-9]{1,5}$ ]] || die '端口必须为 1024 至 65535 的整数'
+    new_port=$((10#$new_port))
+    (( new_port >= 1024 && new_port <= 65535 )) || die '端口必须为 1024 至 65535 的整数'
+    (( new_port != port && new_port != port+1 && new_port != port+2 )) || die "端口 $new_port 与内部端口冲突，请更换"
+    if [[ $new_port != "$https_port" ]]; then
+        [[ -z $(ss -H -ltn "sport = :$new_port") ]] || die "端口 $new_port 已被其他进程占用"
+    fi
+    lock
+    if grep -q '^Environment=ARMGUARD_HTTPS_PORT=' "$service"; then
+        sed -i "s|^Environment=ARMGUARD_HTTPS_PORT=.*|Environment=ARMGUARD_HTTPS_PORT=$new_port|" "$service"
+    else
+        sed -i "/^Environment=ARMGUARD_PORT=/a Environment=ARMGUARD_HTTPS_PORT=$new_port\nEnvironment=ARMGUARD_TLS_CERT=$state/tls/panel.crt\nEnvironment=ARMGUARD_TLS_KEY=$state/tls/panel.key" "$service"
+    fi
+    systemctl daemon-reload
+    systemctl restart "$unit"
+    local ok=0
+    for _ in {1..10}; do
+        sleep 1
+        if curl -q -kfs --max-time 3 "https://127.0.0.1:$new_port/healthz" >/dev/null 2>&1; then
+            ok=1
+            break
+        fi
+    done
+    (( ok == 1 )) || die "面板在新端口 $new_port 上未响应，请查看 journalctl -u $unit"
+    # If system firewall is enabled, automatically allow the new panel port.
+    if [[ $unit == armguard-v1 && -f /etc/armguard-v1/firewall.json ]] && grep -q '"enabled":[[:space:]]*true' /etc/armguard-v1/firewall.json; then
+        runuser -u ag-panel -- python3 -I - "$new_port" <<'PY' || true
+import json, socket, sys
+s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+s.settimeout(30)
+s.connect('/run/armguard-admin.sock')
+payload = {
+    'op': 'security_fw', 'name': 'rule_save', 'target': '',
+    'content': json.dumps({
+        'id': '', 'protocol': 'tcp', 'ports': sys.argv[1],
+        'source': 'all', 'strategy': 'allow', 'direction': 'in',
+        'remark': 'ArmGuard HTTPS 面板端口（自动放行）'
+    })
+}
+s.sendall(json.dumps(payload).encode())
+s.shutdown(socket.SHUT_WR)
+s.recv(4096)
+s.close()
+PY
+    fi
+    echo "面板端口已修改为 $new_port 并重启生效。如使用云服务器，请在安全组放行 TCP $new_port 端口。"
+    show_info
+}
+
+set_entry() {
+    local arg=${1:-}
+    if [[ -z $arg ]]; then
+        [[ -t 0 ]] || die 'Usage: armguard entry [SLUG|random|off]'
+        local cur
+        cur=$(read_entry_path)
+        read -r -p "请输入新的安全入口（4-32位字母/数字，留空随机生成，输入 off 关闭；当前：${cur:-未启用}）> " arg
+        arg=${arg:-random}
+    fi
+    arg=${arg#/}
+    arg=${arg%/}
+    if [[ ${arg,,} == off ]]; then
+        rm -f "$state/entry_path"
+        echo '已关闭面板安全入口保护（立即生效）。'
+        return 0
+    fi
+    if [[ ${arg,,} == random ]]; then
+        arg=$(python3 -I -c 'import secrets; print(secrets.token_hex(4))')
+    fi
+    valid_entry_slug "$arg" || die '安全入口无效：需为 4-32 位字母、数字、下划线或短横线，且不能与面板内置路由冲突'
+    printf '%s\n' "$arg" > "$state/entry_path"
+    chown ag-panel:ag-panel "$state/entry_path"
+    chmod 0600 "$state/entry_path"
+    echo "面板安全入口已更新为：/$arg（立即生效，旧登录入口与 Cookie 已失效）"
+    show_info
+}
+
+disable_firewall_emergency() {
+    if [[ -S /run/armguard-admin.sock ]] && systemctl is-active --quiet armguard-admin.socket 2>/dev/null; then
+        runuser -u ag-panel -- python3 -I - <<'PY' || true
+import json, socket
+s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+s.settimeout(30)
+s.connect('/run/armguard-admin.sock')
+s.sendall(json.dumps({'op': 'security_fw', 'name': 'toggle', 'target': 'off'}).encode())
+s.shutdown(socket.SHUT_WR)
+s.recv(4096)
+s.close()
+PY
+    fi
+    if command -v nft >/dev/null 2>&1; then
+        nft delete table inet armguard_fw 2>/dev/null || true
+    fi
+    if [[ -f /etc/armguard-v1/firewall.json ]]; then
+        python3 -I - <<'PY' || true
+import json, pathlib
+p = pathlib.Path('/etc/armguard-v1/firewall.json')
+data = json.loads(p.read_text(encoding='utf-8'))
+data['enabled'] = False
+p.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding='utf-8')
+PY
+    fi
+    echo '已应急关闭 ArmGuard 系统防火墙（原有端口转发与 Docker 规则未受影响）。'
+}
+
+show_menu() {
+    cat <<'MENU'
+================== ArmGuard 面板命令行 ==================
+ (1) 重启面板服务            (8) 修改面板端口
+ (2) 停止面板服务            (9) 修改面板安全入口
+ (3) 启动面板服务           (10) 关闭面板安全入口
+ (4) 查看面板访问信息       (11) 关闭双因素认证 (2FA)
+ (5) 修改面板管理员密码     (12) 清除登录锁定限制
+ (6) 查看面板运行日志       (13) 关闭系统防火墙 (应急解锁)
+ (7) 面板健康检查 (doctor)   (0) 退出
+=========================================================
+MENU
+}
+
 if [[ $# == 0 ]]; then
-    usage
-    [[ -t 0 ]] || exit 0
-    read -r -p '请输入命令及参数 > ' -a args
-    set -- "${args[@]}"
+    if [[ ! -t 0 ]]; then
+        usage
+        exit 0
+    fi
+    if ((EUID != 0)); then
+        command -v sudo >/dev/null || die '请以 root 运行 armguard'
+        exec sudo -- "$cli"
+    fi
+    show_menu
+    read -r -p '请输入命令编号 [0-13]：' choice
+    case "$choice" in
+        1) set -- restart ;;
+        2) set -- stop ;;
+        3) set -- start ;;
+        4) set -- info ;;
+        5) set -- reset-password ;;
+        6) set -- logs ;;
+        7) set -- doctor ;;
+        8) set -- port ;;
+        9) set -- entry ;;
+        10) set -- entry off ;;
+        11) set -- disable-2fa ;;
+        12) set -- unlock ;;
+        13) set -- disable-firewall ;;
+        0|'') exit 0 ;;
+        *) die "无效编号：$choice" ;;
+    esac
 fi
+
 case ${1:-} in help|--help|-h) usage; exit ;; esac
 if ((EUID != 0)); then
     command -v sudo >/dev/null || die '请以 root 运行 armguard'
     exec sudo -- "$cli" "$@"
 fi
 case ${1:-} in
+    info) show_info ;;
     status) exec bash "$base/manage.sh" "${flags[@]}" status ;;
     start|stop|restart) lock; systemctl "$1" "$unit"; systemctl show "$unit" -p ActiveState ;;
+    logs) journalctl -u "$unit" -n 60 --no-pager ;;
+    port) change_port "${2:-}" ;;
+    entry) set_entry "${2:-}" ;;
+    disable-2fa)
+        lock
+        [[ -f $state/panel.sqlite3 ]] || die 'Database not found'
+        as_panel "$base/armguard" disable-2fa ;;
+    unlock)
+        lock
+        [[ -f $state/panel.sqlite3 ]] || die 'Database not found'
+        as_panel "$base/armguard" unlock-login
+        echo '已清除所有账号的登录锁定限制。' ;;
+    disable-firewall)
+        disable_firewall_emergency ;;
     init|vault)
         [[ $unit == armguard-v1 ]] || die '仅正式安装实例可用'
         cmd=$1
@@ -96,6 +357,7 @@ except FileNotFoundError:
 PY
         ;;
     doctor)
+        refresh_ports
         echo "ArmGuard $(cat "$base/VERSION") · $(uname -m) · 127.0.0.1:$port${https_port:+ · https://:$https_port}"
         grep '^PRETTY_NAME=' /etc/os-release
         systemctl show "$unit" -p ActiveState -p MemoryCurrent -p CPUUsageNSec -p NRestarts
@@ -152,7 +414,7 @@ PY
             [[ $first == "$second" ]] || die '两次密码不一致'
             printf '%s\n' "$first" | as_panel "$base/armguard" reset-password
             unset first second
-            echo '密码已更新，admin 旧会话已撤销。'
+            echo '密码已更新，admin 旧会话已撤销，登录锁定已清除。'
         fi ;;
     restore)
         [[ -n ${2:-} ]] || die 'Specify the backup filename'
@@ -215,6 +477,9 @@ PY
         mv "$state" "$saved/state"
         mv "$base" "$saved/bin"
         unlink "$cli"
+        if [[ -n $alias_cli && -L $alias_cli && $(readlink "$alias_cli") == "$base/control.sh" ]]; then
+            unlink "$alias_cli"
+        fi
         systemctl daemon-reload ;;
     *) usage; exit 2 ;;
 esac

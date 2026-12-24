@@ -263,6 +263,7 @@ if [[ $action == install ]]; then
         if [[ -f $service ]]; then mv "$service" "$saved/unit"; fi
         if [[ -d $state ]]; then mv "$state" "$saved/state"; fi
         if [[ -L $cli && $(readlink "$cli") == "$base/control.sh" ]]; then unlink "$cli"; fi
+        if [[ $unit == armguard-v1 && -L /usr/local/bin/ag && $(readlink /usr/local/bin/ag) == "$base/control.sh" ]]; then unlink /usr/local/bin/ag; fi
         if [[ -d $base ]]; then mv "$base" "$saved/bin"; fi
         systemctl daemon-reload
         exit 1
@@ -325,6 +326,9 @@ for tool in "${tools[@]}"; do
 done
 [[ -d /usr/local/bin ]] || install -d -m0755 /usr/local/bin
 if [[ ! -L $cli ]]; then ln -s "$base/control.sh" "$cli"; fi
+if [[ $unit == armguard-v1 && ! -e /usr/local/bin/ag && ! -L /usr/local/bin/ag ]]; then
+    ln -s "$base/control.sh" /usr/local/bin/ag
+fi
 if [[ $unit == armguard-trial ]]; then
     sed -e '/^Wants=armguard-admin.socket/d' -e 's/^After=network.target armguard-admin.socket$/After=network.target/' -e 's/armguard-v1/armguard-trial/g' -e 's/18089/18489/g' -e 's/18091/18491/g' -e '/_SOCKET=/d' -e '/^Environment=ARMGUARD_PORT/a Environment=ARMGUARD_PREVIEW_PORT=18490' deploy/armguard-v1.service > "$service"
     chmod 0644 "$service"
@@ -335,9 +339,24 @@ else
     install -m0644 deploy/armguard-v1.service "$service"
     public_ip=''
     lan_ip=''
+    entry_path=''
     if [[ $action == install ]]; then
         pick_https_port
         install -d -m0700 -o ag-panel -g ag-panel "$state" "$state/tls"
+        if [[ ${ARMGUARD_ENTRY_PATH:-} == off ]]; then
+            entry_path=''
+        elif [[ -n ${ARMGUARD_ENTRY_PATH:-} ]]; then
+            entry_path=${ARMGUARD_ENTRY_PATH#/}
+            entry_path=${entry_path%/}
+            [[ $entry_path =~ ^[a-zA-Z0-9_-]{4,32}$ ]] || die "无效的 ARMGUARD_ENTRY_PATH: $ARMGUARD_ENTRY_PATH"
+        else
+            entry_path=$(python3 -I -c 'import secrets; print(secrets.token_hex(4))')
+        fi
+        if [[ -n $entry_path ]]; then
+            printf '%s\n' "$entry_path" > "$state/entry_path"
+            chown ag-panel:ag-panel "$state/entry_path"
+            chmod 0600 "$state/entry_path"
+        fi
         for ip_url in https://api.ipify.org https://icanhazip.com https://ifconfig.me/ip; do
             cand=$(curl -q -4 -fsS --connect-timeout 2 --max-time 4 "$ip_url" 2>/dev/null | tr -d '[:space:]' || true)
             if [[ $cand =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]]; then
@@ -407,18 +426,20 @@ fi
 trap - ERR
 if [[ $action == install ]]; then
     init_pw=$(cat "$state/initial_admin_password" 2>/dev/null || true)
+    entry_suffix=''
+    if [[ -n ${entry_path:-} ]]; then entry_suffix="/$entry_path"; fi
     echo "=================================================="
     echo "ArmGuard $(cat "$base/VERSION") 安装完成！"
     echo "=================================================="
     if [[ -n $https_port ]]; then
         if [[ -n ${public_ip:-} ]]; then
-            echo "公网面板：https://$public_ip:$https_port"
+            echo "公网面板：https://$public_ip:$https_port$entry_suffix"
         fi
         if [[ -n ${lan_ip:-} && ${lan_ip:-} != ${public_ip:-} ]]; then
-            echo "内网面板：https://$lan_ip:$https_port"
+            echo "内网面板：https://$lan_ip:$https_port$entry_suffix"
         fi
         if [[ -z ${public_ip:-} && -z ${lan_ip:-} ]]; then
-            echo "面板地址：https://127.0.0.1:$https_port"
+            echo "面板地址：https://127.0.0.1:$https_port$entry_suffix"
         fi
     else
         echo "面板地址：http://127.0.0.1:$port"
@@ -427,6 +448,10 @@ if [[ $action == install ]]; then
     if [[ -n $init_pw ]]; then
         echo "默认密码：$init_pw"
     fi
+    if [[ -n ${entry_path:-} ]]; then
+        echo "安全入口：/$entry_path（未携带安全入口访问将返回 404）"
+    fi
+    echo "管理命令：sudo armguard （或 sudo ag）"
     echo "=================================================="
     if [[ -n $https_port ]]; then
         echo "提示：已自动配置自签 IP HTTPS 证书，首次打开请在浏览器点击「继续前往」，登录后请及时修改密码。"
@@ -434,6 +459,19 @@ if [[ $action == install ]]; then
     else
         echo "首次登录后请及时修改密码。"
     fi
+    echo ""
+    cat <<'MENU_TIP'
+================== ArmGuard 快捷管理命令 ==================
+ 输入 sudo armguard 或 sudo ag 即可打开交互式管理菜单：
+  (1) 重启面板服务            (8) 修改面板端口
+  (2) 停止面板服务            (9) 修改面板安全入口
+  (3) 启动面板服务           (10) 关闭面板安全入口
+  (4) 查看面板访问信息       (11) 关闭双因素认证 (2FA)
+  (5) 修改面板管理员密码     (12) 清除登录锁定限制
+  (6) 查看面板运行日志       (13) 关闭系统防火墙 (应急解锁)
+  (7) 面板健康检查 (doctor)   (0) 退出
+===========================================================
+MENU_TIP
 else
     echo "ArmGuard $(cat "$base/VERSION") 已启动，服务状态正常。"
     echo "请刷新浏览器。原有账号保持不变。回退命令：sudo ${cli##*/} rollback ${snapshot##*/}"

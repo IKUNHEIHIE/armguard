@@ -102,6 +102,37 @@ pub fn reset_admin(root: &std::path::Path) -> Result<()> {
     Ok(())
 }
 
+pub fn unlock_login(root: &std::path::Path) -> Result<()> {
+    let mut c = rusqlite::Connection::open_with_flags(
+        root.join("panel.sqlite3"),
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE,
+    )?;
+    c.busy_timeout(std::time::Duration::from_secs(5))?;
+    c.execute_batch("PRAGMA trusted_schema=OFF;")?;
+    let tx = c.transaction()?;
+    tx.execute("UPDATE users SET failures=0,locked_until=0", [])?;
+    audit(&tx, "root", "login_unlock", "all", "success")?;
+    tx.commit()?;
+    Ok(())
+}
+
+pub fn disable_admin_2fa(root: &std::path::Path) -> Result<bool> {
+    let mut c = rusqlite::Connection::open_with_flags(
+        root.join("panel.sqlite3"),
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE,
+    )?;
+    c.busy_timeout(std::time::Duration::from_secs(5))?;
+    c.execute_batch("PRAGMA trusted_schema=OFF;")?;
+    let tx = c.transaction()?;
+    let removed = tx.execute(
+        "DELETE FROM factors WHERE user_id=(SELECT id FROM users WHERE username='admin' AND role='admin')",
+        [],
+    )?;
+    audit(&tx, "root", "factor_disable", "admin", "success")?;
+    tx.commit()?;
+    Ok(removed > 0)
+}
+
 pub async fn bootstrap(db: &Db) -> Result<()> {
     let file = db.root.join(INITIAL);
     db.run(move |c| {

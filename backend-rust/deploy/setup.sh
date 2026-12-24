@@ -16,7 +16,7 @@ fi
 if [[ -z ${BASH_SOURCE[0]:-} ]]; then die '请将安装器下载到本地并校验后执行。'; fi
 if ((EUID != 0)); then
     command -v sudo >/dev/null || die 'Please run the installer as root'
-    exec sudo ${ARMGUARD_HTTPS_PORT:+ARMGUARD_HTTPS_PORT="$ARMGUARD_HTTPS_PORT"} -- /bin/bash "$0" "$@"
+    exec sudo ${ARMGUARD_HTTPS_PORT:+ARMGUARD_HTTPS_PORT="$ARMGUARD_HTTPS_PORT"} ${ARMGUARD_ENTRY_PATH:+ARMGUARD_ENTRY_PATH="$ARMGUARD_ENTRY_PATH"} -- /bin/bash "$0" "$@"
 fi
 unit=armguard-v1
 flags=()
