@@ -184,6 +184,9 @@ pub(super) fn handle(req: Admin) -> Result<Value> {
         }
         return Err((409, "入口验证未通过，已回退。请检查证书、端口和 Nginx 配置"));
     }
+    if let Some(ref e) = next {
+        admin::firewall::ensure_port_allowed(e.port, "ArmGuard 面板入口（自动放行）");
+    }
     Ok(json!({"entry":next}))
 }
 

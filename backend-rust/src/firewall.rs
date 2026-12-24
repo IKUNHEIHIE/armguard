@@ -61,7 +61,7 @@ pub(super) fn handle(r: Admin) -> Result<Value> {
     match r.name.as_str() {
         "read" => read_status(),
         "install" => install_nftables(),
-        "toggle" => toggle_firewall(&r.target),
+        "toggle" => toggle_firewall(&r.target, r.content.as_deref().unwrap_or("")),
         "ping" => toggle_ping(&r.target),
         "rule_save" => save_rule(r.content.as_deref().unwrap_or("")),
         "rule_delete" => delete_rules(r.content.as_deref().unwrap_or("")),
@@ -348,13 +348,15 @@ fn render_nft_script(state: &FirewallState) -> String {
             out.push_str("        iif \"lo\" accept\n");
             out.push_str("        ct state established,related accept\n");
             out.push_str("        ct state invalid drop\n");
+            out.push_str("        icmp type { destination-unreachable, time-exceeded } accept\n");
+            out.push_str("        icmpv6 type { nd-router-advert, nd-neighbor-solicit, nd-neighbor-advert, destination-unreachable, packet-too-big, time-exceeded } accept\n");
         }
         if state.block_ping {
             out.push_str("        icmp type echo-request drop\n");
             out.push_str("        icmpv6 type echo-request drop\n");
         } else if state.enabled {
             out.push_str("        icmp type echo-request accept\n");
-            out.push_str("        icmpv6 type { echo-request, nd-router-advert, nd-neighbor-solicit, nd-neighbor-advert, destination-unreachable, packet-too-big, time-exceeded } accept\n");
+            out.push_str("        icmpv6 type echo-request accept\n");
         }
         if state.enabled {
             // Inbound deny rules take precedence over allow rules
@@ -532,24 +534,123 @@ fn apply_state(state: &FirewallState) -> Result<()> {
     save_state(state)
 }
 
-fn seed_essential_rules(state: &mut FirewallState) {
-    let ssh_port = detect_ssh_port().to_string();
+fn parse_nginx_listen_ports(conf: &str) -> Vec<u16> {
+    let mut ports = Vec::new();
+    for line in conf.lines() {
+        let trimmed = line.split('#').next().unwrap_or("").trim();
+        let Some(rest) = trimmed.strip_prefix("listen") else {
+            continue;
+        };
+        if !rest.starts_with(char::is_whitespace) {
+            continue;
+        }
+        let Some(addr) = rest.split_whitespace().next() else {
+            continue;
+        };
+        let addr = addr.trim_end_matches(';');
+        if addr.starts_with("127.") || addr.starts_with("[::1]") || addr.starts_with("unix:") {
+            continue;
+        }
+        let port_str = addr.rsplit(':').next().unwrap_or(addr);
+        if let Ok(port) = port_str.parse::<u16>() {
+            if port > 0 && !ports.contains(&port) {
+                ports.push(port);
+            }
+        }
+    }
+    ports
+}
+
+fn detect_panel_entry_port() -> Option<u16> {
+    let data = fs::read_to_string("/etc/nginx/armguard/panel-entry.conf").ok()?;
+    let header = data.lines().next()?.strip_prefix("# armguard-entry ")?;
+    let v: Value = serde_json::from_str(header).ok()?;
+    let p = v.get("port")?.as_u64()? as u16;
+    (p > 0).then_some(p)
+}
+
+fn detect_armguard_http_port() -> u16 {
+    text(
+        "/usr/bin/systemctl",
+        &[
+            "show",
+            "armguard-v1.service",
+            "--property=Environment",
+            "--value",
+        ],
+    )
+    .and_then(|env| {
+        env.split_whitespace()
+            .find_map(|s| s.strip_prefix("ARMGUARD_PORT=")?.parse::<u16>().ok())
+    })
+    .filter(|p| *p > 0)
+    .unwrap_or(18089)
+}
+
+fn detect_panel_ports(client_port: Option<u16>) -> Vec<(u16, String)> {
+    let mut found: Vec<(u16, String)> = Vec::new();
+    let mut push_unique = |port: u16, note: &str| {
+        if port > 0 && !found.iter().any(|(p, _)| *p == port) {
+            found.push((port, note.to_owned()));
+        }
+    };
+
+    if let Some(p) = client_port {
+        push_unique(p, "ArmGuard 当前面板端口（自动保护）");
+    }
+    if let Some(p) = detect_panel_entry_port() {
+        push_unique(p, "ArmGuard 自定义面板入口（自动保护）");
+    }
+    if super::active("nginx.service") {
+        for dir in [
+            "/etc/nginx/sites-enabled",
+            "/etc/nginx/conf.d",
+            "/etc/nginx/armguard",
+        ] {
+            if let Ok(entries) = fs::read_dir(dir) {
+                for entry in entries.flatten() {
+                    if let Ok(content) = fs::read_to_string(entry.path()) {
+                        for p in parse_nginx_listen_ports(&content) {
+                            let label = match p {
+                                80 => "HTTP 网站服务（自动保护）",
+                                443 => "HTTPS 网站与面板（自动保护）",
+                                _ => "Nginx 面板/站点端口（自动保护）",
+                            };
+                            push_unique(p, label);
+                        }
+                    }
+                }
+            }
+        }
+        push_unique(80, "HTTP 网站服务（自动保护）");
+        push_unique(443, "HTTPS 网站与面板（自动保护）");
+    } else {
+        let panel_port = detect_armguard_http_port();
+        push_unique(panel_port, "ArmGuard 面板服务端口（自动保护）");
+    }
+    found
+}
+
+fn seed_essential_rules(state: &mut FirewallState, client_port: Option<u16>) {
+    let ssh_port = detect_ssh_port();
     let now = now_unix();
     let has_port = |rules: &[PortRule], port: &str| {
         rules.iter().any(|r| {
             r.direction == "in"
                 && r.strategy == "allow"
+                && r.source == "all"
                 && (r.protocol == "tcp" || r.protocol == "tcp/udp")
                 && r.ports.split(',').any(|p| p == port)
         })
     };
-    if !has_port(&state.rules, &ssh_port) {
+    let ssh_str = ssh_port.to_string();
+    if !has_port(&state.rules, &ssh_str) {
         state.rules.insert(
             0,
             PortRule {
-                id: new_id(),
+                id: format!("{}-ssh", new_id()),
                 protocol: "tcp".into(),
-                ports: ssh_port,
+                ports: ssh_str,
                 source: "all".into(),
                 strategy: "allow".into(),
                 direction: "in".into(),
@@ -558,33 +659,33 @@ fn seed_essential_rules(state: &mut FirewallState) {
             },
         );
     }
-    if super::active("nginx.service") {
-        for (p, note) in [("80", "HTTP 网站服务"), ("443", "HTTPS 网站与面板")] {
-            if !has_port(&state.rules, p) {
-                state.rules.push(PortRule {
-                    id: format!("{}-{p}", new_id()),
-                    protocol: "tcp".into(),
-                    ports: p.into(),
-                    source: "all".into(),
-                    strategy: "allow".into(),
-                    direction: "in".into(),
-                    remark: note.into(),
-                    created_at: now,
-                });
-            }
+    for (p, note) in detect_panel_ports(client_port) {
+        let p_str = p.to_string();
+        if !has_port(&state.rules, &p_str) {
+            state.rules.push(PortRule {
+                id: format!("{}-{p}", new_id()),
+                protocol: "tcp".into(),
+                ports: p_str,
+                source: "all".into(),
+                strategy: "allow".into(),
+                direction: "in".into(),
+                remark: note,
+                created_at: now,
+            });
         }
     }
 }
 
-pub(super) fn ensure_ssh_port_allowed(port: u16) {
+pub(crate) fn ensure_port_allowed(port: u16, remark: &str) {
     let mut state = load_state();
-    if !state.enabled || !nft_installed() {
+    if !state.enabled || !nft_installed() || port == 0 {
         return;
     }
     let p_str = port.to_string();
     let already = state.rules.iter().any(|r| {
         r.direction == "in"
             && r.strategy == "allow"
+            && r.source == "all"
             && (r.protocol == "tcp" || r.protocol == "tcp/udp")
             && r.ports.split(',').any(|p| p == p_str)
     });
@@ -592,13 +693,13 @@ pub(super) fn ensure_ssh_port_allowed(port: u16) {
         state.rules.insert(
             0,
             PortRule {
-                id: new_id(),
+                id: format!("{}-{port}", new_id()),
                 protocol: "tcp".into(),
                 ports: p_str,
                 source: "all".into(),
                 strategy: "allow".into(),
                 direction: "in".into(),
-                remark: "SSH 端口（自动放行）".into(),
+                remark: remark.into(),
                 created_at: now_unix(),
             },
         );
@@ -606,31 +707,47 @@ pub(super) fn ensure_ssh_port_allowed(port: u16) {
     }
 }
 
+pub(super) fn ensure_ssh_port_allowed(port: u16) {
+    ensure_port_allowed(port, "SSH 端口（自动放行）");
+}
+
 fn read_status() -> Result<Value> {
     let state = load_state();
+    let mut panel_ports: Vec<u16> = detect_panel_ports(None)
+        .into_iter()
+        .map(|(p, _)| p)
+        .collect();
+    panel_ports.sort_unstable();
+    panel_ports.dedup();
     Ok(json!({
         "installed": nft_installed(),
         "enabled": state.enabled,
         "block_ping": state.block_ping,
         "ssh_port": detect_ssh_port(),
+        "panel_ports": panel_ports,
         "rules": state.rules,
         "forwards": state.forwards,
     }))
 }
 
-fn toggle_firewall(mode: &str) -> Result<Value> {
+fn toggle_firewall(mode: &str, raw: &str) -> Result<Value> {
     let enable = match mode {
         "on" => true,
         "off" => false,
         _ => return Err(BAD),
     };
+    let client_port = serde_json::from_str::<Value>(raw)
+        .ok()
+        .and_then(|v| v.get("client_port")?.as_u64())
+        .and_then(|p| u16::try_from(p).ok())
+        .filter(|p| *p > 0);
     if enable && !nft_installed() {
         install_nftables()?;
     }
     let mut state = load_state();
     state.enabled = enable;
     if enable {
-        seed_essential_rules(&mut state);
+        seed_essential_rules(&mut state, client_port);
     }
     apply_state(&state)?;
     read_status()
@@ -914,10 +1031,26 @@ mod tests {
         };
         let nft = render_nft_script(&state);
         assert!(nft.contains("icmp type echo-request drop"));
+        assert!(nft.contains("nd-neighbor-solicit"));
         assert!(nft.contains("tcp dport { 22, 80-81 } accept"));
         assert!(nft.contains("ip saddr 203.0.113.5 drop"));
         assert!(nft.contains("tcp dport 8080 redirect to :80"));
         assert!(nft.contains("udp dport 9000 dnat to 10.0.0.5:9001"));
         assert!(nft.contains("ip daddr 10.0.0.5 udp dport 9001 masquerade"));
+    }
+
+    #[test]
+    fn parses_nginx_listen_ports_and_skips_loopback() {
+        let conf = r#"
+server {
+    listen 80;
+    listen [::]:443 ssl;
+    listen 0.0.0.0:8443 ssl http2;
+    listen 127.0.0.1:18090;
+    listen [::1]:18091;
+    # listen 9999;
+}
+"#;
+        assert_eq!(parse_nginx_listen_ports(conf), vec![80, 443, 8443]);
     }
 }

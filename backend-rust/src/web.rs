@@ -38,6 +38,7 @@ pub fn routes() -> Router {
                 "/terminal",
                 "/backups",
                 "/tasks",
+                "/host-security",
                 "/logs",
                 "/security",
                 "/account",

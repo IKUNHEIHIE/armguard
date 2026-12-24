@@ -6,7 +6,7 @@ import {MatFormFieldModule} from '@angular/material/form-field'
 import {MatInputModule} from '@angular/material/input'
 import {MatPaginatorModule,PageEvent} from '@angular/material/paginator'
 import {MatProgressBarModule} from '@angular/material/progress-bar'
-import {MatSlideToggleModule} from '@angular/material/slide-toggle'
+import {MatSlideToggleChange,MatSlideToggleModule} from '@angular/material/slide-toggle'
 import {DialogIcon,Dialogs,PanelDialog} from './dialogs'
 import {EmptyState} from './empty-state'
 import {panelPagination} from './pagination'
@@ -20,7 +20,7 @@ interface ForwardRule{
   remark:string;created_at:number
 }
 interface FirewallStatus{
-  installed:boolean;enabled:boolean;block_ping:boolean;ssh_port:number
+  installed:boolean;enabled:boolean;block_ping:boolean;ssh_port:number;panel_ports?:number[]
   rules:PortRule[];forwards:ForwardRule[]
 }
 interface DayCounts{success:number;failed:number}
@@ -181,16 +181,36 @@ export class HostSecurity implements OnInit{
     },'nftables 防火墙组件已安装就绪')
   }
 
-  async toggleFirewall(enabled:boolean){
+  currentBrowserPort(){
+    const p=Number(location.port)
+    if(Number.isInteger(p)&&p>0&&p<=65535)return p
+    return location.protocol==='https:'?443:80
+  }
+
+  protectedPorts(){
+    const set=new Set<number>(this.fw()?.panel_ports??[])
+    set.add(this.currentBrowserPort())
+    return Array.from(set).sort((a,b)=>a-b)
+  }
+
+  async toggleFirewall(ev:MatSlideToggleChange){
+    const enabled=ev.checked
+    const prev=!!this.fw()?.enabled
     const sshPort=this.fw()?.ssh_port??22
+    const clientPort=this.currentBrowserPort()
+    const panelList=this.protectedPorts().join('、')
     const tip=enabled
-      ?`开启系统防火墙后，默认拒绝未放行的入站连接。系统会自动放行当前 SSH 端口（${sshPort}）以及运行中的 Nginx 80/443 端口，防止断开连接。确认开启？`
+      ?`开启系统防火墙后，默认拒绝未放行的入站连接。系统会自动放行当前 SSH 端口（${sshPort}）与面板访问端口（${panelList}），防止断开连接。确认开启？`
       :'关闭系统防火墙后，将清空 ArmGuard 管理的入站过滤规则（不影响端口转发与 Docker 规则）。确认关闭？'
-    if(!await this.dialogs.confirm(tip,enabled?'开启系统防火墙':'关闭系统防火墙'))return
+    if(!await this.dialogs.confirm(tip,enabled?'开启系统防火墙':'关闭系统防火墙')){
+      ev.source.checked=prev;return
+    }
     await this.run(async()=>{
-      const data=await this.admin<FirewallStatus>('security_fw','toggle',enabled?'on':'off')
+      const payload=enabled?JSON.stringify({client_port:clientPort}):undefined
+      const data=await this.admin<FirewallStatus>('security_fw','toggle',enabled?'on':'off',payload)
       this.fw.set(data)
     },enabled?'系统防火墙已开启并加载规则':'系统防火墙已关闭')
+    ev.source.checked=!!this.fw()?.enabled
   }
 
   togglePing(block:boolean){
@@ -252,7 +272,13 @@ export class HostSecurity implements OnInit{
 
   async deleteRules(ids:string[]){
     if(!ids.length)return
-    if(!await this.dialogs.confirm(`确认删除选中的 ${ids.length} 条端口规则？删除后若防火墙处于开启状态将立即生效。`,'删除端口规则'))return
+    const f=this.fw()
+    const critical=new Set<string>([String(f?.ssh_port??22),String(this.currentBrowserPort()),...(f?.panel_ports??[]).map(String)])
+    const hitsCritical=!!f?.enabled&&(f.rules??[]).some(r=>ids.includes(r.id)&&r.direction==='in'&&r.strategy==='allow'&&r.ports.split(',').some(p=>critical.has(p)))
+    const msg=hitsCritical
+      ?`警告：所选规则包含当前 SSH 或面板访问端口，删除后可能导致无法连接面板或服务器！确认仍要删除这 ${ids.length} 条规则？`
+      :`确认删除选中的 ${ids.length} 条端口规则？删除后若防火墙处于开启状态将立即生效。`
+    if(!await this.dialogs.confirm(msg,'删除端口规则'))return
     await this.run(async()=>{
       const data=await this.admin<FirewallStatus>('security_fw','rule_delete','',JSON.stringify({ids}))
       this.fw.set(data)
@@ -320,14 +346,19 @@ export class HostSecurity implements OnInit{
     return {ok:Math.round(row.success*100/total),fail:Math.round(row.failed*100/total)}
   }
 
-  async toggleSshService(enable:boolean){
+  async toggleSshService(ev:MatSlideToggleChange){
+    const enable=ev.checked
+    const prev=!!this.ssh()?.running
     if(!enable){
-      if(!await this.dialogs.confirm('停止 SSH 服务后，新的 SSH 远程连接将无法建立（可通过面板终端或此处重新开启）。确认停止？','停止 SSH 服务'))return
+      if(!await this.dialogs.confirm('停止 SSH 服务后，新的 SSH 远程连接将无法建立（可通过面板终端或此处重新开启）。确认停止？','停止 SSH 服务')){
+        ev.source.checked=prev;return
+      }
     }
     await this.run(async()=>{
       const data=await this.admin<SshOverview>('security_ssh','service',enable?'start':'stop')
       this.applySsh(data)
     },enable?'SSH 服务已启动':'SSH 服务已停止')
+    ev.source.checked=!!this.ssh()?.running
   }
 
   restartSshService(){
@@ -337,23 +368,28 @@ export class HostSecurity implements OnInit{
     },'SSH 服务已重启')
   }
 
-  async updateSshToggle(field:'password_auth'|'pubkey_auth',value:boolean){
+  async updateSshToggle(field:'password_auth'|'pubkey_auth',ev:MatSlideToggleChange){
+    const value=ev.checked
     const cur=this.ssh()
     if(!cur)return
+    const prev=cur[field]
     if(field==='password_auth'&&!value&&!cur.pubkey_auth){
-      this.error.set('密码登录与密钥登录不能同时关闭，请先开启密钥登录');return
+      ev.source.checked=prev;this.error.set('密码登录与密钥登录不能同时关闭，请先开启密钥登录');return
     }
     if(field==='pubkey_auth'&&!value&&!cur.password_auth){
-      this.error.set('密码登录与密钥登录不能同时关闭，请先开启密码登录');return
+      ev.source.checked=prev;this.error.set('密码登录与密钥登录不能同时关闭，请先开启密码登录');return
     }
     if(!value){
       const name=field==='password_auth'?'SSH 密码登录':'SSH 密钥登录'
-      if(!await this.dialogs.confirm(`关闭${name}前，请确认您已保留另一种可用的登录方式。确认保存？`,'修改 SSH 认证方式'))return
+      if(!await this.dialogs.confirm(`关闭${name}前，请确认您已保留另一种可用的登录方式。确认保存？`,'修改 SSH 认证方式')){
+        ev.source.checked=prev;return
+      }
     }
     await this.run(async()=>{
       const data=await this.admin<SshOverview>('security_ssh','config','',JSON.stringify({[field]:value}))
       this.applySsh(data)
     },'SSH 认证配置已保存并生效')
+    ev.source.checked=!!this.ssh()?.[field]
   }
 
   randomSshPort(){

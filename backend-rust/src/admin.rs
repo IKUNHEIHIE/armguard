@@ -8,7 +8,7 @@ mod release_info;
 #[path = "system_files.rs"]
 pub(super) mod system_files;
 #[path = "firewall.rs"]
-mod firewall;
+pub(super) mod firewall;
 #[path = "ssh_mgr.rs"]
 mod ssh_mgr;
 #[path = "toolbox.rs"]

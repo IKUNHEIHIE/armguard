@@ -26,7 +26,7 @@
       <div class="fw-toggles">
         <div class="toggle-unit">
           <span>防火墙开关</span>
-          <mat-slide-toggle [checked]="f.enabled" [disabled]="busy()" (change)="toggleFirewall($event.checked)" aria-label="防火墙开关"/>
+          <mat-slide-toggle [checked]="f.enabled" [disabled]="busy()" (change)="toggleFirewall($event)" aria-label="防火墙开关"/>
           <em class="pill" [class.on]="f.enabled">{{f.enabled?'已开启':'未开启'}}</em>
         </div>
         <span class="v-sep" aria-hidden="true"></span>
@@ -37,7 +37,7 @@
         </div>
       </div>
       <div class="fw-actions">
-        <small class="hint-chip">当前 SSH 端口：<b>{{f.ssh_port}}</b></small>
+        <small class="hint-chip">自动保护：SSH <b>{{f.ssh_port}}</b> · 面板 <b>{{protectedPorts().join('/')}}</b></small>
         <button matButton="outlined" [disabled]="busy()||!f.installed" (click)="syncFirewall()">同步规则</button>
         <button matButton="text" [disabled]="busy()" (click)="loadFirewall()">刷新</button>
       </div>
@@ -147,7 +147,7 @@
             <h2>SSH 服务</h2>
             <span class="pill" [class.on]="s.running" [class.bad]="!s.running">{{s.running?'SSH 服务已启用':'SSH 服务已停止'}}</span>
           </div>
-          <mat-slide-toggle [checked]="s.running" [disabled]="busy()" (change)="toggleSshService($event.checked)" aria-label="SSH服务开关"/>
+          <mat-slide-toggle [checked]="s.running" [disabled]="busy()" (change)="toggleSshService($event)" aria-label="SSH服务开关"/>
         </div>
         <div class="svc-foot">
           <small>当前状态：<b>{{s.running?'运行中':'已停止'}}</b> · 端口 <b class="mono">{{s.port}}</b></small>
@@ -202,14 +202,14 @@
               <b>SSH 密码登录</b>
               <small>允许使用账号密码进行 SSH 远程登录</small>
             </div>
-            <mat-slide-toggle [checked]="s.password_auth" [disabled]="busy()" (change)="updateSshToggle('password_auth',$event.checked)" aria-label="SSH密码登录"/>
+            <mat-slide-toggle [checked]="s.password_auth" [disabled]="busy()" (change)="updateSshToggle('password_auth',$event)" aria-label="SSH密码登录"/>
           </div>
           <div class="setting-row">
             <div>
               <b>SSH 密钥登录</b>
               <small>允许使用 SSH 公私钥进行免密安全登录</small>
             </div>
-            <mat-slide-toggle [checked]="s.pubkey_auth" [disabled]="busy()" (change)="updateSshToggle('pubkey_auth',$event.checked)" aria-label="SSH密钥登录"/>
+            <mat-slide-toggle [checked]="s.pubkey_auth" [disabled]="busy()" (change)="updateSshToggle('pubkey_auth',$event)" aria-label="SSH密钥登录"/>
           </div>
           <div class="setting-block">
             <label>SSH 端口</label>
