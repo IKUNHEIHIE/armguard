@@ -333,13 +333,21 @@ if [[ $unit == armguard-v1 ]]; then
     runuser -u ag-panel -- test -w /run/armguard-admin.sock
 fi
 trap - ERR
-echo "ArmGuard $(cat "$base/VERSION") 已启动，服务状态正常。"
 if [[ $action == install ]]; then
-    echo "面板地址 http://127.0.0.1:$port · 用户 admin"
-    echo "在自己的电脑执行 ssh -N -L 127.0.0.1:$port:127.0.0.1:$port -L 127.0.0.1:$((port+2)):127.0.0.1:$((port+2)) user@host"
-    echo "仅在服务器私有终端查看初始密码：sudo cat $state/initial_admin_password"
-    echo '首次登录后请修改密码，并按需启用网站和数据库。'
+    init_pw=$(cat "$state/initial_admin_password" 2>/dev/null || true)
+    echo "=================================================="
+    echo "ArmGuard $(cat "$base/VERSION") 安装完成！"
+    echo "=================================================="
+    echo "面板地址：http://127.0.0.1:$port"
+    echo "默认用户：admin"
+    if [[ -n $init_pw ]]; then
+        echo "默认密码：$init_pw"
+    fi
+    echo "SSH 转发：ssh -N -L $port:127.0.0.1:$port -L $((port+2)):127.0.0.1:$((port+2)) user@<服务器IP>"
+    echo "=================================================="
+    echo "首次登录后请及时修改密码。"
 else
+    echo "ArmGuard $(cat "$base/VERSION") 已启动，服务状态正常。"
     echo "请刷新浏览器。原有账号保持不变。回退命令：sudo ${cli##*/} rollback ${snapshot##*/}"
+    echo "健康检查：sudo ${cli##*/} doctor"
 fi
-echo "健康检查：sudo ${cli##*/} doctor"

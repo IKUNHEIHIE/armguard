@@ -1,4 +1,4 @@
-# ArmGuard 1.2.0-alpha.4
+# ArmGuard 1.2.0-alpha.5
 
 [首次登录、文件操作、升级回退及故障处理](GUIDE.md)
 

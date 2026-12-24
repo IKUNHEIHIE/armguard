@@ -2,7 +2,7 @@
 
 ## 当前状态
 
-当前代码为 1.2.0-alpha.4 开发版，最新正式版请查看 GitHub Releases。面板使用 Rust 后端、Angular Material 前端和 SQLite 状态库，面向低配置 Linux 服务器。维护现有功能、保持轻量和简单易用，应用商店暂不扩充容器模板。
+当前代码为 1.2.0-alpha.5 开发版，最新正式版请查看 GitHub Releases。面板使用 Rust 后端、Angular Material 前端和 SQLite 状态库，面向低配置 Linux 服务器。维护现有功能、保持轻量和简单易用，应用商店暂不扩充容器模板。
 
 MariaDB 和 PostgreSQL 通过 APT 原生安装，推荐 MariaDB，SQLite 可独立使用。旧版 MySQL 和 PostgreSQL 容器及其数据保留在宿主 Docker 中，应用商店与数据库管理页已移除对应入口。独立 Docker 和 Compose 管理仍保留，支持所有常规容器的启停、编辑与移除以及镜像批量操作。旧商店项目与备份的处理方式见[用户指南](backend-rust/GUIDE.md#旧版容器应用)。
 
