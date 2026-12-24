@@ -10,7 +10,7 @@
   </div>
 </div>
 @if(busy()){<mat-progress-bar mode="indeterminate" aria-label="操作进行中"/>}
-@if(error()&&!creating()&&!restore()&&!tool()&&!transfer()&&!importing()&&!removing()&&!selected()){<p class="alert" role="alert">{{error()}} @if(docker){<button type="button" matButton="text" (click)="openStore()">前往应用商店</button>}</p>}
+@if(error()&&!creating()&&!editingContainer()&&!restore()&&!tool()&&!transfer()&&!importing()&&!removing()&&!selected()){<p class="alert" role="alert">{{error()}} @if(docker){<button type="button" matButton="text" (click)="openStore()">前往应用商店</button>}</p>}
 @if(notice()&&!tool()){<p class="notice" role="status">{{notice()}}</p>}
 <article>
   <div class="title">
@@ -29,7 +29,7 @@
     }@else if(data();as inv){
       @if(tab==='容器'){
         <div class="health"><b>{{counts.total}} 个容器</b><span>运行中 {{counts.running}}</span><span>数据卷 {{inv.volumes.length}}</span></div>
-        <p>Compose 服务按项目启停。数据库和外部容器只显示状态。</p>
+        <p>支持所有容器的启停、重启、编辑、日志、终端与删除。Compose 服务也可在「Compose」页按项目整体管理。</p>
         @for(c of filtered;track c.id){
           <div class="entry">
             <div><b>{{c.name}}</b><small>{{c.image}} · {{c.id.slice(0,12)}}</small>
@@ -40,20 +40,17 @@
               @for(port of ports(c);track port){
                 <button matButton="tonal" (click)="bindPort.emit(port)" [disabled]="busy()" title="用本机端口创建反向代理">绑定域名 · {{port}}</button>
               }
-              <button matButton="text" (click)="showContainer(c)" [disabled]="busy()">详情</button>
-              @if(managed(c)){
-                <button matButton="outlined" (click)="showContainer(c,true)" [disabled]="busy()">日志</button>
-              }@else{<small>只读</small>}
-              @if(c.owner==='standalone'){
-                @if(predecessor(c)){<button matButton="outlined" [disabled]="busy()" (click)="revert(c)">回退配置</button>}
-                @if(c.state==='running'){
-                  <button matButton="outlined" (click)="operate('docker','restart',c.name,c.id)" [disabled]="busy()">重启</button>
-                  <button matButton="outlined" (click)="operate('docker','stop',c.name,c.id)" [disabled]="busy()">停止</button>
-                }@else{
-                  <button matButton="outlined" (click)="operate('docker','start',c.name,c.id)" [disabled]="busy()">启动</button>
-                  <button matButton="text" class="danger" (click)="operate('docker','remove',c.name,c.id)" [disabled]="busy()">移除</button>
-                }
+              @if(c.state==='running'){
+                <button matButton="outlined" (click)="operate('docker','stop',c.name,c.id)" [disabled]="busy()">停止</button>
+                <button matButton="outlined" (click)="operate('docker','restart',c.name,c.id)" [disabled]="busy()">重启</button>
+              }@else{
+                <button matButton="outlined" (click)="operate('docker','start',c.name,c.id)" [disabled]="busy()">启动</button>
               }
+              <button matButton="outlined" (click)="containerSettings(c)" [disabled]="busy()">{{c.owner.startsWith('compose-')?'编排':'编辑'}}</button>
+              <button matButton="text" (click)="showContainer(c)" [disabled]="busy()">详情</button>
+              <button matButton="text" (click)="showContainer(c,true)" [disabled]="busy()">日志</button>
+              @if(predecessor(c)){<button matButton="outlined" [disabled]="busy()" (click)="revert(c)">回退配置</button>}
+              <button matButton="text" class="danger" (click)="removeContainer(c)" [disabled]="busy()">移除</button>
             </div>
           </div>
         }@empty{@if(!busy()&&!error()){
@@ -267,7 +264,7 @@
   <ng-template agDialog="容器详情" width="820px" [pending]="busy()" (dismissed)="closeContainer()"><article class="logview">
     <div class="title"><h2><ag-dialog-icon kind="box"/>{{c.name}}</h2><button matButton="outlined" [disabled]="busy()" (click)="closeContainer()">关闭</button></div>
     <div class="connection">
-      <div>镜像<b>{{c.image}}</b></div><div>状态<b>{{c.status||c.state}} · {{c.owner.startsWith('compose-')?'Compose / '+c.owner.slice(8):c.owner==='standalone'?'独立容器':'只读'}}</b></div>
+      <div>镜像<b>{{c.image}}</b></div><div>状态<b>{{c.status||c.state}} · {{c.owner.startsWith('compose-')?'Compose / '+c.owner.slice(8):c.owner==='standalone'?'面板创建':c.owner.startsWith('engine-')?'数据库容器':'外部容器'}}</b></div>
       <div>网络<b>{{c.networks||'无'}}</b></div><div>端口映射<b>{{c.ports||'无'}}</b></div>
       <div>容器 ID<b>{{c.id}}</b></div>
     </div>
@@ -276,31 +273,15 @@
         <button matButton="text" [disabled]="busy()||c.id===peer.id" (click)="showContainer(peer,true)">{{peer.name}}</button>
       }</div>
     }
-    @if(c.owner==='standalone'&&c.state==='running'){
-      <div class="inline">
-        <button matButton="outlined" [disabled]="busy()" (click)="settings.set(null);shell=!shell">{{shell?'关闭终端':'容器终端'}}</button>
-        @if(c.name.startsWith('agc-')){<button matButton="outlined" [disabled]="busy()" (click)="containerSettings(c)">容器设置</button>}
-      </div>
-      @if(shell){@defer (on immediate){<ag-terminal-session [container]="c.id" [token]="token" [selected]="true"/>}}
-      @if(settings();as v){
-        <form #options="ngForm" (ngSubmit)="recreate(c)">
-        <div class="pair">
-          <mat-form-field appearance="outline"><mat-label>内存上限 · MiB</mat-label><input matInput type="number" required name="memory" min="32" max="32768" [(ngModel)]="v.memory"></mat-form-field>
-          <mat-form-field appearance="outline"><mat-label>CPU 上限 · 100 为一核</mat-label><input matInput type="number" required name="cpu" min="5" max="6400" [(ngModel)]="v.cpu"></mat-form-field>
-          @if(v.port!==null||v.container_port!==null){
-            <mat-form-field appearance="outline"><mat-label>主机端口</mat-label><input matInput type="number" required name="port" min="1024" max="65535" [(ngModel)]="v.port"></mat-form-field>
-            <mat-form-field appearance="outline"><mat-label>容器端口</mat-label><input matInput type="number" required name="container_port" min="1" max="65535" [(ngModel)]="v.container_port"></mat-form-field>
-          }
-        </div>
-        <mat-form-field appearance="outline"><mat-label>重启策略</mat-label><select matNativeControl name="restart" [(ngModel)]="v.restart">
-          <option value="no">不自动重启</option><option value="always">始终重启</option><option value="unless-stopped">手动停止后不再重启</option><option value="on-failure">仅异常退出时重启</option>
-        </select></mat-form-field>
-        <p>仅列出自定义变量，每行 NAME=value。删除一行可恢复镜像默认值。</p>
-        <textarea name="customEnv" aria-label="环境变量" rows="5" spellcheck="false" maxlength="8192" [(ngModel)]="v.env"></textarea>
-        <mat-checkbox name="updateImage" [(ngModel)]="updateImage">同时拉取并更新 {{v.image}}</mat-checkbox>
-        <button matButton="filled" [disabled]="busy()||options.invalid">应用并重建</button></form>
+    <div class="inline">
+      @if(c.state==='running'){
+        <button matButton="outlined" [disabled]="busy()" (click)="shell=!shell">{{shell?'关闭终端':'容器终端'}}</button>
       }
-    }
+      @if(!c.owner.startsWith('compose-')){
+        <button matButton="outlined" [disabled]="busy()" (click)="containerSettings(c)">编辑配置</button>
+      }
+    </div>
+    @if(c.state==='running'&&shell){@defer (on immediate){<ag-terminal-session [container]="c.id" [token]="token" [selected]="true"/>}}
     @if(managed(c)){
       <div class="inline">
         @if(logText()!==null){<mat-form-field class="grow" appearance="outline" subscriptSizing="dynamic"><mat-label>筛选容器日志</mat-label><input matInput type="search" [(ngModel)]="logQuery"></mat-form-field>}
@@ -311,6 +292,59 @@
       @if(error()){<p class="alert" role="alert">{{error()}}</p>}
     }
   </article></ng-template>
+}
+@if(editingContainer();as c){
+  @if(settings();as v){
+  <ng-template agDialog="编辑容器" width="720px" [pending]="busy()" (dismissed)="closeEdit()"><form class="resource-form" #options="ngForm" (ngSubmit)="recreate(c)">
+    <h2><ag-dialog-icon kind="box"/>编辑容器 · {{c.name}}</h2>
+    <div class="pair">
+      <mat-form-field appearance="outline"><mat-label>容器名称</mat-label><input matInput required name="editName" maxlength="64" pattern="[a-zA-Z0-9][a-zA-Z0-9_.\-]*" [(ngModel)]="v.name"></mat-form-field>
+      <mat-form-field appearance="outline"><mat-label>镜像</mat-label><input matInput required name="editImage" maxlength="200" [(ngModel)]="v.image" autocapitalize="none" spellcheck="false"></mat-form-field>
+    </div>
+    <div class="pair">
+      <mat-form-field appearance="outline"><mat-label>内存上限 · MiB（0 为不限制）</mat-label><input matInput type="number" required name="memory" min="0" max="32768" [(ngModel)]="v.memory"></mat-form-field>
+      <mat-form-field appearance="outline"><mat-label>CPU 上限 · 核（0 为不限制）</mat-label><input matInput type="number" required name="cpu" min="0" max="64" step="0.05" [(ngModel)]="v.cpu"></mat-form-field>
+    </div>
+    <mat-form-field appearance="outline"><mat-label>重启策略</mat-label><select matNativeControl name="restart" [(ngModel)]="v.restart">
+      <option value="no">不自动重启</option><option value="always">始终重启</option><option value="unless-stopped">手动停止后不再重启</option><option value="on-failure">仅异常退出时重启</option>
+    </select></mat-form-field>
+    @if(v.network_mode!=='host'&&v.network_mode!=='none'){
+      <div class="title"><b>端口映射</b><button type="button" matButton="outlined" [disabled]="busy()||v.ports.length>=32" (click)="addPort(v)">添加端口</button></div>
+      @for(p of v.ports;track $index){
+        <div class="inline">
+          <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>监听地址</mat-label><select matNativeControl [name]="'pip'+$index" [(ngModel)]="p.ip"><option value="127.0.0.1">仅本机 (127.0.0.1)</option><option value="0.0.0.0">公开 (0.0.0.0)</option></select></mat-form-field>
+          <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>主机端口</mat-label><input matInput type="number" required [name]="'ph'+$index" min="1" max="65535" [(ngModel)]="p.host"></mat-form-field>
+          <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>容器端口</mat-label><input matInput type="number" required [name]="'pc'+$index" min="1" max="65535" [(ngModel)]="p.container"></mat-form-field>
+          <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>协议</mat-label><select matNativeControl [name]="'pp'+$index" [(ngModel)]="p.proto"><option value="tcp">TCP</option><option value="udp">UDP</option></select></mat-form-field>
+          <button type="button" matButton="text" class="danger" [disabled]="busy()" (click)="removePort(v,$index)">删除</button>
+        </div>
+      }@empty{<small>暂无端口映射，点击「添加端口」配置。</small>}
+    }@else{<small>当前网络模式为 {{v.network_mode}}，不支持端口映射。</small>}
+    <div class="title"><b>目录与数据卷挂载</b><button type="button" matButton="outlined" [disabled]="busy()||v.mounts.length>=32" (click)="addMount(v)">添加挂载</button></div>
+    @for(m of v.mounts;track $index){
+      <div class="inline">
+        <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>类型</mat-label><select matNativeControl [name]="'mk'+$index" [(ngModel)]="m.kind"><option value="bind">服务器目录</option><option value="volume">命名卷</option></select></mat-form-field>
+        <mat-form-field class="grow" appearance="outline" subscriptSizing="dynamic"><mat-label>{{m.kind==='bind'?'宿主机路径':'数据卷名称'}}</mat-label><input matInput required [name]="'ms'+$index" [(ngModel)]="m.source" [placeholder]="m.kind==='bind'?'/srv/data':'my_volume'">
+          @if(m.kind==='bind'){<button matButton="text" type="button" matSuffix (click)="editMountIndex=$index">选择</button>}
+        </mat-form-field>
+        <mat-form-field class="grow" appearance="outline" subscriptSizing="dynamic"><mat-label>容器内路径</mat-label><input matInput required [name]="'md'+$index" [(ngModel)]="m.destination" placeholder="/data"></mat-form-field>
+        <mat-checkbox [name]="'mr'+$index" [(ngModel)]="m.readonly">只读</mat-checkbox>
+        <button type="button" matButton="text" class="danger" [disabled]="busy()" (click)="removeMount(v,$index)">删除</button>
+      </div>
+      @if(editMountIndex===$index){<ag-directory-picker [api]="api" (selected)="pickMountDir($index,$event)" (cancel)="editMountIndex=-1"/>}
+    }@empty{<small>暂无挂载配置，点击「添加挂载」配置目录或命名卷。</small>}
+    <p>自定义环境变量，每行 NAME=value。删除一行可恢复镜像默认值。</p>
+    <textarea name="customEnv" aria-label="环境变量" rows="5" spellcheck="false" maxlength="32768" [(ngModel)]="v.env"></textarea>
+    <mat-checkbox name="updateImage" [(ngModel)]="updateImage">同时拉取并更新镜像</mat-checkbox>
+    <mat-checkbox name="editStart" [(ngModel)]="editStart">保存后保持运行状态（取消则保存后停止）</mat-checkbox>
+    @if(busy()){<mat-progress-bar mode="indeterminate"/>}
+    @if(error()){<p class="alert" role="alert">{{error()}}</p>}
+    <div class="controls">
+      <button type="button" matButton="outlined" [disabled]="busy()" (click)="closeEdit()">取消</button>
+      <button matButton="filled" [disabled]="busy()||options.invalid">{{busy()?'保存中…':'保存更改'}}</button>
+    </div>
+  </form></ng-template>
+  }
 }
 @if(restore();as d){
   <ng-template agDialog="恢复备份" width="540px" [pending]="busy()" (dismissed)="restore.set(null);error.set('')"><form (ngSubmit)="recover(d)">

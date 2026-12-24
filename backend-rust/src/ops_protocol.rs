@@ -1,5 +1,23 @@
 use serde::{Deserialize, Serialize};
 
+#[derive(Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct PortSpec {
+    pub ip: String,
+    pub host: u16,
+    pub container: u16,
+    pub proto: String,
+}
+
+#[derive(Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct MountSpec {
+    pub kind: String,
+    pub source: String,
+    pub destination: String,
+    pub readonly: bool,
+}
+
 #[derive(Default, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Request {
@@ -23,6 +41,10 @@ pub struct Request {
     pub edit: Option<CellEdit>,
     pub access: Option<String>,
     pub rotate: Option<bool>,
+    pub force: Option<bool>,
+    pub start: Option<bool>,
+    pub ports: Option<Vec<PortSpec>>,
+    pub mounts: Option<Vec<MountSpec>>,
     pub volume: Option<String>,
     pub network: Option<String>,
     pub env: Option<String>,
@@ -89,6 +111,7 @@ impl Request {
             ),
             _ => false,
         };
+        let docker_edit = self.engine == "docker" && action == "recreate";
         supported
             && (self.edit.is_some() == (action == "edit_cell"))
             && match action {
@@ -102,12 +125,38 @@ impl Request {
                 .access
                 .as_deref()
                 .is_none_or(|s| matches!(s, "read" | "write" | "schema" | "disable"))
-            && self.env.as_ref().is_none_or(|s| s.len() <= 8192)
+            && self.env.as_ref().is_none_or(|s| s.len() <= 32768)
             && (self.compose.is_none()
                 || self.engine == "compose" && matches!(action, "create" | "update"))
             && (self.network.is_none()
                 || (self.engine == "docker" && action == "create" && self.port.is_none()))
-            && [&self.name, &self.target, &self.volume, &self.network]
+            && self
+                .force
+                .is_none_or(|_| self.engine == "docker" && action == "remove")
+            && self.start.is_none_or(|_| docker_edit)
+            && self.ports.as_ref().is_none_or(|list| {
+                docker_edit
+                    && list.len() <= 32
+                    && list.iter().all(|p| {
+                        matches!(p.ip.as_str(), "127.0.0.1" | "0.0.0.0")
+                            && matches!(p.proto.as_str(), "tcp" | "udp")
+                            && p.host >= 1
+                            && !(18089..=18091).contains(&p.host)
+                            && p.container >= 1
+                    })
+            })
+            && self.mounts.as_ref().is_none_or(|list| {
+                docker_edit
+                    && list.len() <= 32
+                    && list
+                        .iter()
+                        .all(|m| matches!(m.kind.as_str(), "bind" | "volume"))
+            })
+            && self
+                .name
+                .as_ref()
+                .is_none_or(|s| if docker_edit { container_name_valid(s) } else { name_valid(s) })
+            && [&self.target, &self.volume, &self.network]
                 .into_iter()
                 .flatten()
                 .all(|s| name_valid(s))
@@ -135,6 +184,12 @@ pub fn name_valid(s: &str) -> bool {
         && s.as_bytes()[0].is_ascii_lowercase()
         && s.bytes()
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'_')
+}
+pub fn container_name_valid(s: &str) -> bool {
+    (1..=64).contains(&s.len())
+        && s.as_bytes()[0].is_ascii_alphanumeric()
+        && s.bytes()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'.' | b'-'))
 }
 
 #[derive(Serialize, Deserialize)]

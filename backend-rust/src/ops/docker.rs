@@ -296,9 +296,7 @@ fn owner(id: &str) -> Result<String> {
 pub fn shell(id: &str, input: &mut impl Read) -> Result<()> {
     use portable_pty::{native_pty_system, CommandBuilder, PtySize};
     use std::io::Write;
-    if owner(id)? != "standalone" {
-        return Err(BAD);
-    }
+    owner(id)?;
     let pair = native_pty_system()
         .openpty(PtySize {
             rows: 24,
@@ -379,9 +377,8 @@ fn log_tail(mut source: impl Read) -> Result<(String, bool)> {
 }
 fn container(req: &Request) -> Result<Value> {
     let id = req.id.as_deref().ok_or(BAD)?;
-    let owner = owner(id)?;
-    let standalone = owner == "standalone";
-    if req.action == "logs" && (standalone || owner.starts_with("compose-")) {
+    owner(id)?;
+    if req.action == "logs" {
         let mut child = cli()
             .args(["logs", "--tail", "80", "--timestamps", id])
             .stdout(Stdio::piped())
@@ -398,14 +395,17 @@ fn container(req: &Request) -> Result<Value> {
         }
         return Ok(json!({"logs":format!("{logs}{extra}"),"truncated":cut||err_cut}));
     }
-    if !standalone {
-        return Err((403, "仅允许操作面板创建的独立容器"));
-    }
     match req.action.as_str() {
         "start" => perform(&["start", id], FAILED)?,
         "stop" => perform(&["stop", "-t", "8", id], FAILED)?,
         "restart" => perform(&["restart", "-t", "8", id], FAILED)?,
-        "remove" => perform(&["rm", "-v", id], (409, "请先停止容器"))?,
+        "remove" => {
+            if req.force == Some(true) {
+                perform(&["rm", "-f", "-v", id], FAILED)?
+            } else {
+                perform(&["rm", "-v", id], (409, "请先停止容器，或选择强制移除"))?
+            }
+        }
         _ => return Err(BAD),
     }
     Ok(Value::Null)

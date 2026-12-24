@@ -16,7 +16,9 @@ import {Component,Input,OnDestroy,OnInit,computed,signal} from '@angular/core'
 import {DatePipe} from '@angular/common'
 import {FormsModule} from '@angular/forms'
 
-interface ContainerSettings {env:string;image:string;memory:number;cpu:number;restart:string;port:number|null;container_port:number|null}
+interface PortSpec {ip:string;host:number;container:number;proto:'tcp'|'udp'}
+interface MountSpec {kind:'bind'|'volume';source:string;destination:string;readonly:boolean}
+interface ContainerSettings {name:string;image:string;state:string;memory:number;cpu:number;restart:string;env:string;ports:PortSpec[];mounts:MountSpec[];network_mode:string}
 interface Container {previous?:string;networks:string;id:string;name:string;image:string;state:string;status:string;ports:string;owner:string}
 interface Stats {Name:string;CPUPerc:string;MemUsage:string;MemPerc:string;NetIO:string;BlockIO:string;PIDs:string}
 interface Inventory {networks:string[];volumes:string[];containers:Container[];images:{image:string;size:string|null}[];projects:string[]}
@@ -41,13 +43,30 @@ export class Resources implements OnInit,OnDestroy{
   @Input() docker=false
   shell=false
   updateImage=false
+  editStart=true
+  editMountIndex=-1
   settings=signal<ContainerSettings|null>(null)
+  editingContainer=signal<Container|null>(null)
   containerSettings(c:Container){
-    this.shell=false;this.updateImage=false
-    this.act(async()=>this.settings.set(await this.call<ContainerSettings>('docker','settings',{id:c.id})))
+    if(c.owner.startsWith('compose-')){
+      this.closeContainer();this.tab='Compose';this.editProject(c.owner.slice(8));return
+    }
+    this.selected.set(null);this.shell=false;this.updateImage=false;this.editMountIndex=-1
+    this.act(async()=>{
+      const r=await this.call<ContainerSettings>('docker','settings',{id:c.id})
+      this.settings.set({...r,cpu:Number((r.cpu/100).toFixed(2))})
+      this.editStart=r.state==='running'
+      this.editingContainer.set(c)
+    })
   }
+  closeEdit(){this.settings.set(null);this.editingContainer.set(null);this.editMountIndex=-1;this.error.set('')}
+  addPort(s:ContainerSettings){s.ports.push({ip:'127.0.0.1',host:8080,container:80,proto:'tcp'})}
+  removePort(s:ContainerSettings,i:number){s.ports.splice(i,1)}
+  addMount(s:ContainerSettings){s.mounts.push({kind:'bind',source:'',destination:'/data',readonly:false})}
+  removeMount(s:ContainerSettings,i:number){if(this.editMountIndex===i)this.editMountIndex=-1;s.mounts.splice(i,1)}
+  pickMountDir(i:number,path:string){const s=this.settings();if(s?.mounts[i])s.mounts[i].source=path;this.editMountIndex=-1}
   predecessor(c:Container){
-    if(!c.previous||!c.name.startsWith('agc-'))return
+    if(!c.previous)return
     return this.data()?.containers.find(old=>old.id===c.previous&&old.state==='exited'&&old.name==='ag-old-'+old.id.slice(0,12))
   }
   async revert(c:Container){
@@ -60,11 +79,27 @@ export class Resources implements OnInit,OnDestroy{
   }
   async recreate(c:Container){
     const values=this.settings()
-    if(!values||!await this.dialogs.confirm('将停止并重建 '+c.name+'。新容器只继承挂载目录和命名卷，未挂载文件留在旧容器内。请先备份共享数据。'+(this.updateImage?'将重新拉取 '+values.image+'。':''),'确认重建？'))return
+    if(!values)return
+    const title=c.name===values.name.trim()?'保存容器配置？':'保存并重命名容器？'
+    if(!await this.dialogs.confirm('仅修改名称、CPU、内存或重启策略时将直接热更新；若变更镜像、环境变量、端口或挂载，将重建容器并在停止前保留旧副本为 ag-old 副本，挂载卷数据保留。',title))return
     this.act(async()=>{
-      const r=await this.call<{saved:string}>('docker','recreate',{id:c.id,env:values.env,rotate:this.updateImage,memory:values.memory,cpu:values.cpu,restart:values.restart,port:values.port,container_port:values.container_port})
-      this.closeContainer()
-      await this.afterContainerChange('已重建，旧容器保留为 '+r.saved+'。确认正常后可手动移除。')
+      const r=await this.call<{saved?:string;updated?:boolean}>('docker','recreate',{
+        id:c.id,name:values.name.trim(),image:values.image.trim(),env:values.env,rotate:this.updateImage,
+        memory:values.memory,cpu:Math.round(values.cpu*100),restart:values.restart,
+        ports:values.ports,mounts:values.mounts,start:this.editStart
+      })
+      this.closeEdit()
+      await this.afterContainerChange(r.saved?'已重建容器，旧容器保留为 '+r.saved+'。确认正常后可手动移除。':'容器配置已更新')
+    })
+  }
+  async removeContainer(c:Container){
+    const running=c.state==='running'
+    const extra=c.owner.startsWith('engine-')?'移除旧版数据库容器会影响「数据库」管理，已有命名卷会保留。':c.owner.startsWith('compose-')?'此容器属于 Compose 项目，建议在「Compose」页整体移除；仍要单独移除此容器？':'移除容器会一并清除匿名卷，挂载目录和命名卷会保留。'
+    const msg=(running?'容器正在运行，将先强制停止再移除。':'')+extra
+    if(!await this.dialogs.confirm(msg,'移除容器 '+c.name+'？'))return
+    this.act(async()=>{
+      await this.call('docker','remove',{id:c.id,force:running})
+      await this.afterContainerChange(c.name+' 已移除')
     })
   }
   private async afterContainerChange(message:string){
@@ -86,7 +121,7 @@ export class Resources implements OnInit,OnDestroy{
     const needle=this.logQuery.trim().toLowerCase(),body=this.logText()||''
     return needle?body.split('\n').filter(line=>line.toLowerCase().includes(needle)).join('\n'):body
   }
-  managed(c:Container){return c.owner==='standalone'||c.owner.startsWith('compose-')}
+  managed(_c:Container){return true}
   showContainer(c:Container,logs=false){
     this.selected.set(c);this.error.set('');this.logQuery='';this.logText.set(null)
     if(logs)this.readLogs(c)
