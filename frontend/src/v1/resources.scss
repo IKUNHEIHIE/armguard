@@ -18,6 +18,8 @@
 .connection b{display:block;overflow-wrap:anywhere;user-select:all;margin-top:4px;font:500 15px/1.55 monospace}
 .logview .inline,form .inline{margin-bottom:18px}
 .entry mat-progress-bar{margin-top:8px}
+.image-batch{margin:14px 0 6px}
+.image-pick{display:flex;align-items:center;gap:8px;min-width:0}
 .logview,.logview .connection,.logview .pair>*{min-width:0}
 .logview textarea{box-sizing:border-box}
 .logview .switch{max-width:100%;overflow-x:auto;flex-wrap:nowrap;overscroll-behavior-x:contain;scrollbar-width:thin}

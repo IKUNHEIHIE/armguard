@@ -15,7 +15,7 @@
 <article>
   <div class="title">
     <div class="switch" [class.docker-tabs]="docker">@for(t of tabs();track t){<button matButton="text" [attr.aria-pressed]="t===tab" [class.chosen]="t===tab" [disabled]="busy()" (click)="switchTo(t)">{{t}}</button>}</div>
-    @if(tab==='容器'||tab==='Compose'||canCreateDb){<mat-form-field class="search" appearance="outline" subscriptSizing="dynamic"><mat-label>筛选名称</mat-label><input matInput type="search" [(ngModel)]="query"></mat-form-field>}
+    @if(tab==='容器'||tab==='Compose'||tab==='镜像'||canCreateDb){<mat-form-field class="search" appearance="outline" subscriptSizing="dynamic"><mat-label>筛选名称</mat-label><input matInput type="search" [(ngModel)]="query"></mat-form-field>}
   </div>
   @if(docker){
     @if(tab==='资源监控'){
@@ -81,14 +81,28 @@
         <div class="inline">
           <mat-form-field class="grow" appearance="outline" subscriptSizing="dynamic"><mat-label>镜像地址</mat-label><input matInput [(ngModel)]="pullImage" placeholder="例如 nginx:alpine 或 registry.example.com/app:1.0"></mat-form-field>
           <button matButton="filled" (click)="operate('image','pull',pullImage.trim())" [disabled]="busy()||!pullImage.trim()">拉取镜像</button>
-        </div><p>显示本机镜像和推荐镜像。拉取新版本不会改变正在运行的容器。</p>
-        @for(i of inv.images;track i.image){
+        </div>
+        @if(inv.images.length){
+          <div class="inline toolbar image-batch">
+            <mat-checkbox [checked]="allImagesSelected" [indeterminate]="selectedImages.length>0&&!allImagesSelected" [disabled]="busy()||!filteredImages.length" (change)="selectAllImages()">全选</mat-checkbox>
+            <button matButton="text" [disabled]="busy()||!filteredImages.length" (click)="invertImages()">反选</button>
+            @if(selectedImages.length){
+              <small>已选 {{selectedImages.length}} / {{inv.images.length}}</small>
+              <button matButton="outlined" [disabled]="busy()" (click)="batchImages('pull')">批量拉取/更新 ({{selectedImages.length}})</button>
+              <button matButton="outlined" class="danger" [disabled]="busy()||!selectedLocalImages.length" (click)="batchImages('remove')">批量移除 ({{selectedLocalImages.length}})</button>
+              <button matButton="text" [disabled]="busy()" (click)="clearImages()">清空</button>
+            }
+          </div>
+        }
+        <p>显示本机镜像和推荐镜像。拉取新版本不会改变正在运行的容器。</p>
+        @for(i of filteredImages;track i.image){
           <div class="entry">
-            <b>{{i.image}}</b><span>{{i.size===null?'尚未拉取':i.size}}</span>
+            <div class="image-pick"><mat-checkbox [checked]="imageSelected(i.image)" [disabled]="busy()" (change)="toggleImage(i.image)" [aria-label]="'选择镜像 '+i.image"/>
+            <b>{{i.image}}</b></div><span>{{i.size===null?'尚未拉取':i.size}}</span>
             <div class="controls"><button matButton="outlined" (click)="operate('image','pull',i.image)" [disabled]="busy()">{{i.size===null?'拉取':'更新镜像'}}</button>
             @if(i.size!==null){<button matButton="outlined" (click)="tab='容器';openCreate(i.image)" [disabled]="busy()">创建容器</button><button matButton="text" class="danger" (click)="operate('image','remove',i.image)" [disabled]="busy()">移除</button>}</div>
           </div>
-        }
+        }@empty{@if(query){<ag-empty scene="search" heading="没有匹配的镜像" action="清除筛选" (proceed)="query=''"/>}}
       }@else{
         <p>粘贴或导入 Compose 文件，同一项目中的服务可通过服务名互访。删除项目保留命名卷。</p>
         @for(name of projects;track name){
@@ -107,11 +121,11 @@
     }
   }@else if(!canCreateDb){
     @if(!busy()&&!error()){
-      <ag-empty scene="database" [heading]="tab+' 尚未就绪'" [hint]="engine==='mysql'||engine==='postgres'?'旧版容器数据库依赖 Docker 服务。请先在应用商店确认 Docker 已启动，并在 Docker 页检查容器状态。':'请先在应用商店安装并启动 '+tab+'，就绪后即可创建或导入数据库。'" [action]="engine==='mysql'||engine==='postgres'?'检查 Docker':'前往应用商店'" (proceed)="openStore()"/>
+      <ag-empty scene="database" [heading]="tab+' 尚未就绪'" [hint]="'请先在应用商店安装并启动 '+tab+'，就绪后即可创建或导入数据库。'" action="前往应用商店" (proceed)="openStore()"/>
     }
   }@else{
     <div class="health"><b>{{stores().length}} 个数据库</b><span>{{counts.backups}} 份备份</span></div>
-    @if(version()){<p>{{tab}} {{version()}} · {{nativeDb?'APT 原生安装 · 仅本机连接':'独立数据卷 · 仅容器网络'}} · 实际库名带 ag_ 前缀</p>}
+    @if(version()){<p>{{tab}} {{version()}} · APT 原生安装 · 仅本机连接 · 实际库名带 ag_ 前缀</p>}
     <div class="inline">
       <mat-form-field class="grow" appearance="outline" subscriptSizing="dynamic"><mat-label>数据库名</mat-label><input matInput aria-label="数据库名" placeholder="例如 orders" [(ngModel)]="name" (keyup.enter)="!busy()&&dbValid&&createDb()" [disabled]="busy()"></mat-form-field>
       @if(engine!=='sqlite'){<mat-checkbox [disabled]="busy()" [(ngModel)]="withAccount">同时创建应用账号</mat-checkbox>}

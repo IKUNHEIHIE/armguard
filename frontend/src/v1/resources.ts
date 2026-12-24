@@ -11,7 +11,6 @@ import {MatFormFieldModule} from '@angular/material/form-field'
 import {Dialogs,PanelDialog} from './dialogs'
 import {MatButtonModule} from '@angular/material/button'
 import {MatProgressBarModule} from '@angular/material/progress-bar'
-import {managedModules} from './database-modules'
 import {Component,Input,OnDestroy,OnInit,computed,signal} from '@angular/core'
 import {DatePipe} from '@angular/common'
 import {FormsModule} from '@angular/forms'
@@ -27,7 +26,7 @@ interface Connection {login:string;database:string;password:string|null;exists:b
 interface Database {name:string;size:number;backups:Backup[]}
 interface Job {stage:string;detail:string}
 type Api=<T>(path:string,method?:string,body?:unknown)=>Promise<T>
-type Section='网络'|'数据卷'|'资源监控'|'容器'|'镜像'|'Compose'|'SQLite'|'MariaDB'|'PostgreSQL'|'MySQL（容器）'|'PostgreSQL（容器）'
+type Section='网络'|'数据卷'|'资源监控'|'容器'|'镜像'|'Compose'|'SQLite'|'MariaDB'|'PostgreSQL'
 @Component({
   selector:'ag-resources',standalone:true,imports:[TerminalSession,DirectoryPicker,MatMenuModule,MatCheckboxModule,DialogIcon,EmptyState,MatFormFieldModule,MatInputModule,PanelDialog,DatePipe,FormsModule,MatButtonModule,MatProgressBarModule],
   templateUrl:'./resources.html',styleUrl:'./resources.scss'
@@ -36,7 +35,7 @@ export class Resources implements OnInit,OnDestroy{
   private dialogs=inject(Dialogs)
   @Output() configure=new EventEmitter<'mariadb'|'pgsql'|'docker'>()
   get canCreateDb(){return !this.docker&&(this.tab==='SQLite'||!!this.version())}
-  openStore(){this.configure.emit(this.docker||this.engine==='mysql'||this.engine==='postgres'?'docker':this.engine==='sqlite'?'mariadb':this.engine)}
+  openStore(){this.configure.emit(this.docker?'docker':this.engine==='sqlite'?'mariadb':this.engine)}
   @Input({required:true}) api!:Api
   @Input() request!:(data:Blob,path:string)=>Promise<Response>
   @Input() token=''
@@ -216,17 +215,81 @@ export class Resources implements OnInit,OnDestroy{
   target=''
   query=''
   private disposed=false
-  get engine(): 'mariadb'|'pgsql'|'mysql'|'postgres'|'sqlite' {
+  selectedImages:string[]=[]
+  get filteredImages(){
+    const q=this.query.trim().toLowerCase(),list=this.data()?.images??[]
+    return q?list.filter(i=>i.image.toLowerCase().includes(q)):list
+  }
+  imageSelected(image:string){return this.selectedImages.includes(image)}
+  toggleImage(image:string){
+    this.selectedImages=this.imageSelected(image)?this.selectedImages.filter(x=>x!==image):[...this.selectedImages,image]
+  }
+  get allImagesSelected(){
+    const visible=this.filteredImages
+    return visible.length>0&&visible.every(i=>this.selectedImages.includes(i.image))
+  }
+  get selectedLocalImages(){
+    const local=new Set((this.data()?.images??[]).filter(i=>i.size!==null).map(i=>i.image))
+    return this.selectedImages.filter(img=>local.has(img))
+  }
+  selectAllImages(){
+    const visible=this.filteredImages.map(i=>i.image)
+    if(!visible.length)return
+    if(this.allImagesSelected){
+      const set=new Set(visible)
+      this.selectedImages=this.selectedImages.filter(x=>!set.has(x))
+    }else{
+      this.selectedImages=[...new Set([...this.selectedImages,...visible])]
+    }
+  }
+  invertImages(){
+    const visible=this.filteredImages.map(i=>i.image)
+    const current=new Set(this.selectedImages)
+    const next=new Set(this.selectedImages.filter(x=>!visible.includes(x)))
+    for(const img of visible)if(!current.has(img))next.add(img)
+    this.selectedImages=[...next]
+  }
+  clearImages(){this.selectedImages=[]}
+  async batchImages(action:'pull'|'remove'){
+    const targets=action==='remove'?this.selectedLocalImages:[...this.selectedImages]
+    if(!targets.length)return
+    const title=action==='remove'?'批量移除镜像':'批量拉取 / 更新镜像'
+    const msg=action==='remove'?'确认移除选中的 '+targets.length+' 个本地镜像？被容器引用的镜像将保留并提示失败。':'将依次拉取或更新选中的 '+targets.length+' 个镜像，不会改变正在运行的容器。'
+    if(!await this.dialogs.confirm(msg,title))return
+    this.act(async()=>{
+      const failed:string[]=[]
+      let ok=0
+      for(let i=0;i<targets.length;i++){
+        if(this.disposed)return
+        const image=targets[i]
+        this.notice.set((action==='remove'?'正在移除 ':'正在拉取 ')+(i+1)+' / '+targets.length+' · '+image)
+        try{
+          const r=await this.call<{task_id:number}|null>('image',action,{image})
+          if(r?.task_id)await this.wait(r.task_id)
+          ok++
+        }catch(e){
+          failed.push(image+'（'+(e instanceof Error?e.message:'失败')+'）')
+        }
+      }
+      await this.load()
+      const kept=new Set(failed.map(f=>f.split('（',1)[0]))
+      this.selectedImages=this.selectedImages.filter(img=>kept.has(img))
+      if(failed.length){
+        this.notice.set(ok?'已完成 '+ok+' 个镜像':'')
+        throw Error((ok?'已处理 '+ok+' 个，':'')+failed.length+' 个失败：'+failed.slice(0,3).join('；')+(failed.length>3?'…':''))
+      }
+      this.notice.set((action==='remove'?'已移除 ':'已拉取/更新 ')+ok+' 个镜像')
+    })
+  }
+  get engine(): 'mariadb'|'pgsql'|'sqlite' {
     switch(this.tab){
       case 'MariaDB':return 'mariadb'
       case 'PostgreSQL':return 'pgsql'
-      case 'MySQL（容器）':return 'mysql'
-      case 'PostgreSQL（容器）':return 'postgres'
       default:return 'sqlite'
     }
   }
   get nativeDb(){return this.engine==='mariadb'||this.engine==='pgsql'}
-  get isPostgres(){return this.engine==='postgres'||this.engine==='pgsql'}
+  get isPostgres(){return this.engine==='pgsql'}
   get counts(){return {total:this.data()?.containers.length??0,running:this.data()?.containers.filter(c=>c.state==='running').length??0,backups:this.stores().reduce((sum,s)=>sum+s.backups.length,0)}}
   get available(){return this.data()?.images.filter(i=>i.size!==null)??[]}
   get filtered(){return this.data()?.containers.filter(c=>(c.name+' '+c.image).toLowerCase().includes(this.query.toLowerCase()))??[]}
@@ -235,13 +298,7 @@ export class Resources implements OnInit,OnDestroy{
   get dbValid(){return this.engine==='sqlite'?/^[a-zA-Z0-9_-]{1,48}$/.test(this.name):this.valid}
   ngOnInit(){
     if(this.docker)this.tabs.set(['容器','镜像','Compose','数据卷','网络','资源监控'])
-    else managedModules(this.api).then(has=>{
-      if(this.disposed)return
-      const tabs:Section[]=['MariaDB','PostgreSQL','SQLite']
-      if(has('mysql'))tabs.push('MySQL（容器）')
-      if(has('postgres'))tabs.push('PostgreSQL（容器）')
-      this.tabs.set(tabs)
-    })
+    else this.tabs.set(['MariaDB','PostgreSQL','SQLite'])
     this.switchTo(this.docker?'容器':this.importPath?'SQLite':'MariaDB')
     if(!this.docker&&this.importPath){
       this.openTransfer()
@@ -258,14 +315,18 @@ export class Resources implements OnInit,OnDestroy{
   running(name:string){return this.project(name).some(c=>c.state==='running')}
   switchTo(tab:Section){
     if(this.busy())return
-    clearTimeout(this.timer);this.tab=tab;this.query='';this.name='';this.stores.set([]);this.version.set('')
+    clearTimeout(this.timer);this.tab=tab;this.query='';this.name='';this.selectedImages=[];this.stores.set([]);this.version.set('')
     this.refresh()
   }
   refresh(){if(this.tab==='资源监控'){this.sample();return}this.act(()=>this.load())}
   private async load(){
     if(this.disposed)return
     if(this.docker){
-      try{this.data.set(await this.call<Inventory>('docker','list'))}
+      try{
+        this.data.set(await this.call<Inventory>('docker','list'))
+        const valid=new Set((this.data()?.images??[]).map(i=>i.image))
+        this.selectedImages=this.selectedImages.filter(img=>valid.has(img))
+      }
       catch(e){this.data.set(null);throw e}
     }else if(this.engine==='sqlite'){
       const r=await this.api<{list:{db_name:string;size_bytes:number;backups:Backup[]}[]}>('/databases')
