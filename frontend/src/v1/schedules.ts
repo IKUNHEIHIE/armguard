@@ -79,12 +79,15 @@ export class Schedules implements OnInit,OnDestroy{
    })
    await this.refresh()
    if(!this.disposed&&this.preset&&this.loaded()){
-     const {engine,name}=this.preset
-     const plan=this.plans().find(p=>p.engine===engine&&p.name===name)
-     if(plan?.running||plan?.manual){this.notice.set('计划正在执行，完成后可编辑');return}
-     this.open(plan)
-     if(!plan){this.engine=engine;this.name=name;this.names.set(name?[name]:[])}
+     this.openFor(this.preset)
    }
+ }
+ openFor(preset:{engine:string;name:string}){
+   const {engine,name}=preset
+   const plan=this.plans().find(p=>p.engine===engine&&p.name===name)
+   if(plan?.running||plan?.manual){this.notice.set('计划正在执行，完成后可编辑');return}
+   this.open(plan)
+   if(!plan){this.engine=engine;this.name=name;this.names.set(name?[name]:[])}
  }
  ngOnDestroy(){this.disposed=true;clearTimeout(this.timer);this.generation++}
  async refresh(){

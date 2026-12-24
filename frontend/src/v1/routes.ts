@@ -3,7 +3,7 @@ import type {Routes} from '@angular/router'
 export const paths={
   '概览':'','监控':'monitor','文件':'files','网站':'websites',
   '应用商店':'store','Docker':'docker','数据库':'databases','终端':'terminal',
-  '任务':'tasks','日志':'logs','设置':'security','账户':'account'
+  '任务':'tasks','安全设置':'host-security','日志':'logs','设置':'security','账户':'account'
 } as const
 export type Tab=keyof typeof paths
 const pages=Object.keys(paths) as Tab[]

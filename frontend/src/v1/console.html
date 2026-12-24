@@ -173,7 +173,7 @@
           <section>
            <b><svg viewBox="0 0 24 24" aria-hidden="true"><path [attr.d]="icons['设置']"/></svg>管理员账户</b>
            <p>{{s.initial?'设置自己的密码，修改后需重新登录。':'已更换初始密码，可继续设置二次验证。'}}</p>
-           <button [matButton]="s.initial?'filled':'outlined'" [disabled]="busy()" (click)="open(s.initial?'账户':'设置')">{{s.initial?'修改初始密码':'安全设置'}}</button>
+           <button [matButton]="s.initial?'filled':'outlined'" [disabled]="busy()" (click)="open(s.initial?'账户':'设置')">{{s.initial?'修改初始密码':'面板设置'}}</button>
           </section>
           <section>
            <b><svg viewBox="0 0 24 24" aria-hidden="true"><path [attr.d]="icons['任务']"/></svg>面板备份</b>
@@ -379,17 +379,19 @@
       <div class="title">
         <h1>任务与备份</h1>
         <div class="switch" role="group" aria-label="任务与备份分类">
-          <button matButton="text" [class.chosen]="taskView==='schedules'" [attr.aria-pressed]="taskView==='schedules'" (click)="showTaskView('schedules')">定时备份</button>
-          <button matButton="text" [class.chosen]="taskView==='backups'" [attr.aria-pressed]="taskView==='backups'" (click)="showTaskView('backups')">备份与恢复</button>
+          <button matButton="text" [class.chosen]="taskView==='backups'" [attr.aria-pressed]="taskView==='backups'" (click)="showTaskView('backups')">备份与计划</button>
           <button matButton="text" [class.chosen]="taskView==='history'" [attr.aria-pressed]="taskView==='history'" (click)="showTaskView('history')">执行记录</button>
         </div>
       </div>
-      @if(taskView==='schedules'){@defer (on immediate){<ag-schedules [api]="webApi" [preset]="resourcePreset" (backups)="showTaskView('backups',$event)"/>}@error{<p class="alert">计划加载失败，请刷新后重试。</p>}}
-      @else if(taskView==='backups'){@defer (on immediate){<ag-backups [api]="webApi" [preset]="resourcePreset" (plan)="showTaskView('schedules',$event)"/>}@error{<p class="alert">备份页加载失败，请刷新后重试。</p>}}
+      @if(taskView==='backups'){@defer (on immediate){
+        <ag-schedules #schedulesView [api]="webApi" [preset]="resourcePreset" (backups)="backupsView.applyPreset($event)"/>
+        <ag-backups #backupsView [api]="webApi" [preset]="resourcePreset" (plan)="schedulesView.openFor($event)"/>
+      }@error{<p class="alert">备份与计划加载失败，请刷新后重试。</p>}}
       @else if(feed.failed()){<p class="alert">任务列表读取失败 <button matButton="text" (click)="feed.refresh()">重试</button></p>}
       @else if(feed.loaded()){@defer (on immediate){<ag-records [api]="webApi" [jobs]="feed.rows()"/>}@error{<p class="alert">记录加载失败，请刷新后重试。</p>}}
       @else if(!offline()){<mat-progress-bar mode="indeterminate" aria-label="正在读取任务"/>}
     }
+    @case('安全设置'){@defer (on immediate){<ag-host-security [api]="webApi"/>}@error{<p class="alert">安全设置加载失败，请刷新后重试。</p>}}
     @case('日志'){@defer (on immediate){<ag-records [api]="webApi" [audit]="true"/>}@error{<p class="alert">日志加载失败，请刷新后重试。</p>}}
     @case('设置'){@defer (on immediate){<ag-panel-settings [api]="webApi"/>}@error{<p class="alert">页面加载失败，请刷新后重试。</p>}}
     @case('账户'){

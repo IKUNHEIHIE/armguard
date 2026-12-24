@@ -109,6 +109,14 @@ export class Backups implements OnInit,OnDestroy{
    }
    this.refresh()
  }
+ applyPreset(preset:{engine:string;name:string}){
+   this.tab='local'
+   this.engine=(preset.engine in labels?preset.engine:'all') as Engine|'all'
+   this.query=preset.name
+   this.page=0
+   this.refresh()
+   requestAnimationFrame(()=>document.querySelector('ag-backups')?.scrollIntoView({behavior:'smooth',block:'start'}))
+ }
  ngOnDestroy(){this.disposed=true}
  async load(){
    const rows:Copy[]=[]

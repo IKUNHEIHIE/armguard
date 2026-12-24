@@ -1,4 +1,5 @@
-<div class="title">
+<div class="title backups-head">
+ <h2>备份版本与恢复</h2>
  <div class="switch">
   @for(t of sections;track t.key){
     <button matButton="text" [disabled]="busy()" [attr.aria-pressed]="tab===t.key" [class.chosen]="tab===t.key" (click)="select(t.key)">{{t.title}}</button>

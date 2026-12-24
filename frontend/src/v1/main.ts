@@ -36,8 +36,9 @@ import {TaskCenter} from './task-center'
 import {NavigationEnd,provideRouter,Router} from '@angular/router'
 import {routes,paths,pageAt,type Tab} from './routes'
 import {HostFiles} from './host'
+import {HostSecurity} from './host-security'
 @Component({
-  selector:'ag-console', standalone:true, imports:[TaskCenter,DialogIcon,EmptyState,HostFiles,Backups,Monitor,Notifications,PanelSettings,Store,FormsModule, DatePipe, TerminalView, Websites, Resources, MatCardModule, MatButtonModule, Schedules, MatToolbarModule, MatSidenavModule, MatFormFieldModule, MatInputModule, MatProgressBarModule, PanelDialog, Records],
+  selector:'ag-console', standalone:true, imports:[TaskCenter,DialogIcon,EmptyState,HostFiles,HostSecurity,Backups,Monitor,Notifications,PanelSettings,Store,FormsModule, DatePipe, TerminalView, Websites, Resources, MatCardModule, MatButtonModule, Schedules, MatToolbarModule, MatSidenavModule, MatFormFieldModule, MatInputModule, MatProgressBarModule, PanelDialog, Records],
   templateUrl:'./console.html'
 })
 class Console implements OnDestroy {
@@ -100,8 +101,9 @@ class Console implements OnDestroy {
     '数据库':'M4 6a8 3 0 1 0 16 0 8 3 0 1 0-16 0M4 6v12a8 3 0 1 0 16 0V6M4 12c0 4 16 4 16 0',
     '终端':'M3 4h18v16H3zM7 9l3 3-3 3M13 15h4',
     '任务':'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 7v5l4 2',
+    '安全设置':'M12 2 3 6v6q0 7 9 10 9-3 9-10V6zM8 12l3 3 5-6',
     '日志':'M5 2h10l4 4v16H5zM9 9h6M9 13h6M9 17h4',
-    '设置':'M12 2 3 6v6q0 7 9 10 9-3 9-10V6zM8 12l3 3 5-6',
+    '设置':'M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6',
     '账户':'M16 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0M4 21v-2c0-7 16-7 16 0v2'
   }
   readonly feed=new JobFeed(()=>this.api('/tasks'),()=>this.user()?.role==='admin',
@@ -187,7 +189,7 @@ class Console implements OnDestroy {
   private generation = 0
 
   get tabs(): Tab[] {
-    return this.user()?.role==='admin' ? ['概览','监控','文件','网站','应用商店','Docker','数据库','终端','任务','日志','设置','账户'] : ['概览','账户']
+    return this.user()?.role==='admin' ? ['概览','监控','文件','网站','应用商店','Docker','数据库','终端','任务','安全设置','日志','设置','账户'] : ['概览','账户']
   }
   get dirty() { return this.content!==this.saved || (!this.revision && !!this.name) }
   @HostListener('window:beforeunload',['$event'])
@@ -215,7 +217,7 @@ class Console implements OnDestroy {
   async api<T>(path:string,method='GET',body?:unknown):Promise<T>{
     const t=this.token
     let r:Response
-    try{r=await fetch('/api/v1'+path,{method,cache:'no-store',signal:AbortSignal.timeout(path==='/copies'||path==='/admin'&&['zip','copy','extract','remote_download','toolbox'].includes((body as {op?:string})?.op??'')||path==='/operations'||path.startsWith('/vault')||path==='/files/batch'||path.endsWith('/transfer')?270000:path==='/websites'||path==='/setup'||path==='/admin'?30000:10000),
+    try{r=await fetch('/api/v1'+path,{method,cache:'no-store',signal:AbortSignal.timeout(path==='/copies'||path==='/admin'&&['zip','copy','extract','remote_download','toolbox','security_fw','security_ssh'].includes((body as {op?:string})?.op??'')||path==='/operations'||path.startsWith('/vault')||path==='/files/batch'||path.endsWith('/transfer')?270000:path==='/websites'||path==='/setup'||path==='/admin'?30000:10000),
       headers:{'Content-Type':'application/json',...(t?{Authorization:'Bearer '+t}:{})},
       body:body===undefined?undefined:JSON.stringify(body)})}
     catch(e){
@@ -249,7 +251,7 @@ class Console implements OnDestroy {
       const target=pageAt(this.router.url)
       this.tab.set(this.tabs.includes(target)?target:'概览')
       this.hostDirectory='';this.workspaceSource='';this.bindPort=null
-      this.moduleTarget=undefined;this.resourcePreset=undefined;this.taskView=this.router.url.startsWith('/backups')?'backups':'schedules'
+      this.moduleTarget=undefined;this.resourcePreset=undefined;this.taskView='backups'
       this.syncPath(true)
       void this.feed.refresh()
       this.refresh(++this.generation)
@@ -346,7 +348,7 @@ class Console implements OnDestroy {
     '概览':'主机 资源 仪表盘 入门 设置向导 dashboard','监控':'CPU 内存 历史 告警规则','文件':'宿主机 上传 下载 编辑器 回收站 ZIP',
     '网站':'Nginx 域名 证书 SSL HTTPS','应用商店':'应用 安装 Nginx Docker MariaDB PostgreSQL PGSQL','Docker':'容器 网络 镜像 数据卷 Compose',
     '数据库':'MariaDB PostgreSQL SQLite SQL 迁移','终端':'SSH Shell',
-    '任务':'计划 定时 备份 恢复 副本 异地 迁入 迁移 执行记录','日志':'审计 操作记录','设置':'面板安全 二次验证 会话 账号 域名 端口 更新 DNS Swap 虚拟内存 时区 系统密码 内存盘 hosts 镜像源 APT 工具箱','账户':'密码 登录'
+    '任务':'计划 定时 备份 恢复 副本 异地 迁入 迁移 执行记录','安全设置':'防火墙 端口 规则 转发 禁ping SSH 密码 密钥 Root 账号 登录日志 Fail2ban 拉黑 安全','日志':'审计 操作记录','设置':'面板安全 二次验证 会话 账号 域名 端口 更新 DNS Swap 虚拟内存 时区 系统密码 内存盘 hosts 镜像源 APT 工具箱','账户':'密码 登录'
   }
   get matches(){
     const q=this.searchText.trim().toLowerCase()
@@ -372,16 +374,16 @@ class Console implements OnDestroy {
   workspaceSource=''
   hostDirectory=''
   isDatabase(name:string){return /\.(db|sqlite|sqlite3)$/i.test(name)}
-  taskView:'schedules'|'backups'|'history'='schedules'
+  taskView:'backups'|'history'='backups'
   resourcePreset?:{engine:string;name:string}
   moduleTarget?:ModuleName
   openStore(name:ModuleName){
     this.open('应用商店',null,'',undefined,name)
   }
-  openTasks(view:'schedules'|'backups'|'history',preset?:{engine:string;name:string}){
+  openTasks(view:'backups'|'history',preset?:{engine:string;name:string}){
     this.open('任务',null,'',preset,undefined,view)
   }
-  open(t:Tab,port:number|null=null,directory='',preset?:{engine:string;name:string},moduleTarget?:ModuleName,view:'schedules'|'backups'|'history'='schedules'){
+  open(t:Tab,port:number|null=null,directory='',preset?:{engine:string;name:string},moduleTarget?:ModuleName,view:'backups'|'history'='backups'){
     if(!this.tabs.includes(t))return
     this.act(async()=>{
       if(t!=='文件'&&!await this.leaveHost()){this.syncPath(true);return}
@@ -398,7 +400,7 @@ class Console implements OnDestroy {
       if(t==='概览'&&this.guide())void this.inspectSetup()
     })
   }
-  showTaskView(view:'schedules'|'backups'|'history',preset?:{engine:string;name:string}){
+  showTaskView(view:'backups'|'history',preset?:{engine:string;name:string}){
     this.taskView=view;this.resourcePreset=preset
     if(view==='history')void this.feed.refresh()
     clearTimeout(this.refreshTimer)

@@ -353,6 +353,8 @@ pub async fn admin(
         "modules"
             | "panel_access"
             | "toolbox"
+            | "security_fw"
+            | "security_ssh"
             | "remote_download"
             | "panel_update"
             | "panel_release"
@@ -394,18 +396,25 @@ pub async fn admin(
         req.op.as_str(),
         "remote_download" | "copy" | "zip" | "extract"
     ) || (req.op == "toolbox" && matches!(req.scope.as_str(), "swap" | "mirror") && req.name != "read")
+        || (req.op == "security_fw" && matches!(req.name.as_str(), "install" | "toggle" | "forward_save"))
+        || (req.op == "security_ssh" && matches!(req.name.as_str(), "f2b_install" | "f2b_toggle"))
     {
         235
     } else {
         25
     };
-    let is_toolbox_read =
-        req.op == "toolbox" && matches!(req.name.as_str(), "read" | "test" | "bench");
+    let is_read_only = (req.op == "toolbox" && matches!(req.name.as_str(), "read" | "test" | "bench"))
+        || (req.op == "security_fw" && req.name == "read")
+        || (req.op == "security_ssh"
+            && matches!(
+                req.name.as_str(),
+                "read" | "accounts" | "account_keys_read" | "root_key_read" | "logs" | "f2b_logs"
+            ));
     let result = tokio::task::spawn_blocking(move || send("ARMGUARD_ADMIN_SOCKET", &req, wait))
         .await
         .map_err(Error::internal)?;
     if !(action == "host_panel_access" && label.starts_with("read:"))
-        && !is_toolbox_read
+        && !is_read_only
         && !matches!(
             action.as_str(),
             "host_update_status"

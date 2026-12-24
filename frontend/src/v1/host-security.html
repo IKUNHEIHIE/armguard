@@ -1,0 +1,645 @@
+<div class="title">
+  <h1>安全设置</h1>
+  <div class="switch" role="group" aria-label="安全设置分类">
+    <button matButton="text" [class.chosen]="section()==='firewall'" [attr.aria-pressed]="section()==='firewall'" (click)="switchSection('firewall')">系统防火墙</button>
+    <button matButton="text" [class.chosen]="section()==='ssh'" [attr.aria-pressed]="section()==='ssh'" (click)="switchSection('ssh')">SSH 管理</button>
+  </div>
+</div>
+
+@if(busy()){<mat-progress-bar mode="indeterminate" aria-label="正在同步安全配置"/>}
+@if(error()){<p class="alert" role="alert">{{error()}}</p>}
+@if(notice()){<p class="notice" role="status">{{notice()}}</p>}
+
+@if(section()==='firewall'){
+  @if(fw();as f){
+    @if(!f.installed){
+      <article class="install-banner">
+        <div>
+          <b>尚未安装防火墙组件（nftables）</b>
+          <p>ArmGuard 使用 Linux 原生 nftables 独立表管理端口规则与端口转发，不会干扰 Docker 容器网络。</p>
+        </div>
+        <button matButton="filled" [disabled]="busy()" (click)="installFirewall()">一键安装 nftables</button>
+      </article>
+    }
+
+    <article class="fw-bar">
+      <div class="fw-toggles">
+        <div class="toggle-unit">
+          <span>防火墙开关</span>
+          <mat-slide-toggle [checked]="f.enabled" [disabled]="busy()" (change)="toggleFirewall($event.checked)" aria-label="防火墙开关"/>
+          <em class="pill" [class.on]="f.enabled">{{f.enabled?'已开启':'未开启'}}</em>
+        </div>
+        <span class="v-sep" aria-hidden="true"></span>
+        <div class="toggle-unit">
+          <span>禁 ping</span>
+          <mat-slide-toggle [checked]="f.block_ping" [disabled]="busy()" (change)="togglePing($event.checked)" aria-label="禁ping开关"/>
+          <em class="pill" [class.warn]="f.block_ping">{{f.block_ping?'已禁 ping':'允许 ping'}}</em>
+        </div>
+      </div>
+      <div class="fw-actions">
+        <small class="hint-chip">当前 SSH 端口：<b>{{f.ssh_port}}</b></small>
+        <button matButton="outlined" [disabled]="busy()||!f.installed" (click)="syncFirewall()">同步规则</button>
+        <button matButton="text" [disabled]="busy()" (click)="loadFirewall()">刷新</button>
+      </div>
+    </article>
+
+    <div class="subbar">
+      <div class="switch" role="group" aria-label="防火墙功能">
+        <button matButton="text" [class.chosen]="fwTab()==='rules'" [attr.aria-pressed]="fwTab()==='rules'" (click)="fwTab.set('rules')">端口规则 ({{f.rules.length}})</button>
+        <button matButton="text" [class.chosen]="fwTab()==='forwards'" [attr.aria-pressed]="fwTab()==='forwards'" (click)="fwTab.set('forwards')">端口转发 ({{f.forwards.length}})</button>
+      </div>
+      @if(fwTab()==='rules'){
+        <div class="inline">
+          <mat-form-field appearance="outline" subscriptSizing="dynamic" class="search-box">
+            <mat-label>搜索端口、IP 或备注</mat-label>
+            <input matInput type="search" [ngModel]="ruleFilter()" (ngModelChange)="ruleFilter.set($event)">
+          </mat-form-field>
+          @if(selectedRules().length){
+            <button matButton="outlined" class="danger-btn" [disabled]="busy()" (click)="deleteRules(selectedRules())">批量删除 ({{selectedRules().length}})</button>
+          }
+          <button matButton="filled" [disabled]="busy()" (click)="openRuleModal()">添加端口规则</button>
+        </div>
+      }@else{
+        <div class="inline">
+          <mat-form-field appearance="outline" subscriptSizing="dynamic" class="search-box">
+            <mat-label>搜索端口、目标 IP 或备注</mat-label>
+            <input matInput type="search" [ngModel]="forwardFilter()" (ngModelChange)="forwardFilter.set($event)">
+          </mat-form-field>
+          <button matButton="filled" [disabled]="busy()" (click)="openForwardModal()">添加端口转发</button>
+        </div>
+      }
+    </div>
+
+    @if(fwTab()==='rules'){
+      <article class="table-card">
+        @if(filteredRules().length){
+          <div class="table-scroll">
+            <table class="ag-table">
+              <thead>
+                <tr>
+                  <th class="col-check"><mat-checkbox [checked]="allRulesSelected()" [indeterminate]="selectedRules().length>0&&!allRulesSelected()" (change)="toggleSelectAllRules($event.checked)" aria-label="全选规则"/></th>
+                  <th>协议</th><th>端口</th><th>策略</th><th>方向</th><th>来源</th><th>备注</th><th class="col-act">操作</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for(r of filteredRules();track r.id){
+                  <tr>
+                    <td class="col-check"><mat-checkbox [checked]="selectedRules().includes(r.id)" (change)="toggleSelectRule(r.id)" [attr.aria-label]="'选择规则 '+r.ports"/></td>
+                    <td><span class="proto-tag">{{r.protocol.toUpperCase()}}</span></td>
+                    <td class="mono"><b>{{r.ports==='all'?'全部端口':r.ports}}</b></td>
+                    <td><span class="pill" [class.on]="r.strategy==='allow'" [class.bad]="r.strategy==='deny'">{{r.strategy==='allow'?'放行':'拒绝'}}</span></td>
+                    <td>{{r.direction==='in'?'入站':'出站'}}</td>
+                    <td class="mono">{{r.source==='all'?'所有IP':r.source}}</td>
+                    <td class="muted">{{r.remark||'—'}}</td>
+                    <td class="col-act">
+                      <button matButton="text" [disabled]="busy()" (click)="openRuleModal(r)">修改</button>
+                      <button matButton="text" class="danger-btn" [disabled]="busy()" (click)="deleteRules([r.id])">删除</button>
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        }@else{
+          <ag-empty scene="records" [heading]="ruleFilter()?'没有匹配的端口规则':'暂无端口规则'" [hint]="ruleFilter()?'试试更换端口或备注关键词':'点击右上角「添加端口规则」放行或限制指定端口。'"/>
+        }
+      </article>
+    }@else{
+      <article class="table-card">
+        @if(filteredForwards().length){
+          <div class="table-scroll">
+            <table class="ag-table">
+              <thead>
+                <tr><th>协议</th><th>源端口</th><th>目标 IP</th><th>目标端口</th><th>类型</th><th>备注</th><th class="col-act">操作</th></tr>
+              </thead>
+              <tbody>
+                @for(fwd of filteredForwards();track fwd.id){
+                  <tr>
+                    <td><span class="proto-tag">{{fwd.protocol.toUpperCase()}}</span></td>
+                    <td class="mono"><b>{{fwd.src_port}}</b></td>
+                    <td class="mono">{{fwd.dst_ip}}</td>
+                    <td class="mono"><b>{{fwd.dst_port}}</b></td>
+                    <td><span class="pill" [class.on]="fwd.dst_ip==='127.0.0.1'" [class.info]="fwd.dst_ip!=='127.0.0.1'">{{fwd.dst_ip==='127.0.0.1'?'本机转发':'远程转发'}}</span></td>
+                    <td class="muted">{{fwd.remark||'—'}}</td>
+                    <td class="col-act">
+                      <button matButton="text" [disabled]="busy()" (click)="openForwardModal(fwd)">修改</button>
+                      <button matButton="text" class="danger-btn" [disabled]="busy()" (click)="deleteForward(fwd)">删除</button>
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        }@else{
+          <ag-empty scene="web" [heading]="forwardFilter()?'没有匹配的转发规则':'暂无端口转发规则'" [hint]="forwardFilter()?'请检查搜索关键词':'可将本机端口流量转发至本机其他端口（127.0.0.1）或远程服务器。'"/>
+        }
+      </article>
+    }
+  }
+}
+
+@if(section()==='ssh'){
+  @if(ssh();as s){
+    <section class="ssh-hero">
+      <article class="ssh-svc-card">
+        <div class="svc-head">
+          <div>
+            <h2>SSH 服务</h2>
+            <span class="pill" [class.on]="s.running" [class.bad]="!s.running">{{s.running?'SSH 服务已启用':'SSH 服务已停止'}}</span>
+          </div>
+          <mat-slide-toggle [checked]="s.running" [disabled]="busy()" (change)="toggleSshService($event.checked)" aria-label="SSH服务开关"/>
+        </div>
+        <div class="svc-foot">
+          <small>当前状态：<b>{{s.running?'运行中':'已停止'}}</b> · 端口 <b class="mono">{{s.port}}</b></small>
+          <div class="inline">
+            <button matButton="outlined" [disabled]="busy()" (click)="restartSshService()">重启</button>
+            <button matButton="text" [disabled]="busy()" (click)="loadSsh()">刷新</button>
+          </div>
+        </div>
+      </article>
+
+      <article class="ssh-stat-card">
+        <div class="kpi-pair">
+          <div class="kpi ok">
+            <strong>{{s.stats.week.success}}</strong>
+            <small>SSH 成功登录 (7天)</small>
+          </div>
+          <div class="kpi fail">
+            <strong>{{s.stats.week.failed}}</strong>
+            <small>SSH 失败尝试 (7天)</small>
+          </div>
+        </div>
+        <div class="stat-bars">
+          @for(row of [{label:'今日',v:s.stats.today},{label:'昨日',v:s.stats.yesterday},{label:'7天',v:s.stats.week}];track row.label){
+            @let pct = statBar(row.v);
+            <div class="bar-row">
+              <span class="bar-label">{{row.label}}</span>
+              <div class="bar-track" [title]="'成功 '+row.v.success+' / 失败 '+row.v.failed">
+                @if(pct.ok){<span class="seg-ok" [style.width.%]="pct.ok"></span>}
+                @if(pct.fail){<span class="seg-fail" [style.width.%]="pct.fail"></span>}
+              </div>
+              <span class="bar-nums"><b class="num-ok">{{row.v.success}}</b><b class="num-fail">{{row.v.failed}}</b></span>
+            </div>
+          }
+        </div>
+      </article>
+    </section>
+
+    <div class="subbar">
+      <div class="switch" role="group" aria-label="SSH管理视图">
+        <button matButton="text" [class.chosen]="sshTab()==='basic'" [attr.aria-pressed]="sshTab()==='basic'" (click)="switchSshTab('basic')">基础设置</button>
+        <button matButton="text" [class.chosen]="sshTab()==='accounts'" [attr.aria-pressed]="sshTab()==='accounts'" (click)="switchSshTab('accounts')">SSH 系统账号管理</button>
+        <button matButton="text" [class.chosen]="sshTab()==='logs'" [attr.aria-pressed]="sshTab()==='logs'" (click)="switchSshTab('logs')">SSH 登录日志</button>
+      </div>
+    </div>
+
+    @if(sshTab()==='basic'){
+      <div class="ssh-cards">
+        <article class="sec-card">
+          <h3>SSH 基础设置</h3>
+          <div class="setting-row">
+            <div>
+              <b>SSH 密码登录</b>
+              <small>允许使用账号密码进行 SSH 远程登录</small>
+            </div>
+            <mat-slide-toggle [checked]="s.password_auth" [disabled]="busy()" (change)="updateSshToggle('password_auth',$event.checked)" aria-label="SSH密码登录"/>
+          </div>
+          <div class="setting-row">
+            <div>
+              <b>SSH 密钥登录</b>
+              <small>允许使用 SSH 公私钥进行免密安全登录</small>
+            </div>
+            <mat-slide-toggle [checked]="s.pubkey_auth" [disabled]="busy()" (change)="updateSshToggle('pubkey_auth',$event.checked)" aria-label="SSH密钥登录"/>
+          </div>
+          <div class="setting-block">
+            <label>SSH 端口</label>
+            <div class="input-row">
+              <mat-form-field appearance="outline" subscriptSizing="dynamic" class="port-field">
+                <input matInput type="number" min="1" max="65535" [(ngModel)]="sshPortInput" aria-label="SSH端口">
+                <button matIconSuffix matIconButton type="button" title="随机生成高位端口" aria-label="随机端口" (click)="randomSshPort()">
+                  <svg viewBox="0 0 24 24" class="mini-ico" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36M21 3v6h-6"/></svg>
+                </button>
+              </mat-form-field>
+              <button matButton="filled" [disabled]="busy()" (click)="saveSshPort()">保存</button>
+              <small class="hint">当前 SSH 协议所使用的端口，默认为 22；修改后自动同步防火墙与 Fail2ban 规则</small>
+            </div>
+          </div>
+        </article>
+
+        <article class="sec-card">
+          <h3>Root 设置</h3>
+          <div class="setting-block">
+            <label>Root 密码登录设置</label>
+            <div class="input-row">
+              <mat-form-field appearance="outline" subscriptSizing="dynamic" class="policy-field">
+                <select matNativeControl [(ngModel)]="rootPolicy" aria-label="Root登录策略">
+                  <option value="yes">yes - 可密码和密钥登录</option>
+                  <option value="prohibit-password">prohibit-password - 仅允许密钥登录</option>
+                  <option value="no">no - 禁止 Root 登录</option>
+                </select>
+              </mat-form-field>
+              <button matButton="outlined" [disabled]="busy()||rootPolicy===s.permit_root" (click)="saveRootPolicy()">保存策略</button>
+            </div>
+          </div>
+
+          <div class="setting-block">
+            <label>Root 密码</label>
+            <div class="input-row">
+              <mat-form-field appearance="outline" subscriptSizing="dynamic" class="pwd-field">
+                <input matInput [type]="revealRootPwd?'text':'password'" placeholder="请输入新密码" autocomplete="new-password" [(ngModel)]="rootPassword" aria-label="Root新密码">
+                <button matIconSuffix matIconButton type="button" title="生成随机强密码" aria-label="生成随机密码" (click)="fillRootPassword()">
+                  <svg viewBox="0 0 24 24" class="mini-ico" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36M21 3v6h-6"/></svg>
+                </button>
+              </mat-form-field>
+              <button matButton="filled" [disabled]="busy()||!rootPassword" (click)="resetRootPassword()">重置</button>
+              <small class="hint">建议使用复杂度高的密码，修改后请及时保存，刷新页面会清空密码框</small>
+            </div>
+            @let st = passwordStrength(rootPassword);
+            <span class="strength-tag" [attr.data-level]="st.level">{{st.text}}</span>
+          </div>
+
+          <div class="setting-block">
+            <label>Root 密钥</label>
+            <div class="input-row">
+              <button matButton="filled" [disabled]="busy()" (click)="openRootKeyModal()">{{s.has_root_key?'查看密钥':'生成密钥'}}</button>
+              <button matButton="outlined" [disabled]="busy()||!s.has_root_key" (click)="downloadRootKey()">下载私钥</button>
+              <small class="hint">推荐使用密钥登录并关闭密码认证，安全性更高</small>
+            </div>
+          </div>
+        </article>
+
+        <article class="sec-card">
+          <h3>安全功能</h3>
+          <div class="setting-block">
+            <label>SSH 安全防护（Fail2ban）</label>
+            <div class="input-row">
+              @if(s.fail2ban.installed){
+                <mat-slide-toggle [checked]="s.fail2ban.running" [disabled]="busy()" (change)="toggleFail2ban($event.checked)" aria-label="SSH安全防护开关"/>
+                <button matButton="filled" [disabled]="busy()" (click)="openF2bConfig()">配置</button>
+                <button matButton="outlined" [disabled]="busy()" (click)="openF2bLogs()">封禁与日志 ({{s.fail2ban.currently_banned}})</button>
+              }@else{
+                <button matButton="filled" [disabled]="busy()" (click)="installFail2ban()">安装并启用 Fail2ban</button>
+              }
+              <small class="hint">结合 Fail2ban 自动拦截恶意 IP 的暴力破解行为（默认 {{s.fail2ban.maxretry}} 次失败封禁 {{s.fail2ban.bantime}} 秒）</small>
+            </div>
+          </div>
+        </article>
+      </div>
+    }
+
+    @if(sshTab()==='accounts'){
+      <article class="table-card">
+        <div class="card-bar">
+          <div>
+            <h3>系统登录账号</h3>
+            <small>管理可登录 SSH 的 Linux 系统用户公钥、密码与账号锁定状态</small>
+          </div>
+          <button matButton="outlined" [disabled]="busy()" (click)="loadAccounts()">刷新列表</button>
+        </div>
+        @if(accounts().length){
+          <div class="table-scroll">
+            <table class="ag-table">
+              <thead>
+                <tr><th>用户名</th><th>UID</th><th>主目录</th><th>Shell</th><th>已配置公钥</th><th>状态</th><th class="col-act">操作</th></tr>
+              </thead>
+              <tbody>
+                @for(a of accounts();track a.name){
+                  <tr>
+                    <td class="mono"><b>{{a.name}}</b></td>
+                    <td class="mono">{{a.uid}}</td>
+                    <td class="mono">{{a.home}}</td>
+                    <td class="mono muted">{{a.shell}}</td>
+                    <td><span class="pill info">{{a.keys_count}} 个公钥</span></td>
+                    <td><span class="pill" [class.on]="!a.locked" [class.bad]="a.locked">{{a.locked?'已锁定':'正常'}}</span></td>
+                    <td class="col-act">
+                      <button matButton="text" [disabled]="busy()" (click)="openAccountKeys(a.name)">管理公钥</button>
+                      <button matButton="text" [disabled]="busy()" (click)="openAccountPwd(a.name)">重置密码</button>
+                      @if(a.uid!==0){
+                        <button matButton="text" [class.danger-btn]="!a.locked" [disabled]="busy()" (click)="toggleLockAccount(a)">{{a.locked?'解锁':'锁定'}}</button>
+                      }
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        }@else{
+          <ag-empty scene="person" heading="未读取到系统账号" hint="点击右上角刷新重试。"/>
+        }
+      </article>
+    }
+
+    @if(sshTab()==='logs'){
+      <article class="table-card">
+        <div class="log-filters">
+          <div class="switch" role="group" aria-label="登录结果筛选">
+            <button matButton="text" [class.chosen]="logStatus()==='all'" (click)="setLogStatus('all')">全部</button>
+            <button matButton="text" [class.chosen]="logStatus()==='success'" (click)="setLogStatus('success')">成功</button>
+            <button matButton="text" [class.chosen]="logStatus()==='failed'" (click)="setLogStatus('failed')">失败</button>
+          </div>
+          <div class="inline">
+            <mat-form-field appearance="outline" subscriptSizing="dynamic" class="days-field">
+              <mat-label>时间范围</mat-label>
+              <select matNativeControl [ngModel]="logDays()" (ngModelChange)="setLogDays(+$event)">
+                <option [value]="1">近 24 小时</option>
+                <option [value]="7">近 7 天</option>
+                <option [value]="30">近 30 天</option>
+              </select>
+            </mat-form-field>
+            <mat-form-field appearance="outline" subscriptSizing="dynamic" class="search-box">
+              <mat-label>搜索 IP、用户或认证方式</mat-label>
+              <input matInput type="search" [(ngModel)]="logQuery" (keydown.enter)="loadLogs()">
+            </mat-form-field>
+            <button matButton="outlined" [disabled]="busy()" (click)="loadLogs()">查询</button>
+          </div>
+        </div>
+
+        @if(logs().length){
+          <div class="table-scroll">
+            <table class="ag-table">
+              <thead>
+                <tr><th>时间</th><th>状态</th><th>用户名</th><th>来源 IP</th><th>源端口</th><th>认证方式</th><th class="col-act">操作</th></tr>
+              </thead>
+              <tbody>
+                @for(l of pagedLogs();track $index){
+                  <tr>
+                    <td class="mono">{{l.time}}</td>
+                    <td><span class="pill" [class.on]="l.status==='success'" [class.bad]="l.status==='failed'">{{l.status==='success'?'成功':'失败'}}</span></td>
+                    <td class="mono"><b>{{l.user}}</b></td>
+                    <td class="mono">{{l.ip}}</td>
+                    <td class="mono muted">{{l.port||'—'}}</td>
+                    <td class="muted">{{l.method}}</td>
+                    <td class="col-act">
+                      <button matButton="text" class="danger-btn" [disabled]="busy()" (click)="blockIpFromLog(l.ip)">拉黑 IP</button>
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+          <mat-paginator [length]="logs().length" [pageIndex]="logPage" [pageSize]="logPageSize" [pageSizeOptions]="[15,30,50]" (page)="changeLogPage($event)"/>
+        }@else{
+          <ag-empty scene="search" heading="暂无符合条件的 SSH 登录记录" hint="可调整时间范围或清空筛选条件后重新查询。"/>
+        }
+      </article>
+    }
+  }
+}
+
+<!-- Port Rule Modal -->
+@if(ruleModal();as form){
+  <ng-template [agDialog]="form.id?'修改端口规则':'添加端口规则'" width="520px" [pending]="busy()" (dismissed)="ruleModal.set(null)">
+    <form class="sec-dialog" (ngSubmit)="saveRule()">
+      <h2><ag-dialog-icon kind="security"/>{{form.id?'修改端口规则':'添加端口规则'}}</h2>
+      <div class="dialog-grid">
+        <mat-form-field appearance="outline" subscriptSizing="dynamic">
+          <mat-label>协议</mat-label>
+          <select matNativeControl name="protocol" [(ngModel)]="form.protocol">
+            <option value="tcp">TCP</option>
+            <option value="udp">UDP</option>
+            <option value="tcp/udp">TCP/UDP</option>
+          </select>
+        </mat-form-field>
+        <mat-form-field appearance="outline" subscriptSizing="dynamic">
+          <mat-label>端口 *</mat-label>
+          <input matInput required name="ports" [(ngModel)]="form.ports" placeholder="如 25565 或 80,88,90-99">
+        </mat-form-field>
+        <mat-form-field appearance="outline" subscriptSizing="dynamic">
+          <mat-label>来源</mat-label>
+          <select matNativeControl name="sourceMode" [(ngModel)]="form.sourceMode">
+            <option value="all">所有IP</option>
+            <option value="custom">指定IP</option>
+          </select>
+        </mat-form-field>
+        <mat-form-field appearance="outline" subscriptSizing="dynamic">
+          <mat-label>策略</mat-label>
+          <select matNativeControl name="strategy" [(ngModel)]="form.strategy">
+            <option value="allow">放行</option>
+            <option value="deny">拒绝</option>
+          </select>
+        </mat-form-field>
+      </div>
+      @if(form.sourceMode==='custom'){
+        <mat-form-field appearance="outline" subscriptSizing="dynamic">
+          <mat-label>指定 IP 地址或 CIDR 网段 *</mat-label>
+          <input matInput required name="sourceIp" [(ngModel)]="form.sourceIp" placeholder="支持 IPv4/IPv6/CIDR，多个用逗号分隔，如 1.2.3.4,10.0.0.0/8">
+        </mat-form-field>
+      }
+      <div class="dialog-grid">
+        <mat-form-field appearance="outline" subscriptSizing="dynamic">
+          <mat-label>方向</mat-label>
+          <select matNativeControl name="direction" [(ngModel)]="form.direction">
+            <option value="in">入站(默认)</option>
+            <option value="out">出站</option>
+          </select>
+        </mat-form-field>
+        <mat-form-field appearance="outline" subscriptSizing="dynamic">
+          <mat-label>备注</mat-label>
+          <input matInput name="remark" [(ngModel)]="form.remark" placeholder="请填写备注，可为空" maxlength="80">
+        </mat-form-field>
+      </div>
+      <ul class="dialog-tips">
+        <li>支持添加多个端口，如：<code>80,88</code></li>
+        <li>支持添加多个端口范围，如：<code>80,88,90-99,110-120</code>（拉黑指定 IP 全部端口可填 <code>all</code>）</li>
+        <li>默认配置下防火墙无法管理 Docker 容器端口</li>
+        <li>规则保存在独立 nftables 表中并自动持久化，不会清空容器网络规则</li>
+      </ul>
+      @if(error()){<p class="alert">{{error()}}</p>}
+      <div class="controls">
+        <button matButton="outlined" type="button" [disabled]="busy()" (click)="ruleModal.set(null)">取消</button>
+        <button matButton="filled" [disabled]="busy()||!form.ports.trim()">确定</button>
+      </div>
+    </form>
+  </ng-template>
+}
+
+<!-- Port Forward Modal -->
+@if(forwardModal();as form){
+  <ng-template [agDialog]="form.id?'修改端口转发规则':'添加端口转发规则'" width="500px" [pending]="busy()" (dismissed)="forwardModal.set(null)">
+    <form class="sec-dialog" (ngSubmit)="saveForward()">
+      <h2><ag-dialog-icon kind="website"/>{{form.id?'修改端口转发规则':'添加端口转发规则'}}</h2>
+      <div class="dialog-grid">
+        <mat-form-field appearance="outline" subscriptSizing="dynamic">
+          <mat-label>协议</mat-label>
+          <select matNativeControl name="protocol" [(ngModel)]="form.protocol">
+            <option value="tcp">TCP</option>
+            <option value="udp">UDP</option>
+            <option value="tcp/udp">TCP/UDP</option>
+          </select>
+        </mat-form-field>
+        <mat-form-field appearance="outline" subscriptSizing="dynamic">
+          <mat-label>源端口 *</mat-label>
+          <input matInput required type="number" min="1" max="65535" name="src_port" [(ngModel)]="form.src_port" placeholder="请输入源端口">
+        </mat-form-field>
+        <mat-form-field appearance="outline" subscriptSizing="dynamic">
+          <mat-label>目标 IP</mat-label>
+          <input matInput name="dst_ip" [(ngModel)]="form.dst_ip" placeholder="请输入目标 IP 地址（留空为本机）">
+        </mat-form-field>
+        <mat-form-field appearance="outline" subscriptSizing="dynamic">
+          <mat-label>目标端口 *</mat-label>
+          <input matInput required type="number" min="1" max="65535" name="dst_port" [(ngModel)]="form.dst_port" placeholder="请输入目标端口">
+        </mat-form-field>
+      </div>
+      <mat-form-field appearance="outline" subscriptSizing="dynamic">
+        <mat-label>备注</mat-label>
+        <input matInput name="remark" [(ngModel)]="form.remark" placeholder="可为空" maxlength="80">
+      </mat-form-field>
+      <ul class="dialog-tips">
+        <li>如果是本机端口转发，目标 IP 为：<code>127.0.0.1</code></li>
+        <li>如果目标 IP 不填写，默认则为本机端口转发！</li>
+        <li>远程端口转发将自动启用 IPv4 转发并配置 NAT 伪装规则</li>
+      </ul>
+      @if(error()){<p class="alert">{{error()}}</p>}
+      <div class="controls">
+        <button matButton="outlined" type="button" [disabled]="busy()" (click)="forwardModal.set(null)">取消</button>
+        <button matButton="filled" [disabled]="busy()||!form.src_port||!form.dst_port">确定</button>
+      </div>
+    </form>
+  </ng-template>
+}
+
+<!-- Root SSH Key Modal -->
+@if(rootKeyModal();as rk){
+  <ng-template agDialog="Root SSH 密钥" width="580px" [pending]="busy()" (dismissed)="rootKeyModal.set(null)">
+    <article class="sec-dialog">
+      <h2><ag-dialog-icon kind="security"/>Root SSH 密钥</h2>
+      @if(rk.public_key){
+        <label class="dlg-label">公钥（已写入 /root/.ssh/authorized_keys）</label>
+        <pre class="key-box">{{rk.public_key}}</pre>
+        <div class="inline">
+          <button matButton="outlined" (click)="copyText(rk.public_key,'公钥')">复制公钥</button>
+          <button matButton="outlined" [disabled]="busy()||!rk.has_private" (click)="downloadRootKey()">下载私钥</button>
+          <button matButton="text" [disabled]="busy()" (click)="generateRootKey()">重新生成</button>
+        </div>
+      }@else{
+        <p class="muted">当前尚未生成由 ArmGuard 托管的 Root Ed25519 密钥对（<code>/root/.ssh/authorized_keys</code> 现有 {{rk.authorized_count||0}} 条公钥）。</p>
+        <div><button matButton="filled" [disabled]="busy()" (click)="generateRootKey()">立即生成 Ed25519 密钥对</button></div>
+      }
+      @if(rk.private_key){
+        <label class="dlg-label">私钥（请及时下载并妥善保管）</label>
+        <pre class="key-box priv">{{rk.private_key}}</pre>
+        <div><button matButton="outlined" (click)="copyText(rk.private_key,'私钥')">复制私钥</button></div>
+      }
+      <div class="controls"><button matButton="filled" (click)="rootKeyModal.set(null)">完成</button></div>
+    </article>
+  </ng-template>
+}
+
+<!-- Fail2ban Config Modal -->
+@if(f2bConfigModal();as cfg){
+  <ng-template agDialog="Fail2ban 防护参数" width="500px" [pending]="busy()" (dismissed)="f2bConfigModal.set(null)">
+    <form class="sec-dialog" (ngSubmit)="saveF2bConfig()">
+      <h2><ag-dialog-icon kind="security"/>Fail2ban SSH 防护配置</h2>
+      <div class="dialog-grid">
+        <mat-form-field appearance="outline" subscriptSizing="dynamic">
+          <mat-label>最大失败次数 (maxretry)</mat-label>
+          <input matInput type="number" min="2" max="50" required name="maxretry" [(ngModel)]="cfg.maxretry">
+        </mat-form-field>
+        <mat-form-field appearance="outline" subscriptSizing="dynamic">
+          <mat-label>检测窗口秒数 (findtime)</mat-label>
+          <input matInput type="number" min="60" max="86400" required name="findtime" [(ngModel)]="cfg.findtime">
+        </mat-form-field>
+        <mat-form-field appearance="outline" subscriptSizing="dynamic">
+          <mat-label>封禁时长秒数 (bantime)</mat-label>
+          <input matInput type="number" min="60" max="2592000" required name="bantime" [(ngModel)]="cfg.bantime">
+        </mat-form-field>
+      </div>
+      <mat-form-field appearance="outline" subscriptSizing="dynamic">
+        <mat-label>白名单 IP / 网段 (ignoreip)</mat-label>
+        <input matInput name="ignoreip" [(ngModel)]="cfg.ignoreip" placeholder="多个用空格分隔，例如 127.0.0.1/8 ::1 1.2.3.4">
+      </mat-form-field>
+      @if(error()){<p class="alert">{{error()}}</p>}
+      <div class="controls">
+        <button matButton="outlined" type="button" [disabled]="busy()" (click)="f2bConfigModal.set(null)">取消</button>
+        <button matButton="filled" [disabled]="busy()">保存并重启 Fail2ban</button>
+      </div>
+    </form>
+  </ng-template>
+}
+
+<!-- Fail2ban Logs & Banned IPs Modal -->
+@if(f2bLogsModal();as fl){
+  <ng-template agDialog="Fail2ban 封禁列表与日志" width="640px" [pending]="busy()" (dismissed)="f2bLogsModal.set(null)">
+    <article class="sec-dialog">
+      <h2><ag-dialog-icon kind="security"/>Fail2ban 封禁与日志</h2>
+      <div class="f2b-summary">
+        <span>当前封禁：<b>{{fl.status.currently_banned}}</b></span>
+        <span>累计封禁：<b>{{fl.status.total_banned}}</b></span>
+        <span>服务状态：<b>{{fl.status.running?'运行中':'未运行'}}</b></span>
+      </div>
+      @if(fl.status.banned_ips.length){
+        <label class="dlg-label">已封禁 IP（点击可立即解封）</label>
+        <div class="banned-list">
+          @for(ip of fl.status.banned_ips;track ip){
+            <span class="banned-chip"><code class="mono">{{ip}}</code><button matButton="text" [disabled]="busy()" (click)="unbanIp(ip)">解封</button></span>
+          }
+        </div>
+      }@else{
+        <p class="muted">当前没有被 Fail2ban 封禁的 IP 地址。</p>
+      }
+      <label class="dlg-label">最近运行日志</label>
+      <pre class="log-box">{{fl.logs||'暂无日志输出'}}</pre>
+      <div class="controls">
+        <button matButton="outlined" [disabled]="busy()" (click)="openF2bLogs()">刷新</button>
+        <button matButton="filled" (click)="f2bLogsModal.set(null)">关闭</button>
+      </div>
+    </article>
+  </ng-template>
+}
+
+<!-- Account Authorized Keys Modal -->
+@if(accountKeysModal();as km){
+  <ng-template [agDialog]="'管理 SSH 公钥 · '+km.user" width="600px" [pending]="busy()" (dismissed)="accountKeysModal.set(null)">
+    <article class="sec-dialog">
+      <h2><ag-dialog-icon kind="security"/>{{km.user}} 的 SSH 公钥</h2>
+      @if(km.keys.length){
+        <div class="key-list">
+          @for(k of km.keys;track k.line){
+            <div class="key-row">
+              <div class="key-meta">
+                <b>{{k.kind}}</b>
+                <code class="mono">{{k.preview}}</code>
+                @if(k.comment){<small>{{k.comment}}</small>}
+              </div>
+              <button matButton="text" class="danger-btn" [disabled]="busy()" (click)="removeAccountKey(k)">移除</button>
+            </div>
+          }
+        </div>
+      }@else{
+        <p class="muted">该账号暂未配置任何 authorized_keys 公钥。</p>
+      }
+      <mat-form-field appearance="outline" subscriptSizing="dynamic">
+        <mat-label>添加新公钥（粘贴 ssh-ed25519 / ssh-rsa 一整行）</mat-label>
+        <textarea matInput rows="3" [(ngModel)]="km.draft" placeholder="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAA... user@host"></textarea>
+      </mat-form-field>
+      @if(error()){<p class="alert">{{error()}}</p>}
+      <div class="controls">
+        <button matButton="outlined" (click)="accountKeysModal.set(null)">关闭</button>
+        <button matButton="filled" [disabled]="busy()||!km.draft.trim()" (click)="addAccountKey()">添加公钥</button>
+      </div>
+    </article>
+  </ng-template>
+}
+
+<!-- Account Password Modal -->
+@if(accountPwdModal();as pm){
+  <ng-template [agDialog]="'重置账号密码 · '+pm.user" width="460px" [pending]="busy()" (dismissed)="accountPwdModal.set(null)">
+    <form class="sec-dialog" (ngSubmit)="saveAccountPwd()">
+      <h2><ag-dialog-icon kind="security"/>重置 {{pm.user}} 密码</h2>
+      <mat-form-field appearance="outline" subscriptSizing="dynamic">
+        <mat-label>新密码（至少 8 位）</mat-label>
+        <input matInput required [type]="pm.reveal?'text':'password'" name="pwd" [(ngModel)]="pm.password" autocomplete="new-password">
+        <button matIconSuffix matIconButton type="button" title="生成强密码" (click)="pm.password=generateStrongPassword();pm.reveal=true">
+          <svg viewBox="0 0 24 24" class="mini-ico" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36M21 3v6h-6"/></svg>
+        </button>
+      </mat-form-field>
+      @let st = passwordStrength(pm.password);
+      <span class="strength-tag" [attr.data-level]="st.level">{{st.text}}</span>
+      @if(error()){<p class="alert">{{error()}}</p>}
+      <div class="controls">
+        <button matButton="outlined" type="button" [disabled]="busy()" (click)="accountPwdModal.set(null)">取消</button>
+        <button matButton="filled" [disabled]="busy()||pm.password.length<8">确认重置</button>
+      </div>
+    </form>
+  </ng-template>
+}

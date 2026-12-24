@@ -7,6 +7,10 @@ mod module_settings;
 mod release_info;
 #[path = "system_files.rs"]
 pub(super) mod system_files;
+#[path = "firewall.rs"]
+mod firewall;
+#[path = "ssh_mgr.rs"]
+mod ssh_mgr;
 #[path = "toolbox.rs"]
 mod toolbox;
 use serde_json::{json, Value};
@@ -343,6 +347,8 @@ pub fn handle(r: Admin) -> Result<Value> {
         "module_progress" => return Ok(lifecycle::progress()),
         "module_service" => return lifecycle::service(&r.name, &r.scope),
         "toolbox" => return toolbox::handle(r),
+        "security_fw" => return firewall::handle(r),
+        "security_ssh" => return ssh_mgr::handle(r),
         _ => {}
     }
     if r.op == "initialize" {
