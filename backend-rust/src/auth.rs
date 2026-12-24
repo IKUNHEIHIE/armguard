@@ -415,14 +415,19 @@ pub enum SecurityChange {
         username: String,
         enabled: bool,
     },
+    Entry {
+        path: String,
+    },
 }
 pub async fn security(State(db): State<Db>, Extension(user): Extension<User>) -> Api {
     user.admin()?;
+    let entry_path = crate::entry::read_entry(&db.root);
     let info=db.run(move |c|{
         let mut data=c.query_row("SELECT ttl_minutes,max_failures,lock_minutes,single_session FROM security_policy WHERE singleton=1",[],|r|Ok(json!({
             "ttl_minutes":r.get::<_,i64>(0)?,"max_failures":r.get::<_,i64>(1)?,"lock_minutes":r.get::<_,i64>(2)?,"single_session":r.get::<_,bool>(3)?
         })))?;
         data["totp"]=json!(has_factor(c,user.id)?);
+        data["entry_path"]=json!(entry_path);
         let mut devices=c.prepare("SELECT lower(hex(substr(digest,1,10))),client,created_at,expires_at,digest=? FROM sessions WHERE user_id=? AND expires_at>unixepoch() ORDER BY rowid DESC LIMIT 50")?;
         data["devices"]=json!(devices.query_map(params![user.digest,user.id],|r|Ok(json!({"key":r.get::<_,String>(0)?,"client":r.get::<_,String>(1)?,"since":r.get::<_,i64>(2)?,"until":r.get::<_,i64>(3)?,"current":r.get::<_,bool>(4)?})))?.collect::<rusqlite::Result<Vec<_>>>()?);
         data["expires"]=json!(c.query_row("SELECT expires_at FROM sessions WHERE digest=?",[user.digest],|r|r.get::<_,i64>(0)).optional()?.ok_or(UNAUTH)?);
@@ -437,13 +442,75 @@ pub async fn security(State(db): State<Db>, Extension(user): Extension<User>) ->
 pub async fn update_security(
     State(db): State<Db>,
     Extension(user): Extension<User>,
+    headers: axum::http::HeaderMap,
     Json(change): Json<SecurityChange>,
-) -> Api {
+) -> Result<Response> {
+    use axum::response::IntoResponse as _;
     user.admin()?;
+    if let SecurityChange::Entry { path } = change {
+        let trimmed = path.trim().trim_matches('/');
+        let next_slug = if trimmed.is_empty() {
+            None
+        } else if trimmed.eq_ignore_ascii_case("random") {
+            Some(secret()[..8].to_owned())
+        } else {
+            if !crate::entry::valid_slug(trimmed) {
+                return Err(Error::invalid(
+                    "安全入口需为 4 至 32 位字母、数字、下划线或短横线，且不能与内置路由冲突",
+                ));
+            }
+            Some(trimmed.to_owned())
+        };
+        let target_label = next_slug
+            .as_deref()
+            .map(|s| format!("/{s}"))
+            .unwrap_or_else(|| "off".into());
+        db.run(move |c| {
+            let tx = c.transaction()?;
+            if !tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM sessions WHERE digest=? AND expires_at>unixepoch())",
+                [&user.digest],
+                |r| r.get::<_, bool>(0),
+            )? {
+                return Err(UNAUTH);
+            }
+            audit(&tx, &user.name, "entry_update", &target_label, "success")?;
+            tx.commit()?;
+            Ok(())
+        })
+        .await?;
+        crate::entry::write_entry(&db.root, next_slug.as_deref()).map_err(Error::internal)?;
+        let is_https = headers
+            .get("x-forwarded-proto")
+            .and_then(|v| v.to_str().ok())
+            .is_some_and(|v| v.eq_ignore_ascii_case("https"))
+            || headers
+                .get(header::ORIGIN)
+                .and_then(|v| v.to_str().ok())
+                .is_some_and(|v| v.starts_with("https://"))
+            || headers
+                .get(header::REFERER)
+                .and_then(|v| v.to_str().ok())
+                .is_some_and(|v| v.starts_with("https://"));
+        let set_cookie =
+            crate::entry::cookie_header(&db.root, next_slug.as_deref(), is_https)
+                .map_err(Error::internal)?;
+        let mut res = Json(json!({
+            "code": 0,
+            "message": "ok",
+            "data": { "entry_path": next_slug }
+        }))
+        .into_response();
+        if let Ok(v) = axum::http::HeaderValue::from_str(&set_cookie) {
+            res.headers_mut().insert(header::SET_COOKIE, v);
+        }
+        return Ok(res);
+    }
     db.run(move |c|{
         let tx=c.transaction()?;
         if !tx.query_row("SELECT EXISTS(SELECT 1 FROM sessions WHERE digest=? AND expires_at>unixepoch())",[&user.digest],|r|r.get::<_,bool>(0))?{return Err(UNAUTH)}
         match change{
+            SecurityChange::Entry{..}=>unreachable!(),
             SecurityChange::Policy{ttl_minutes,max_failures,lock_minutes,single_session}=>{
                 if !(5..=1440).contains(&ttl_minutes)||!(3..=10).contains(&max_failures)||!(1..=60).contains(&lock_minutes){
                     return Err(Error::invalid("安全策略参数超出范围"))
@@ -472,7 +539,7 @@ pub async fn update_security(
         tx.commit()?;
         Ok(())
     }).await?;
-    ok(Value::Null)
+    Ok(ok(Value::Null)?.into_response())
 }
 
 fn has_factor(c: &rusqlite::Connection, id: i64) -> Result<bool> {

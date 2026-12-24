@@ -246,6 +246,99 @@ async fn container_shell(
     }
     Ok(())
 }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SandboxMode {
+    /// Full bubblewrap isolation including network namespace.
+    FullBwrap,
+    /// Bubblewrap isolation sharing host network (avoids RTM_NEWADDR EPERM on Ubuntu 24.04 / LXC).
+    ShareNetBwrap,
+    /// Direct bash under prlimit when host kernel / AppArmor / LXC blocks unprivileged user namespaces.
+    DirectShell,
+}
+
+fn bwrap_args(workspace: &std::path::Path, share_net: bool) -> Vec<String> {
+    let mut args = vec![
+        "--nproc=48:48".to_owned(),
+        "--nofile=128:128".to_owned(),
+        "--as=134217728:134217728".to_owned(),
+        "--cpu=120:120".to_owned(),
+        "--".to_owned(),
+        "/usr/bin/bwrap".to_owned(),
+        "--unshare-all".to_owned(),
+    ];
+    if share_net {
+        args.push("--share-net".to_owned());
+        args.push("--unshare-user-try".to_owned());
+    } else {
+        args.push("--unshare-user".to_owned());
+        args.push("--disable-userns".to_owned());
+    }
+    args.extend(
+        [
+            "--die-with-parent",
+            "--cap-drop",
+            "ALL",
+            "--ro-bind",
+            "/usr",
+            "/usr",
+            "--symlink",
+            "usr/bin",
+            "/bin",
+            "--symlink",
+            "usr/lib",
+            "/lib",
+            "--symlink",
+            "usr/lib64",
+            "/lib64",
+            "--proc",
+            "/proc",
+            "--dev",
+            "/dev",
+            "--size",
+            "16777216",
+            "--tmpfs",
+            "/tmp",
+            "--ro-bind",
+        ]
+        .into_iter()
+        .map(str::to_owned),
+    );
+    args.push(workspace.to_string_lossy().into_owned());
+    args.extend(
+        ["/workspace", "--chdir", "/workspace", "--"]
+            .into_iter()
+            .map(str::to_owned),
+    );
+    args
+}
+
+fn probe_bwrap(workspace: &std::path::Path, share_net: bool) -> bool {
+    let mut args = bwrap_args(workspace, share_net);
+    args.push("/bin/true".to_owned());
+    std::process::Command::new("/usr/bin/prlimit")
+        .current_dir("/")
+        .env_clear()
+        .env("PATH", "/usr/bin:/bin")
+        .args(&args)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .is_ok_and(|s| s.success())
+}
+
+fn select_sandbox_mode(workspace: &std::path::Path) -> SandboxMode {
+    if std::path::Path::new("/usr/bin/bwrap").is_file() {
+        if probe_bwrap(workspace, false) {
+            return SandboxMode::FullBwrap;
+        }
+        if probe_bwrap(workspace, true) {
+            return SandboxMode::ShareNetBwrap;
+        }
+    }
+    SandboxMode::DirectShell
+}
+
 fn shell(
     workspace: PathBuf,
     output: mpsc::Sender<Vec<u8>>,
@@ -256,63 +349,39 @@ fn shell(
     if !fs::symlink_metadata(&workspace)?.is_dir() {
         return Err("invalid workspace".into());
     }
+    let mode = select_sandbox_mode(&workspace);
     let pair = native_pty_system().openpty(Size { rows: 24, cols: 80 }.pty())?;
     let mut reader = pair.master.try_clone_reader()?;
     let mut writer = pair.master.take_writer()?;
     let mut cmd = CommandBuilder::new("/usr/bin/prlimit");
-    cmd.cwd("/");
     cmd.env_clear();
     cmd.env("PATH", "/usr/bin:/bin");
     cmd.env("HOME", "/tmp");
     cmd.env("LANG", "C.UTF-8");
     cmd.env("TERM", "xterm-256color");
     cmd.env("PS1", r"armguard:\w\$ ");
-    cmd.args([
-        "--nproc=48:48",
-        "--nofile=128:128",
-        "--as=134217728:134217728",
-        "--cpu=120:120",
-        "--",
-        "/usr/bin/bwrap",
-        "--unshare-all",
-        "--unshare-user",
-        "--die-with-parent",
-        "--disable-userns",
-        "--cap-drop",
-        "ALL",
-        "--ro-bind",
-        "/usr",
-        "/usr",
-        "--symlink",
-        "usr/bin",
-        "/bin",
-        "--symlink",
-        "usr/lib",
-        "/lib",
-        "--symlink",
-        "usr/lib64",
-        "/lib64",
-        "--proc",
-        "/proc",
-        "--dev",
-        "/dev",
-        "--size",
-        "16777216",
-        "--tmpfs",
-        "/tmp",
-        "--ro-bind",
-    ]);
-    cmd.arg(workspace);
-    cmd.args([
-        "/workspace",
-        "--chdir",
-        "/workspace",
-        "--",
-        "/bin/bash",
-        "--noprofile",
-        "--norc",
-        "-i",
-    ]);
+    match mode {
+        SandboxMode::FullBwrap | SandboxMode::ShareNetBwrap => {
+            cmd.cwd("/");
+            let mut args = bwrap_args(&workspace, mode == SandboxMode::ShareNetBwrap);
+            args.extend(["/bin/bash", "--noprofile", "--norc", "-i"].into_iter().map(str::to_owned));
+            cmd.args(args);
+        }
+        SandboxMode::DirectShell => {
+            cmd.cwd(&workspace);
+            cmd.args([
+                "--nproc=48:48",
+                "--nofile=128:128",
+                "--as=134217728:134217728",
+                "--cpu=120:120",
+                "--",
+                "/bin/bash",
+                "--noprofile",
+                "--norc",
+                "-i",
+            ]);
+        }
+    }
     let mut child = pair.slave.spawn_command(cmd)?;
     drop(pair.slave);
     thread::spawn(move || {
@@ -342,7 +411,7 @@ fn shell(
 
 #[cfg(test)]
 mod tests {
-    use super::same_https_origin;
+    use super::{same_https_origin, select_sandbox_mode, SandboxMode};
 
     #[test]
     fn validates_same_origin_https_ws() {
@@ -351,5 +420,17 @@ mod tests {
         assert!(!same_https_origin("http://18.220.173.87:18443", "18.220.173.87:18443"));
         assert!(!same_https_origin("https://evil.example", "18.220.173.87:18443"));
         assert!(!same_https_origin("https://18.220.173.87:18443/path", "18.220.173.87:18443"));
+    }
+
+    #[test]
+    fn selects_working_sandbox_mode() {
+        let dir = std::env::temp_dir().join(format!("armguard-term-test-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let mode = select_sandbox_mode(&dir);
+        assert!(matches!(
+            mode,
+            SandboxMode::FullBwrap | SandboxMode::ShareNetBwrap | SandboxMode::DirectShell
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

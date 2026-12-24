@@ -74,6 +74,69 @@ pub struct EntryGate {
     force_gate: bool,
 }
 
+pub fn read_entry(root: &Path) -> Option<String> {
+    let raw = fs::read_to_string(root.join(ENTRY_FILE)).ok()?;
+    let slug = raw.trim().trim_matches('/');
+    if valid_slug(slug) {
+        Some(slug.to_owned())
+    } else {
+        None
+    }
+}
+
+pub fn write_entry(root: &Path, slug: Option<&str>) -> std::io::Result<()> {
+    let path = root.join(ENTRY_FILE);
+    match slug {
+        Some(s) => {
+            let mut f = fs::OpenOptions::new()
+                .write(true)
+                .create(true)
+                .truncate(true)
+                .mode(0o600)
+                .open(&path)?;
+            writeln!(f, "{s}")?;
+            f.sync_all()?;
+            Ok(())
+        }
+        None => match fs::remove_file(&path) {
+            Ok(()) => Ok(()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(e) => Err(e),
+        },
+    }
+}
+
+fn token_for(secret: &str, slug: &str) -> String {
+    let mut h = Sha256::new();
+    h.update(b"armguard-entry-v1:");
+    h.update(slug.as_bytes());
+    h.update(b":");
+    h.update(secret.as_bytes());
+    let bytes = h.finalize();
+    use std::fmt::Write as _;
+    let mut out = String::with_capacity(64);
+    for b in bytes {
+        let _ = write!(&mut out, "{b:02x}");
+    }
+    out
+}
+
+pub fn cookie_header(root: &Path, slug: Option<&str>, secure: bool) -> std::io::Result<String> {
+    let sec = if secure { "; Secure" } else { "" };
+    match slug {
+        Some(s) => {
+            let secret = load_or_create_secret(root)?;
+            let token = token_for(&secret, s);
+            Ok(format!(
+                "{COOKIE_NAME}={token}; Path=/; HttpOnly{sec}; SameSite=Lax; Max-Age=2592000"
+            ))
+        }
+        None => Ok(format!(
+            "{COOKIE_NAME}=; Path=/; HttpOnly{sec}; SameSite=Lax; Max-Age=0"
+        )),
+    }
+}
+
 impl EntryGate {
     pub fn new(root: &Path, force_gate: bool) -> std::io::Result<Arc<Self>> {
         let secret = load_or_create_secret(root)?;
@@ -85,28 +148,11 @@ impl EntryGate {
     }
 
     fn current_slug(&self) -> Option<String> {
-        let raw = fs::read_to_string(self.root.join(ENTRY_FILE)).ok()?;
-        let slug = raw.trim().trim_matches('/');
-        if valid_slug(slug) {
-            Some(slug.to_owned())
-        } else {
-            None
-        }
+        read_entry(&self.root)
     }
 
     fn expected_token(&self, slug: &str) -> String {
-        let mut h = Sha256::new();
-        h.update(b"armguard-entry-v1:");
-        h.update(slug.as_bytes());
-        h.update(b":");
-        h.update(self.secret.as_bytes());
-        let bytes = h.finalize();
-        use std::fmt::Write as _;
-        let mut out = String::with_capacity(64);
-        for b in bytes {
-            let _ = write!(&mut out, "{b:02x}");
-        }
-        out
+        token_for(&self.secret, slug)
     }
 }
 
