@@ -43,7 +43,8 @@ try:
                    for item in listing["list"])
         live.check("/services", token, "POST", dict(unit="ssh.service", operation="stop"), 403)
         import urllib.request, urllib.error
-        for spa_path in ("/", "/host-security", "/tasks", "/security"):
+        spa_paths = ("/", "/tasks", "/security") if version.startswith(("1.0.", "1.1.")) else ("/", "/host-security", "/tasks", "/security")
+        for spa_path in spa_paths:
             with urllib.request.urlopen(live.base + spa_path, timeout=5) as resp:
                 assert resp.status == 200 and "text/html" in resp.headers.get("Content-Type", "")
         try:
