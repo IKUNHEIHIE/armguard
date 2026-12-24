@@ -117,12 +117,34 @@ PY
     }
 check_ports() {
     local check_list=("$port" "$((port+1))" "$((port+2))")
-    if [[ $unit == armguard-v1 ]]; then check_list+=(18443); fi
+    if [[ $unit == armguard-v1 && -n ${ARMGUARD_HTTPS_PORT:-} ]]; then
+        [[ $ARMGUARD_HTTPS_PORT =~ ^[0-9]{1,5}$ && 10#$ARMGUARD_HTTPS_PORT -ge 1024 && 10#$ARMGUARD_HTTPS_PORT -le 65535 ]] || die 'ARMGUARD_HTTPS_PORT 需为 1024 至 65535 的整数'
+        check_list+=("$((10#$ARMGUARD_HTTPS_PORT))")
+    fi
     for p in "${check_list[@]}"; do
         if ((p==port+1)) && [[ ! -x $base/nginx && ! -x /usr/sbin/nginx ]]; then continue; fi
         listeners=$(ss -H -ltn "sport = :$p")
         [[ -z $listeners ]] || die "Port $p in use"
     done
+}
+pick_https_port() {
+    local cand
+    if [[ -n ${ARMGUARD_HTTPS_PORT:-} ]]; then
+        cand=$((10#$ARMGUARD_HTTPS_PORT))
+        (( cand >= 1024 && cand <= 65535 && cand != port && cand != port+1 && cand != port+2 )) || die "无效的 ARMGUARD_HTTPS_PORT: $ARMGUARD_HTTPS_PORT"
+        [[ -z $(ss -H -ltn "sport = :$cand") ]] || die "Port $cand in use"
+        https_port=$cand
+        return 0
+    fi
+    for _ in {1..40}; do
+        cand=$(python3 -I -c 'import secrets; print(10000 + secrets.randbelow(50001))')
+        (( cand == port || cand == port+1 || cand == port+2 )) && continue
+        if [[ -z $(ss -H -ltn "sport = :$cand") ]]; then
+            https_port=$cand
+            return 0
+        fi
+    done
+    die '未能分配可用的随机高位端口，请检查端口占用或通过 ARMGUARD_HTTPS_PORT 指定端口'
 }
 [[ $EUID == 0 ]] || die 'Run with sudo'
 umask 077
@@ -314,7 +336,7 @@ else
     public_ip=''
     lan_ip=''
     if [[ $action == install ]]; then
-        https_port=18443
+        pick_https_port
         install -d -m0700 -o ag-panel -g ag-panel "$state" "$state/tls"
         for ip_url in https://api.ipify.org https://icanhazip.com https://ifconfig.me/ip; do
             cand=$(curl -q -4 -fsS --connect-timeout 2 --max-time 4 "$ip_url" 2>/dev/null | tr -d '[:space:]' || true)

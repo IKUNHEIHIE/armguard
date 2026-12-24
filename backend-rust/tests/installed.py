@@ -53,9 +53,18 @@ try:
             except urllib.error.HTTPError as err:
                 assert err.code == 404
             if (root / "tls" / "panel.crt").is_file():
+                env_str = subprocess.check_output(
+                    ["systemctl", "show", "armguard-v1.service", "-p", "Environment", "--value"],
+                    text=True,
+                )
+                https_port = next(
+                    (int(item.split("=", 1)[1]) for item in env_str.split() if item.startswith("ARMGUARD_HTTPS_PORT=")),
+                    None,
+                )
+                assert https_port is not None and 1024 <= https_port <= 65535, env_str
                 ctx = ssl._create_unverified_context()
                 for https_path in ("/healthz", "/", "/host-security"):
-                    with urllib.request.urlopen("https://127.0.0.1:18443" + https_path, timeout=5, context=ctx) as resp:
+                    with urllib.request.urlopen(f"https://127.0.0.1:{https_port}{https_path}", timeout=5, context=ctx) as resp:
                         assert resp.status == 200
     print("PASS", version, "login, overview, installed service checks", *sys.argv[2:])
 finally:
