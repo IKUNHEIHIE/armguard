@@ -1,6 +1,6 @@
 <div class="title"><h1>应用商店</h1><button matButton="outlined" (click)="refresh()" [disabled]="busy()">刷新</button></div>
 @if(busy()){<mat-progress-bar mode="indeterminate" aria-label="加载应用"/>}
-@if(error()&&!draft()&&!configuring()){<p class="alert" role="alert">{{error()}}</p>}
+@if(error()&&!configuring()){<p class="alert" role="alert">{{error()}}</p>}
 @if(notice()&&!configuring()){<p class="notice" role="status">{{notice()}}</p>}
 @if(state();as s){
   <h2>基础应用</h2>
@@ -12,10 +12,10 @@
   }
   <section class="catalog engines">
     @for(k of modules;track k){
-      <mat-card appearance="outlined" class="dashboard-card" [class.recommended]="focusModule===k">
+      <mat-card appearance="outlined" class="dashboard-card" [class.recommended]="focusModule?focusModule===k:k==='mariadb'">
         <div class="head">
           <div class="icon" [attr.data-kind]="k" aria-hidden="true">{{names[k][0]}}</div>
-          <div><h2>{{names[k]}}</h2><small>{{k==='web'?'网站管理':k==='docker'?'容器管理':'数据库管理'}}</small></div>
+          <div><h2>{{names[k]}}</h2><small>{{k==='web'?'网站管理':k==='docker'?'容器管理':k==='mariadb'?'推荐 · 原生数据库':k==='pgsql'?'原生数据库':'已有容器'}}</small></div>
         </div>
         <p>{{description(s,k)}}</p>
         @if(k==='web'&&!s.web&&status(s,k)!=='stopped'){
@@ -30,7 +30,7 @@
             <button matButton="outlined" [disabled]="busy()||s.running" (click)="settings(k)" [attr.aria-label]="names[k]+' 设置'">设置</button>
           }@else if(status(s,k)==='stopped'){
             <button matButton="filled" [disabled]="busy()||s.running" (click)="service(k,'start')">启动 {{names[k]}}</button>
-          }@else if(status(s,k)==='dependency'){
+          }@else if(status(s,k)==='external'){<small>未接管</small>}@else if(status(s,k)==='dependency'){
             @if(status(s,'docker')==='stopped'){<button matButton="outlined" [disabled]="busy()||s.running" (click)="service('docker','start')">启动 Docker</button>}
           }@else{
             <button matButton="filled" [disabled]="busy()||s.running||(k==='web'&&!domain.trim())" (click)="start(k)">{{actionTitle(k)}} {{names[k]}}</button>
@@ -39,83 +39,7 @@
       </mat-card>
     }
   </section>
-  @if(!s.docker){<p>安装 Docker 后可浏览更多容器应用。</p>}
 }
-@if(data();as catalog){
-  <h2>容器应用</h2>
-  <section class="catalog">
-    @for(t of available;track t.slug){
-      <mat-card appearance="outlined" class="dashboard-card">
-        <div class="head"><div class="icon" [attr.data-kind]="t.slug" [class.redis]="t.slug==='redis'">{{t.title[0]}}</div>
-          <div><h2>{{t.title}}</h2><small>{{t.category}} · {{t.image}}</small></div></div>
-        <p>{{t.description}}</p>
-        <div class="title"><small>{{t.stack?'Compose · '+(t.slug==='wordpress'?2:1)+' 个服务':local(t)?'本地镜像可用':'安装时拉取镜像'}}</small>
-          <button matButton="filled" (click)="open(t)" [disabled]="busy()">安装 {{t.title}}</button></div>
-      </mat-card>
-    }@empty{<ag-empty class="compact" scene="box" heading="没有符合当前镜像策略的模板"/>}
-  </section>
-  <article><h2>应用实例 · {{installed.length+catalog.stacks.length}}</h2>
-    <p>商店应用自动随 Docker 启动，手动停止后保持停止。可在 Docker 页面查看日志和资源用量。</p>
-    @for(s of catalog.stacks;track s.name){
-      <div class="entry">
-        <div><b>{{s.name}} · {{title(s.kind)}}</b><small>{{s.image}}</small><small>127.0.0.1:{{s.port}} · {{s.active}} / {{s.total}} 个服务运行中</small><small>{{s.kind==='wordpress'?'Web + MariaDB · 私有数据库网络':'独立项目网络与数据卷'}}</small></div>
-        <span class="status" [class.warn]="s.active!==s.total">{{s.active===s.total?'运行中':s.active?'部分运行':s.present?'已停止':'保留数据'}}</span>
-        <div class="controls">
-          @if(s.active===s.total){
-            <button matButton="outlined" [disabled]="busy()" (click)="prepare(s)">更新镜像</button>
-            @if(s.previous){<button matButton="text" [disabled]="busy()" (click)="switchImage(s,true)">回退镜像</button>}
-            <button matButton="outlined" (click)="bindPort.emit(s.port)" [disabled]="busy()">绑定域名</button>}
-          @if(s.active<s.total){<button matButton="outlined" [disabled]="busy()" (click)="manage(s,'start')">{{s.present?'启动':'恢复部署'}}</button>}
-          @if(s.active){<button matButton="outlined" [disabled]="busy()" (click)="manage(s,'stop')">停止</button>}
-          @else if(s.present){<button matButton="text" class="danger" [disabled]="busy()" (click)="manage(s,'remove')">卸载</button>}
-          @else{<button matButton="text" class="danger" [disabled]="busy()" (click)="manage(s,'purge')">删除数据</button>}
-        </div>
-      </div>
-    }
-    @for(c of installed;track c.id){
-      <div class="entry">
-        <div><b>{{c.name.slice(4)}}</b><small>{{c.image}} · agv-{{c.app}}</small><small>{{c.ports||'网络已关闭'}}</small></div>
-        <div><span class="status" [class.warn]="c.state!=='running'">{{c.state==='running'?'运行中':c.state==='exited'?'已停止':c.state}}</span></div>
-        <div class="controls">
-          @if(c.state==='running'){
-            <button matButton="outlined" [disabled]="busy()" (click)="change(c,'restart')">重启</button>
-            <button matButton="outlined" [disabled]="busy()" (click)="change(c,'stop')">停止</button>
-          }@else{
-            <button matButton="outlined" [disabled]="busy()" (click)="change(c,'start')">启动</button>
-            <button matButton="text" class="danger" [disabled]="busy()" (click)="change(c,'remove')">卸载</button>
-          }
-        </div>
-      </div>
-    }@if(!installed.length&&!catalog.stacks.length){<ag-empty scene="box" heading="暂无商店应用" hint="从上方模板安装的应用会显示在这里。"/>}
-  </article>
-  @if(draft();as t){
-    <ng-template agDialog="安装应用" [pending]="busy()" (dismissed)="draft.set(null)">
-      <form (ngSubmit)="install(t)">
-        <h2><ag-dialog-icon kind="box"/>安装 {{t.title}}</h2>
-        @if(versions(t.slug).length){
-         <mat-form-field appearance="outline"><mat-label>版本</mat-label><select matNativeControl name="version" [(ngModel)]="version">@for(v of versions(t.slug);track v){<option [value]="v">{{v}}</option>}</select></mat-form-field>
-        }
-        <mat-form-field appearance="outline"><mat-label>实例名</mat-label><input matInput name="instance" required maxlength="26" [(ngModel)]="name"></mat-form-field>
-        @if(!valid){<p class="alert">请填写未占用的名称，以小写字母开头，可含数字和下划线。</p>}
-        @if(!t.stack){<mat-form-field appearance="outline"><mat-label>内存上限</mat-label><select matNativeControl name="memory" [(ngModel)]="memory">
-          @for(n of [96,128,256,512];track n){<option [ngValue]="n">{{n}} MiB</option>}
-        </select></mat-form-field>
-        }
-        @if(t.stack){
-          <mat-form-field appearance="outline"><mat-label>访问方式</mat-label><select matNativeControl name="port" [(ngModel)]="port">
-            @for(n of ports;track n){<option [ngValue]="n">127.0.0.1:{{n}} → {{t.http||80}}</option>}
-          </select></mat-form-field>
-          <p>自动创建独立网络和数据卷，持久保存{{t.path}}。每个服务最多 384 MiB。请先通过 SSH 转发完成首次设置，再绑定域名。</p>
-          @if(!ports.length){<p class="alert">当前没有空闲的已批准端口。</p>}
-        }@else{<p>将{{reuse?'复用':'创建'}} agv-{{disk}} 并挂载到 {{t.path}}。卸载后可通过同名安装恢复数据。</p>}
-        @if(error()){<p class="alert">{{error()}}</p>}
-        <div class="controls"><button matButton="outlined" type="button" (click)="draft.set(null)" [disabled]="busy()">取消</button>
-          <button matButton="filled" [disabled]="busy()||!valid">确认安装</button></div>
-      </form>
-    </ng-template>
-  }
-}
-
 @if(configuring();as k){
   <ng-template [agDialog]="names[k]+' 设置'" width="560px" [pending]="busy()" (dismissed)="closeSettings()">
     <article class="module-options">
@@ -125,7 +49,67 @@
       @if(error()){<p class="alert" role="alert">{{error()}}</p>}
       @if(notice()){<p class="notice" role="status">{{notice()}}</p>}
       @if(details();as d){
-        @if(k==='mysql'||k==='postgres'){
+        @if(d.tuning;as t){
+          <div class="db-nav" aria-label="数据库设置">
+            <button matButton="text" [attr.aria-pressed]="nativeTab==='form'" (click)="nativeTab='form'">常用参数</button>
+            <button matButton="text" [attr.aria-pressed]="nativeTab==='file'" (click)="nativeTab='file'">配置文件</button>
+            <button matButton="text" [attr.aria-pressed]="nativeTab==='version'" (click)="nativeTab='version'">版本与服务</button>
+          </div>
+          @if(nativeTab==='version'){
+            <div class="summary">
+              <div><small>{{d.package}}</small><b>{{d.version}}</b></div>
+              <button matButton="outlined" [disabled]="dirty||busy()||state()?.running" (click)="changeSetting('check')">检查更新</button>
+            </div>
+            @if(selectedVersion;as update){
+              <div class="option-row"><div><small>APT 可用更新</small><b>{{update.version}}</b></div>
+                <button matButton="filled" [disabled]="dirty||busy()||state()?.running" (click)="changeSetting('apply')">更新版本</button>
+              </div>
+            }@else{<p>当前软件源索引中没有同系列的可用更新。</p>}
+            <p>只更新当前系列的服务端和客户端。更新前请先备份业务数据。</p>
+            <div class="option-row"><div><b>127.0.0.1:{{d.port}}</b><small>{{d.unit}}</small></div>
+              <button matButton="outlined" [disabled]="dirty||busy()||state()?.running" (click)="service(k,'restart')">重启</button>
+              <button matButton="outlined" class="danger" [disabled]="dirty||busy()||state()?.running" (click)="service(k,'stop')">停止服务</button>
+            </div>
+            @if(dirty){<p>请先保存或放弃未保存的参数修改。</p>}
+          }@else{
+            <div class="summary">
+              <div><small>服务内存用量</small><b>{{d.used==null?'暂不可用':d.used+' MiB'}}</b></div>
+              <div><small>当前服务上限</small><b>{{t.cap==null?'暂不可用':t.cap?t.cap+' MiB':'未限制'}}</b></div>
+              <button matButton="text" [disabled]="busy()||state()?.running||dirty" (click)="settings(k)">刷新</button>
+            </div>
+            <mat-form-field appearance="outline" subscriptSizing="dynamic">
+              <mat-label>服务内存上限（MiB）</mat-label>
+              <input matInput type="number" min="0" max="65536" step="1" [(ngModel)]="limit" [disabled]="busy()||!!state()?.running||t.cap==null">
+            </mat-form-field>
+            <small>{{t.cap==null?'当前系统无法读取 cgroup v2 内存限制。':'填 0 取消面板限制。上限包含缓冲区、连接和查询内存，过低会导致服务中断。'}}</small>
+            @if(nativeTab==='form'){
+              <div class="db-grid">
+                @for(f of t.fields;track f.key){
+                  <div>
+                    <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                      <mat-label>{{f.label}}{{f.suffix?'（MiB）':f.key==='wait_timeout'?'（秒）':''}}</mat-label>
+                      <input matInput type="number" [min]="f.min" [max]="f.max" step="1" [ngModel]="values[f.key]" (ngModelChange)="setField(f,$event)" [disabled]="busy()||!!state()?.running">
+                    </mat-form-field>
+                    <small>{{f.key}} · 当前 {{f.value}}{{f.suffix}}</small>
+                  </div>
+                }
+              </div>
+            }@else{
+              <p class="db-path">{{t.path}}</p>
+              <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                <mat-label>{{t.custom?'托管配置文件':'首次保存将创建配置文件'}}</mat-label>
+                <textarea matInput rows="8" spellcheck="false" maxlength="8192" [ngModel]="nativeText" (ngModelChange)="setText($event)" [disabled]="busy()||!!state()?.running"></textarea>
+              </mat-form-field>
+              <small>仅编辑这四个参数，可单独添加 # 注释行。主配置文件保持原样。服务内存上限由 systemd 单独管理。</small>
+            }
+            @if(configError){<p class="alert" role="alert">{{configError}}</p>}
+            <div class="controls">
+              @if(dirty){<button matButton="text" [disabled]="busy()||state()?.running" (click)="limit=d.memory??0;setText(t.raw)">放弃修改</button>}
+              @else if(t.previous){<button matButton="text" [disabled]="busy()||state()?.running" (click)="saveNative(true)">恢复上次设置</button>}
+              <button matButton="filled" [disabled]="busy()||state()?.running||!dirty||!!configError" (click)="saveNative()">保存并重启</button>
+            </div>
+          }
+        }@else if(k==='mysql'||k==='postgres'){
           <div class="summary">
             <div><small>当前使用</small><b>{{d.used==null?'暂无数据':d.used+' MiB'}}</b></div>
             <div><small>当前上限</small><b>{{d.memory?d.memory+' MiB':'无限制'}}</b></div>
@@ -181,17 +165,4 @@
       <div class="controls footer"><button matButton="text" [disabled]="busy()" (click)="closeSettings()">关闭</button></div>
     </article>
   </ng-template>
-}
-
-@if(updating();as s){
- <ng-template agDialog="更新镜像" (dismissed)="updating.set(null)">
-  <article>
-  <h2><ag-dialog-icon kind="box"/>更新 {{s.name}}</h2><p>当前镜像 {{s.image}}</p>
-  @if(versions(s.kind).length){
-    <mat-form-field appearance="outline"><mat-label>目标版本</mat-label><select matNativeControl name="version" [(ngModel)]="version">@for(v of versions(s.kind);track v){<option [value]="v">{{v}}</option>}</select></mat-form-field>
-  }
-  <p>将拉取批准的 Web 镜像并重建容器。旧镜像保留在本机，数据库和数据卷不会随镜像回退。建议先在备份页面创建副本。</p>
-  <div class="controls"><button matButton="outlined" (click)="updating.set(null)">取消</button><button matButton="filled" (click)="switchImage(s)">确认更新</button></div>
-  </article>
- </ng-template>
 }

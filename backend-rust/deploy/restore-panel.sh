@@ -33,7 +33,7 @@ with closing(sqlite3.connect('panel.sqlite3')) as dest:
     with closing(sqlite3.connect('file:backups/'+sys.argv[1]+'?mode=ro',uri=True)) as src, closing(sqlite3.connect('')) as staged:
         check(src)
         version=src.execute('PRAGMA user_version').fetchone()[0]
-        if not 4<=version<=9: sys.exit('Unsupported backup schema')
+        if not 4<=version<=10: sys.exit('Unsupported backup schema')
         if src.execute("select count(*) from users where role='admin' and enabled=1").fetchone()[0]<1:sys.exit('Administrator missing')
         src.backup(staged)
         staged.execute('PRAGMA trusted_schema=OFF')

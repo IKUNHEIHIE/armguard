@@ -2,8 +2,8 @@ import {signal} from '@angular/core'
 
 export interface Job {kind:string;task_id:number;stage:string;detail:string;created_at:number;finished_at?:number;retryable?:boolean}
 export const stages:Record<string,string>={queued:'排队中',running:'执行中',done:'完成',failed:'失败',interrupted:'已中断',cancelled:'已取消',success:'成功',blocked:'已阻止'}
-export const kinds:Record<string,string>={module:'基础应用',stack_upgrade:'更新应用',stack_rollback:'回退镜像',stack_backup:'备份应用',stack_restore:'恢复应用',stack_install:'部署应用项目',app_install:'安装应用',panel_backup:'面板备份',certificate:'SSL 证书',image_pull:'镜像拉取',mysql_backup:'MySQL 备份',mysql_restore:'MySQL 恢复',postgres_backup:'PostgreSQL 备份',postgres_restore:'PostgreSQL 恢复'}
-export const categories:Record<string,string>={mysql:'MySQL',postgres:'PostgreSQL',sqlite:'SQLite',database:'SQLite',image:'镜像',volume:'数据卷',docker:'容器',compose:'Compose'}
+export const kinds:Record<string,string>={module:'基础应用',stack_upgrade:'更新应用',stack_rollback:'回退镜像',stack_backup:'备份应用',stack_restore:'恢复应用',stack_install:'部署应用项目',app_install:'安装应用',panel_backup:'面板备份',certificate:'SSL 证书',image_pull:'镜像拉取',mariadb_backup:'MariaDB 备份',mariadb_restore:'MariaDB 恢复',pgsql_backup:'PostgreSQL 备份',pgsql_restore:'PostgreSQL 恢复',mysql_backup:'MySQL 备份',mysql_restore:'MySQL 恢复',postgres_backup:'PostgreSQL 备份',postgres_restore:'PostgreSQL 恢复'}
+export const categories:Record<string,string>={mariadb:'MariaDB',pgsql:'PostgreSQL',mysql:'MySQL（容器）',postgres:'PostgreSQL（容器）',sqlite:'SQLite',database:'SQLite',image:'镜像',volume:'数据卷',docker:'容器',compose:'Compose'}
 export const operations:Record<string,string>={create:'创建',start:'启动',stop:'停止',restart:'重启',remove:'移除',logs:'查看日志',query:'查询',account:'变更账号',backup:'备份',restore:'恢复'}
 export function jobName(j:Job){
   if(j.kind.startsWith('schedule_'))return '计划 #'+j.kind.slice(9)

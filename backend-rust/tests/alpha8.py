@@ -15,61 +15,14 @@ def api(url,data=None,status=200):
  return live.check('/'+url,token,'POST' if data!=None else 'GET',data,status)
 def op(engine,action,status=200,**args):
  return api('operations',dict(engine=engine,action=action,**args),status)
-def wait(job):
- for _ in range(480):
-  row=api('tasks/'+str(job['task_id']))
-  if row['stage'] not in ('running','queued'):return row
-  time.sleep(.6)
- raise RuntimeError('job timed out')
 def run(*cmd):return subprocess.check_output(cmd,text=True).strip()
 
 assert api('security')['sessions']==1 and not api('schedules')['list'] and not api('security')['totp']
 
 import urllib.request
-for kind in ['wordpress','gitea','kuma','openlist']:
- n='qa'+secrets.token_hex(4)
- def action(a,**args):return op('stack',a,name=n,**args)
- def state():return next(x for x in op('docker','list')['stacks'] if x['name']==n)
- def read():
-  for t in range(50):
-   try:
-    with urllib.request.urlopen('http://127.0.0.1:8082/',timeout=4) as response:
-     body=response.read()
-     if response.status==200 and len(body)>100: return len(body)
-   except OSError:pass
-   time.sleep(1)
-  raise RuntimeError('web service failed to become ready')
- print('testing',kind,n)
- res=wait(action('install',target=kind,port=8082))
- try:
-  assert res['stage']=='done',res
-  row=state()
-  assert row['active']==row['total'] and 'password' not in str(row).lower()
-  size=read()
-  volume='ags-'+n+'_data'
-  vol=run('docker','volume','inspect','--format','{{.Mountpoint}}',volume)
-  mark=pathlib.Path(vol)/'.qa'
-  mark.write_text(n)
-  if kind=='wordpress':
-   assert not run('docker','port','ags-'+n+'-db-1')
-  action('stop')
-  action('remove')
-  assert state()['present']==0
-  action('start')
-  assert read()>100 and mark.read_text()==n
-  print('PASS',kind,size,'bytes, stop, preserve, re-create and read')
- finally:
-  action('stop')
-  action('remove')
-  action('purge')
-  assert not run('docker','volume','ls','-q','--filter','name=ags-'+n)
-
-import urllib.request
 n='agqa'+secrets.token_hex(4)
 domain=n+'.invalid'
-res=wait(op('app','install',image='nginx:alpine',port=8080,name=n))
-assert res['stage']=='done'
-cid=next(c['id'] for c in op('docker','list')['containers'] if c['name']=='agc-'+n)
+cid=op('docker','create',image='nginx:alpine',port=8080,name=n)['id']
 def site(action,**args):return api('websites',dict(action=action,domain=domain,**args))
 try:
  run('docker','exec',cid,'sh','-c','echo '+n+' > /usr/share/nginx/html/index.html')
@@ -88,7 +41,6 @@ try:
 finally:
  op('docker','stop',id=cid)
  op('docker','remove',id=cid)
- op('volume','remove',name='nginx_'+n)
 
 import hashlib,sqlite3,re
 db=sqlite3.connect('file:/run/ag-stage-v1/panel.sqlite3?mode=ro',uri=True)

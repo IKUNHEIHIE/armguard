@@ -19,6 +19,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/007_site_backups.sql"),
     include_str!("../migrations/008_calendar.sql"),
     include_str!("../migrations/009_offsite_retries.sql"),
+    include_str!("../migrations/010_native_databases.sql"),
 ];
 
 #[derive(Clone)]
@@ -100,6 +101,27 @@ pub fn audit(c: &Connection, user: &str, action: &str, target: &str, status: &st
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn native_upgrade_preserves_container_plans_and_retry_state() {
+        let mut db = Connection::open_in_memory().unwrap();
+        db.execute_batch("PRAGMA foreign_keys=ON").unwrap();
+        migrate(&mut db, &MIGRATIONS[..9]).unwrap();
+        db.execute_batch("INSERT INTO schedules(engine,name,owner,minutes,retries,next_at,weekdays,offset_minutes,manual,retry_job)
+            VALUES('postgres','app','admin',1440,1,42,5,480,1,99);
+            INSERT INTO schedule_copies VALUES(33,1,'old');
+            UPDATE sqlite_sequence SET seq=7 WHERE name='schedules';").unwrap();
+        migrate(&mut db, MIGRATIONS).unwrap();
+        db.execute_batch(
+            "INSERT INTO schedules(engine,name,owner,minutes,retries,next_at)
+            VALUES('pgsql','app','admin',1440,0,1),('mariadb','app','admin',1440,0,2);",
+        )
+        .unwrap();
+        let preserved: i64 = db.query_row("SELECT retry_job FROM schedules JOIN schedule_copies ON schedule=id
+            WHERE engine='postgres' AND manual=1 AND weekdays=5 AND offset_minutes=480 AND artifact='old'
+            AND (SELECT max(id) FROM schedules)=9", [], |row| row.get(0)).unwrap();
+        assert_eq!(preserved, 99);
+    }
+
     #[test]
     fn site_migration_preserves_schedule_ledger() {
         let mut db = Connection::open_in_memory().unwrap();

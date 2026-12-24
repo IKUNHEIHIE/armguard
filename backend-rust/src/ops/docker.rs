@@ -3,7 +3,6 @@ use super::*;
 mod recreate;
 #[path = "compose.rs"]
 mod spec;
-mod stacks;
 use serde::Deserialize;
 use std::path::Path;
 const FAILED: Failure = (409, "容器操作失败，请检查资源状态、镜像和端口占用");
@@ -12,9 +11,6 @@ const LABEL: &str = "org.armguard.owner";
 #[derive(Deserialize)]
 struct Policy {
     images: Vec<String>,
-    ports: Vec<u16>,
-    #[serde(default)]
-    stacks: Vec<String>,
 }
 
 fn approved<'a>(policy: &Policy, image: Option<&'a String>) -> Result<&'a str> {
@@ -29,7 +25,7 @@ fn inventory(policy: &Policy) -> Result<Value> {
         "-a",
         "--no-trunc",
         "--format",
-        r#"{"id":{{json .ID}},"name":{{json .Names}},"image":{{json .Image}},"state":{{json .State}},"status":{{json .Status}},"ports":{{json .Ports}},"networks":{{json .Networks}},"previous":{{json (.Label "org.armguard.previous")}},"app":{{json (.Label "org.armguard.app")}},"owner":{{json (.Label "org.armguard.owner")}}}"#,
+        r#"{"id":{{json .ID}},"name":{{json .Names}},"image":{{json .Image}},"state":{{json .State}},"status":{{json .Status}},"ports":{{json .Ports}},"networks":{{json .Networks}},"previous":{{json (.Label "org.armguard.previous")}},"owner":{{json (.Label "org.armguard.owner")}}}"#,
     ])?;
     let containers = raw
         .lines()
@@ -68,9 +64,8 @@ fn inventory(policy: &Policy) -> Result<Value> {
         }
     }
     projects.sort();
-    let stacks = stacks::inventory(&containers)?;
     Ok(
-        json!({"copies":stacks::copies()?,"stacks":stacks,"approved":policy.images,"templates":policy.stacks,"containers":containers,"images":images,"projects":projects,"ports":policy.ports,"volumes":volumes()?,"networks":networks()?}),
+        json!({"containers":containers,"images":images,"projects":projects,"volumes":volumes()?,"networks":networks()?}),
     )
 }
 fn service(image: &str, name: &str) -> Value {
@@ -155,17 +150,9 @@ fn project(req: &Request, policy: &Policy) -> Result<Value> {
     }
     Ok(Value::Null)
 }
-fn create(req: &Request, policy: &Policy) -> Result<Value> {
-    launch(req, policy, None)
-}
-fn launch(req: &Request, policy: &Policy, previous: Option<(&str, &str)>) -> Result<Value> {
+fn launch(req: &Request, isolated: bool, previous: Option<(&str, &str)>) -> Result<Value> {
     let name = format!("agc-{}", req.name.as_deref().ok_or(BAD)?);
-    let app = req.engine == "app";
-    let image = if app {
-        approved(policy, req.image.as_ref())?
-    } else {
-        req.image.as_deref().ok_or(BAD)?
-    };
+    let image = req.image.as_deref().ok_or(BAD)?;
     let mem = req.memory.unwrap_or(128);
     let cpu = req.cpu.unwrap_or(50);
     if !(32..=32768).contains(&mem) || !(5..=6400).contains(&cpu) {
@@ -201,18 +188,11 @@ fn launch(req: &Request, policy: &Policy, previous: Option<(&str, &str)>) -> Res
         restart_label = format!("org.armguard.previous_restart={restart}");
         args.extend(["--label", &prior, "--label", &restart_label]);
     }
-    let app_label;
-    if req.engine == "app" {
-        app_label = format!("org.armguard.app={}", req.volume.as_deref().ok_or(BAD)?);
-        args.extend(["--label", &app_label, "--restart=unless-stopped"]);
+    let restart = req.restart.as_deref().unwrap_or("unless-stopped");
+    if !spec::restart(restart) {
+        return Err(BAD);
     }
-    if !app {
-        let restart = req.restart.as_deref().unwrap_or("unless-stopped");
-        if !spec::restart(restart) {
-            return Err(BAD);
-        }
-        args.extend(["--restart", restart]);
-    }
+    args.extend(["--restart", restart]);
     let port;
     let network;
     if let Some(n) = req.port {
@@ -228,7 +208,7 @@ fn launch(req: &Request, policy: &Policy, previous: Option<(&str, &str)>) -> Res
     } else if let Some(selected) = &req.network {
         network = network_id(selected)?;
         args.extend(["--network", &network]);
-    } else if app {
+    } else if isolated {
         args.push("--network=none");
     }
     let mount;
@@ -440,8 +420,6 @@ pub fn execute(req: &Request) -> Result<Value> {
     )
     .map_err(|_| IO)?;
     match (req.engine.as_str(), req.action.as_str()) {
-        ("stack", _) => stacks::execute(req, &policy),
-        ("app", "install") => install(req, &policy),
         ("network", _) => network(req),
         ("volume", _) => volume(req),
         ("docker", "stats") => {
@@ -454,9 +432,9 @@ pub fn execute(req: &Request) -> Result<Value> {
             Ok(json!({"stats":stats}))
         }
         ("docker", "list") => inventory(&policy),
-        ("docker", "create") => create(req, &policy),
+        ("docker", "create") => launch(req, false, None),
         ("docker", "revert") => recreate::revert(req.id.as_deref().ok_or(BAD)?),
-        ("docker", "settings" | "recreate") => recreate::handle(req, &policy),
+        ("docker", "settings" | "recreate") => recreate::handle(req),
         ("docker", _) => container(req),
         ("compose", _) => project(req, &policy),
         ("image", action) => {
@@ -601,75 +579,6 @@ fn volume(req: &Request) -> Result<Value> {
     }
     Ok(Value::Null)
 }
-fn install(req: &Request, policy: &Policy) -> Result<Value> {
-    let image = approved(policy, req.image.as_ref())?;
-    let name = req.name.as_deref().ok_or(BAD)?;
-    if let Some(port) = req.port {
-        if image != "nginx:alpine"
-            || !policy.ports.contains(&port)
-            || port < 1024
-            || (18089..=18091).contains(&port)
-        {
-            return Err(BAD);
-        }
-    }
-    if output(&[
-        "container",
-        "inspect",
-        "--format",
-        "{{.Id}}",
-        &format!("agc-{name}"),
-    ])
-    .is_ok()
-    {
-        return Err(EXISTS);
-    }
-    if output(&["image", "inspect", "--format", "{{.Id}}", image]).is_err() {
-        perform(&["pull", image], (502, "无法下载应用镜像"))?;
-    }
-    let fresh = req.volume.is_none();
-    let data = format!(
-        "{}_{name}",
-        if image == "nginx:alpine" {
-            "nginx"
-        } else {
-            "redis"
-        }
-    );
-    if !fresh
-        && (req.volume.as_ref() != Some(&data)
-            || !output(&["ps", "-aq", "--filter", &format!("volume=agv-{data}")])?.is_empty())
-    {
-        return Err((409, "只能复用同名且未挂载的应用卷"));
-    }
-    let mut disk = Request {
-        engine: "volume".into(),
-        action: "create".into(),
-        name: Some(data.clone()),
-        ..Default::default()
-    };
-    if fresh {
-        volume(&disk)?;
-    }
-    let installed = create(
-        &Request {
-            engine: "app".into(),
-            name: req.name.clone(),
-            image: req.image.clone(),
-            memory: req.memory,
-            volume: Some(data),
-            port: req.port,
-            ..Default::default()
-        },
-        policy,
-    );
-    if installed.is_err() && fresh {
-        disk.action = "remove".into();
-        volume(&disk).map_err(|_| (409, "安装失败，请在 Docker 中核对新数据卷"))?;
-    }
-    installed
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

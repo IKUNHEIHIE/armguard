@@ -26,31 +26,6 @@ def run(*cmd):return subprocess.check_output(cmd,text=True).strip()
 if api('security')['viewers'] or api('security')['sessions']!=1 or list((root/'backups').glob('*')):
  raise RuntimeError('use fresh staging state')
 
-import urllib.request
-op('app','install',400,image='other:latest',name='test')
-for app,image in [('nginx','nginx:alpine'),('redis','redis:7-alpine')]:
- name='agqa'+secrets.token_hex(4)
- vol=app+'_'+name
- for reuse in (False,True):
-  j=op('app','install',name=name,image=image,volume=vol if reuse else None,port=8080 if app=='nginx' else None)
-  r=wait(j)
-  assert r['stage']=='done',r
-  c=next(c for c in op('docker','list')['containers'] if c['name']=='agc-'+name)
-  assert c['app']==vol and c['state']=='running'
-  cid=c['id']
-  if app=='nginx':
-   if not reuse:run('docker','exec',cid,'sh','-c','echo persisted >/usr/share/nginx/html/index.html')
-   assert urllib.request.urlopen('http://127.0.0.1:8080',timeout=4).read().strip()==b'persisted'
-  else:
-   if not reuse:
-    run('docker','exec',cid,'redis-cli','SET','item','42')
-    run('docker','exec',cid,'redis-cli','SAVE')
-   assert run('docker','exec',cid,'redis-cli','GET','item')=='42'
-  op('docker','stop',id=cid)
-  op('docker','remove',id=cid)
- op('volume','remove',name=vol)
- print('PASS',app,'install, data readback, uninstall, reuse and cleanup')
-
 def service(unit='',operation='list',status=200):
  return api('services',dict(unit=unit,operation=operation),status)
 timer='armguard-inventory.timer'
@@ -134,7 +109,7 @@ view=live.login(viewer['password'],viewer['username'])['token']
 live.check('/security',view,expected=403)
 live.check('/security',view,'POST',policy,403)
 live.check('/services',view,'POST',dict(unit='',operation='list'),403)
-live.check('/operations',view,'POST',dict(engine='app',action='install',image='redis:7-alpine',name='readonlytest'),403)
+live.check('/operations',view,'POST',dict(engine='docker',action='list'),403)
 api('security',dict(action='viewer',username='admin',enabled=False),400)
 api('security',dict(action='viewer',username='readqa',enabled=False))
 live.check('/auth/user-info',view,expected=401)

@@ -78,10 +78,17 @@ fn handle(raw: &mut Vec<u8>) -> Result<Value> {
         docker::shell(id, &mut input)?;
         std::process::exit(0)
     }
+    // Internal status probe. The caller may hold the engine lock during a restart.
+    if req.action == "parameters" {
+        return database::parameters(&req.engine);
+    }
     if !req.valid() {
         return Err(BAD);
     }
-    let is_db = matches!(req.engine.as_str(), "mysql" | "postgres");
+    let is_db = matches!(
+        req.engine.as_str(),
+        "mariadb" | "pgsql" | "mysql" | "postgres"
+    );
     let scope = if is_db { req.engine.as_str() } else { "docker" };
     let lock = fs::OpenOptions::new()
         .create(true)

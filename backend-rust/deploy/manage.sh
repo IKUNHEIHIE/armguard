@@ -17,7 +17,7 @@ admin_units=()
 if [[ $unit == armguard-v1 ]]; then
     admin_units=(armguard-admin.socket armguard-admin@.service)
 fi
-modules=(initialize.sh install-maintenance.sh install-web.sh install-ops.sh install-data.sh configure-vault.sh docker-inventory.sh armguard-ops-sysusers.conf armguard-web.socket armguard-web@.service armguard-ops.socket armguard-ops@.service armguard-inventory.service armguard-inventory.timer web-include.conf renew-nginx.sh ops-policy.example.json)
+modules=(initialize.sh install-native.sh install-maintenance.sh install-web.sh install-ops.sh install-data.sh configure-vault.sh docker-inventory.sh armguard-ops-sysusers.conf armguard-web.socket armguard-web@.service armguard-ops.socket armguard-ops@.service armguard-inventory.service armguard-inventory.timer web-include.conf renew-nginx.sh ops-policy.example.json)
 tools=(observe.py control.sh manage.sh setup.sh restore-panel.sh notify.example.json notify.py)
 action=${1:-help}
 # Drop-ins are retained by systemd. Read their effective port for checks instead of
@@ -102,7 +102,7 @@ import sqlite3,sys
 c=sqlite3.connect('file:'+sys.argv[1]+'?mode=ro',uri=True)
 if c.execute('PRAGMA quick_check').fetchone()!=('ok',): sys.exit('Database check failed')
 version=c.execute('PRAGMA user_version').fetchone()[0]
-if not 1<=version<=9:sys.exit('Unsupported database schema. Check the installed version.')
+if not 1<=version<=10:sys.exit('Unsupported database schema. Check the installed version.')
 if version>=2 and c.execute("SELECT count(*) FROM jobs WHERE stage IN ('queued','running')").fetchone()[0]:sys.exit('Wait for active jobs')
 if version>=8 and c.execute('SELECT count(*) FROM schedules WHERE manual=1').fetchone()[0]:sys.exit('Wait for pending manual schedules')
 PY

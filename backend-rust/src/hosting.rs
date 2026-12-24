@@ -381,7 +381,8 @@ pub async fn admin(
         return Err(Error::invalid("请检查操作和文件名"));
     }
     if matches!(req.op.as_str(), "initialize" | "module_service")
-        || req.op == "module_change" && matches!(req.scope.as_str(), "check" | "apply")
+        || req.op == "module_change"
+            && matches!(req.scope.as_str(), "check" | "apply" | "config" | "revert")
     {
         let id = module_jobs::submit(db, user.name, req).await?;
         return Ok(ok(json!({"task_id":id,"running":true,"ready":false}))?.into_response());

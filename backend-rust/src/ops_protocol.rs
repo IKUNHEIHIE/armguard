@@ -28,7 +28,6 @@ pub struct Request {
     pub env: Option<String>,
     pub memory: Option<u16>,
     pub target: Option<String>,
-    pub version: Option<String>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -60,37 +59,6 @@ impl Request {
                     | "recreate"
                     | "revert"
             ),
-            "app" => {
-                action == "install"
-                    && matches!(
-                        self.image.as_deref(),
-                        Some("nginx:alpine" | "redis:7-alpine")
-                    )
-                    && self.name.as_ref().is_some_and(|n| n.len() <= 26)
-                    && self.env.is_none()
-            }
-            "stack" => {
-                self.name.is_some()
-                    && match action {
-                        "install" => {
-                            matches!(
-                                self.target.as_deref(),
-                                Some("wordpress" | "kuma" | "gitea" | "openlist" | "php")
-                            ) && self.port.is_some()
-                        }
-                        "restore" => {
-                            self.target.is_some() && self.id.is_some() && self.port.is_some()
-                        }
-                        "files" => self.target.is_none() && self.port.is_some(),
-                        "start" | "stop" | "remove" | "purge" | "upgrade" | "rollback"
-                        | "backup" => self.target.is_none() && self.port.is_none(),
-                        _ => false,
-                    }
-                    && self.image.is_none()
-                    && self.secondary.is_none()
-                    && self.env.is_none()
-                    && self.volume.is_none()
-            }
             "network" => self.name.is_some() && matches!(action, "create" | "remove"),
             "volume" => matches!(action, "create" | "remove"),
             "image" => matches!(action, "pull" | "remove"),
@@ -98,7 +66,7 @@ impl Request {
                 action,
                 "create" | "start" | "stop" | "remove" | "read" | "update"
             ),
-            "mysql" | "postgres" => matches!(
+            "mariadb" | "pgsql" | "mysql" | "postgres" => matches!(
                 action,
                 "list"
                     | "create"
@@ -129,10 +97,6 @@ impl Request {
                 "ship" => self.name.is_some() && self.id.is_some() && self.target.is_none(),
                 _ => true,
             }
-            && self
-                .version
-                .as_deref()
-                .is_none_or(|v| matches!(v, "8.3" | "8.4" | "1.25" | "stable"))
             && self.sql.as_ref().is_none_or(|s| s.len() <= 1024)
             && self
                 .access
@@ -190,6 +154,8 @@ mod tests {
             r#"{"engine":"postgres","action":"create","name":"orders_2"}"#
         ));
         for s in [
+            r#"{"engine":"app","action":"install","name":"cache","image":"redis:7-alpine"}"#,
+            r#"{"engine":"stack","action":"install","target":"php","name":"web","port":8080}"#,
             r#"{"engine":"docker","action":"create","command":"sh"}"#,
             r#"{"engine":"mysql","action":"create","name":"bad;sql"}"#,
             r#"{"engine":"docker","action":"exec"}"#,

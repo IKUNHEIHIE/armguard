@@ -44,7 +44,7 @@ async fn database(engine: String, name: String, id: String, action: &str) -> Res
 }
 pub async fn send(db: &Db, engine: String, name: String, file: String) -> Result<()> {
     let _guard = TRANSFER.acquire().await.map_err(Error::internal)?;
-    if matches!(engine.as_str(), "mysql" | "postgres") {
+    if matches!(engine.as_str(), "mariadb" | "pgsql" | "mysql" | "postgres") {
         return database(engine, name, file, "export").await.map(|_| ());
     }
     upload_local(db, engine, name, file).await
@@ -145,7 +145,7 @@ pub async fn recover(
             "panel" => name == "panel",
             "site" => crate::hosting_protocol::domain_valid(&name),
             "sqlite" => crate::databases::valid_name(&name),
-            "mysql" | "postgres" => name_valid(&name),
+            "mariadb" | "pgsql" | "mysql" | "postgres" => name_valid(&name),
             _ => false,
         }
     {
@@ -155,7 +155,7 @@ pub async fn recover(
     tokio::spawn(async move {
         let _guard = guard;
         let target = format!("{engine} · {name}");
-        let result = if matches!(engine.as_str(), "mysql" | "postgres") {
+        let result = if matches!(engine.as_str(), "mariadb" | "pgsql" | "mysql" | "postgres") {
             database(engine, name, id, "import").await
         } else {
             let (dir, key) = if engine == "panel" {

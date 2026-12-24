@@ -114,7 +114,7 @@ pub async fn change(
                     "panel"=>name.is_empty(),
                     "site"=>crate::hosting_protocol::domain_valid(&name),
                     "sqlite"=>crate::databases::valid_name(&name),
-                    "mysql"|"postgres"=>crate::ops_protocol::name_valid(&name),
+                    "mariadb"|"pgsql"|"mysql"|"postgres"=>crate::ops_protocol::name_valid(&name),
                     _=>false,
                 };
                 if !valid{return Err(BAD)}
@@ -239,7 +239,7 @@ async fn perform(db: &Db, r: &Run) -> std::result::Result<String, String> {
                 .map(str::to_owned)
                 .ok_or_else(|| "缺少备份文件名".to_string())
         }
-        "mysql" | "postgres" => {
+        "mariadb" | "pgsql" | "mysql" | "postgres" => {
             let res = crate::operations::invoke(Request {
                 engine: r.engine.clone(),
                 action: "backup".into(),
@@ -326,7 +326,7 @@ async fn prune(db: &Db, run: &Run, job: i64, file: String) -> Result<()> {
         {
             db.root.join("databases/backups").join(&run.name).join(file)
         }
-        "mysql" | "postgres" if valid(&file) => {
+        "mariadb" | "pgsql" | "mysql" | "postgres" if valid(&file) => {
             let res = crate::operations::invoke(Request {
                 engine: run.engine.clone(),
                 action: "prune".into(),

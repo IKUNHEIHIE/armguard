@@ -13,33 +13,120 @@ const MYSQL: &str = "ag-engine-mysql";
 const PG: &str = "ag-engine-postgres";
 const CONFIG: &str = "--defaults-extra-file=/run/secrets/client.cnf";
 
-fn query(mysql: bool, sql: &str) -> Result<String> {
-    if mysql {
-        output(&["exec", MYSQL, "mysql", CONFIG, "-NBe", sql])
-    } else {
-        output(&[
-            "exec",
-            "-u",
-            "postgres",
-            PG,
-            "psql",
-            "-XAt",
-            "-v",
-            "ON_ERROR_STOP=1",
-            "-F",
-            "\t",
-            "-c",
-            sql,
-        ])
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Engine {
+    Maria,
+    Pg,
+    DockerMySql,
+    DockerPg,
+}
+impl Engine {
+    fn resolve(id: &str) -> Result<Self> {
+        let engine = match id {
+            "mariadb" => Self::Maria,
+            "pgsql" => Self::Pg,
+            "mysql" => Self::DockerMySql,
+            "postgres" => Self::DockerPg,
+            _ => return Err(BAD),
+        };
+        if engine.native() {
+            if !Path::new("/etc/armguard-native").join(id).is_file() {
+                return Err((503, "请先在应用商店安装原生数据库"));
+            }
+        } else {
+            let unavailable = (503, "请先启动原有数据库容器");
+            let status = output(&[
+                "container",
+                "inspect",
+                "--format",
+                super::engine_status::FORMAT,
+                if engine.mysql() { MYSQL } else { PG },
+            ])
+            .map_err(|_| unavailable)?;
+            if !super::engine_status::matches(id, &status) {
+                return Err(unavailable);
+            }
+        }
+        Ok(engine)
+    }
+    fn native(self) -> bool {
+        matches!(self, Self::Maria | Self::Pg)
+    }
+    fn mysql(self) -> bool {
+        matches!(self, Self::Maria | Self::DockerMySql)
+    }
+    fn command(self, tool: &str) -> Command {
+        let mut cmd = Command::new("/usr/bin/timeout");
+        cmd.args(["-k", "5", "210"]).stdin(Stdio::null());
+        if self.native() {
+            cmd.arg(format!("/usr/bin/{tool}"));
+            if self.mysql() {
+                cmd.args([
+                    "--no-defaults",
+                    "--protocol=socket",
+                    "--socket=/run/mysqld/mysqld.sock",
+                    "--default-character-set=utf8mb4",
+                ]);
+            } else {
+                cmd.env("PGHOST", "/var/run/postgresql")
+                    .env("PGPORT", "5432")
+                    .env("PGDATABASE", "postgres")
+                    .env("PGUSER", "ag-ops");
+            }
+        } else {
+            cmd.args(["/usr/bin/docker", "exec", "-i"]);
+            if self.mysql() {
+                cmd.args([MYSQL, tool, CONFIG]);
+            } else {
+                cmd.args(["-u", "postgres", PG, tool]);
+            }
+        }
+        cmd
+    }
+    fn shell(self) -> Command {
+        self.command(match self {
+            Self::Maria => "mariadb",
+            Self::DockerMySql => "mysql",
+            _ => "psql",
+        })
     }
 }
-fn databases(mysql: bool) -> Result<Vec<(String, u64)>> {
+fn query(backend: Engine, sql: &str) -> Result<String> {
+    let mut cmd = backend.shell();
+    if backend.mysql() {
+        cmd.args(["-NBe", sql]);
+    } else {
+        cmd.args(["-XAt", "-v", "ON_ERROR_STOP=1", "-F", "\t", "-c", sql]);
+    }
+    let out = cmd.output().map_err(|_| ENGINE)?;
+    if !out.status.success() {
+        return Err((503, "数据库未响应或拒绝操作，请检查服务和本机账号"));
+    }
+    Ok(String::from_utf8_lossy(&out.stdout).trim().to_owned())
+}
+pub(super) fn parameters(id: &str) -> Result<Value> {
+    let sql=match id{
+        "mariadb"=>"SELECT @@global.innodb_buffer_pool_size DIV 1048576,@@global.max_connections,@@global.max_allowed_packet DIV 1048576,@@global.wait_timeout",
+        "pgsql"=>"SELECT pg_size_bytes(current_setting('shared_buffers'))/1048576,current_setting('max_connections'),pg_size_bytes(current_setting('work_mem'))/1048576,pg_size_bytes(current_setting('maintenance_work_mem'))/1048576",
+        _=>return Err(BAD)
+    };
+    let values = query(Engine::resolve(id)?, sql)?;
+    let fields: [u64; 4] = values
+        .split_whitespace()
+        .map(|n| n.parse().map_err(|_| ENGINE))
+        .collect::<Result<Vec<_>>>()?
+        .try_into()
+        .map_err(|_| ENGINE)?;
+    Ok(json!(fields))
+}
+fn databases(backend: Engine) -> Result<Vec<(String, u64)>> {
+    let mysql = backend.mysql();
     let result = query(
-        mysql,
+        backend,
         if mysql {
             "SELECT s.schema_name,COALESCE(SUM(t.data_length+t.index_length),0) FROM information_schema.schemata s LEFT JOIN information_schema.tables t ON t.table_schema=s.schema_name WHERE LEFT(s.schema_name,3)='ag_' GROUP BY s.schema_name ORDER BY s.schema_name"
         } else {
-            "SELECT datname,pg_database_size(datname) FROM pg_database WHERE left(datname,3)='ag_' ORDER BY datname"
+            "SELECT datname,pg_database_size(datname) FROM pg_database WHERE left(datname,3)='ag_' AND (datdba=(SELECT oid FROM pg_roles WHERE rolname=current_user) OR current_user='postgres') ORDER BY datname"
         },
     )?;
     Ok(result
@@ -51,7 +138,8 @@ fn databases(mysql: bool) -> Result<Vec<(String, u64)>> {
         })
         .collect())
 }
-fn create(mysql: bool, name: &str) -> Result<()> {
+fn create(backend: Engine, name: &str) -> Result<()> {
+    let mysql = backend.mysql();
     if !protocol::name_valid(name) {
         return Err(BAD);
     }
@@ -60,7 +148,16 @@ fn create(mysql: bool, name: &str) -> Result<()> {
     } else {
         format!("CREATE DATABASE ag_{name} TEMPLATE template0")
     };
-    query(mysql, &sql)?;
+    query(backend, &sql)?;
+    if backend == Engine::Pg {
+        if let Err(e) = query(
+            backend,
+            &format!("REVOKE ALL ON DATABASE ag_{name} FROM PUBLIC"),
+        ) {
+            let _ = query(backend, &format!("DROP DATABASE ag_{name}"));
+            return Err(e);
+        }
+    }
     Ok(())
 }
 fn backup_dir(engine: &str, name: &str) -> PathBuf {
@@ -97,7 +194,8 @@ fn checksum(path: &Path) -> Result<String> {
     }
     Ok(format!("{:x}", hash.finalize()))
 }
-fn backup(mysql: bool, dir: &Path, name: &str) -> Result<Value> {
+fn backup(backend: Engine, dir: &Path, name: &str) -> Result<Value> {
+    let mysql = backend.mysql();
     fs::create_dir_all(dir).map_err(|_| IO)?;
     let mut bytes = [0u8; 32];
     OsRng.fill_bytes(&mut bytes);
@@ -106,34 +204,36 @@ fn backup(mysql: bool, dir: &Path, name: &str) -> Result<Value> {
     let file = dir.join(format!("{id}.dump"));
     let digest = dir.join(format!("{id}.sha256"));
     let physical = format!("ag_{name}");
-    let args = if mysql {
-        vec![
-            "exec",
-            MYSQL,
-            "mysqldump",
-            CONFIG,
+    let mut cmd = if mysql {
+        let mut c = backend.command(if backend.native() {
+            "mariadb-dump"
+        } else {
+            "mysqldump"
+        });
+        c.args([
             "--single-transaction",
             "--quick",
-            "--no-tablespaces",
-            "--set-gtid-purged=OFF",
             "--hex-blob",
             "--routines",
             "--events",
-            &physical,
-        ]
+        ]);
+        if !backend.native() {
+            c.args(["--no-tablespaces", "--set-gtid-purged=OFF"]);
+        }
+        c.arg(&physical);
+        c
     } else {
-        vec![
-            "exec", "-u", "postgres", PG, "pg_dump", "-Fc", "-d", &physical,
-        ]
+        let mut c = backend.command("pg_dump");
+        c.args(["-Fc", "-d", &physical]);
+        c
     };
-    let dump = || -> Result<()> {
+    let mut dump = || -> Result<()> {
         let f = fs::OpenOptions::new()
             .write(true)
             .create_new(true)
             .open(&temp)
             .map_err(|_| IO)?;
-        if !cli()
-            .args(&args)
+        if !cmd
             .stdout(f)
             .stderr(Stdio::null())
             .status()
@@ -159,7 +259,8 @@ fn backup(mysql: bool, dir: &Path, name: &str) -> Result<Value> {
     }
     Ok(json!({"id":id}))
 }
-fn restore(mysql: bool, dir: &Path, id: &str, target: &str) -> Result<Value> {
+fn restore(backend: Engine, dir: &Path, id: &str, target: &str) -> Result<Value> {
+    let mysql = backend.mysql();
     let file = dir.join(format!("{id}.dump"));
     let digest = dir.join(format!("{id}.sha256"));
     if checksum(&file)? != fs::read_to_string(digest).map_err(|_| BROKEN)? {
@@ -167,35 +268,24 @@ fn restore(mysql: bool, dir: &Path, id: &str, target: &str) -> Result<Value> {
     }
     let input = fs::File::open(&file).map_err(|_| IO)?;
     let physical = format!("ag_{target}");
-    create(mysql, target)?;
-    let args = if mysql {
-        vec![
-            "exec",
-            "-i",
-            MYSQL,
-            "mysql",
-            CONFIG,
-            "--binary-mode",
-            &physical,
-        ]
+    create(backend, target)?;
+    let mut cmd = if mysql {
+        let mut c = backend.shell();
+        c.args(["--binary-mode", "--local-infile=0", &physical]);
+        c
     } else {
-        vec![
-            "exec",
-            "-i",
-            "-u",
-            "postgres",
-            PG,
-            "pg_restore",
+        let mut c = backend.command("pg_restore");
+        c.args([
             "--single-transaction",
             "--exit-on-error",
             "--no-owner",
             "--no-acl",
             "-d",
             &physical,
-        ]
+        ]);
+        c
     };
-    if !cli()
-        .args(&args)
+    if !cmd
         .stdin(input)
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -204,19 +294,22 @@ fn restore(mysql: bool, dir: &Path, id: &str, target: &str) -> Result<Value> {
     {
         // The CREATE above succeeded without IF NOT EXISTS under the engine's lock.
         // Only clean up the new destination, never the source.
-        query(mysql, &format!("DROP DATABASE {physical}"))
+        query(backend, &format!("DROP DATABASE {physical}"))
             .map_err(|_| (500, "导入失败，请检查未完成的新库"))?;
         return Err(RESTORE);
     }
     Ok(json!({"name":target}))
 }
-fn identity(mysql: bool, name: &str) -> Result<(String, String, bool)> {
+fn identity(backend: Engine, name: &str) -> Result<(String, String, bool)> {
+    let mysql = backend.mysql();
     let db = format!("ag_{name}");
     let login = format!("agu_{:.20}", format!("{:x}", Sha256::digest(db.as_bytes())));
-    let info = if mysql {
-        query(true,&format!("SELECT COALESCE(ATTRIBUTE->>'$.armguard','external') FROM information_schema.USER_ATTRIBUTES WHERE USER='{login}' AND HOST='%'"))?
+    let info = if backend == Engine::Maria {
+        query(backend,&format!("SELECT COALESCE(a.dbname,'external') FROM mysql.user u LEFT JOIN armguard_meta.accounts a ON a.login=u.User WHERE u.User='{login}' AND u.Host='127.0.0.1'"))?
+    } else if mysql {
+        query(backend,&format!("SELECT COALESCE(ATTRIBUTE->>'$.armguard','external') FROM information_schema.USER_ATTRIBUTES WHERE USER='{login}' AND HOST='%'"))?
     } else {
-        query(false,&format!("SELECT coalesce(shobj_description(oid,'pg_authid'),'external') FROM pg_roles WHERE rolname='{login}'"))?
+        query(backend,&format!("SELECT coalesce(shobj_description(oid,'pg_authid'),'external') FROM pg_roles WHERE rolname='{login}'"))?
     };
     let marker = if mysql {
         db.clone()
@@ -228,33 +321,69 @@ fn identity(mysql: bool, name: &str) -> Result<(String, String, bool)> {
     }
     Ok((db, login, !info.is_empty()))
 }
-fn connection(mysql: bool, name: &str) -> Result<Value> {
-    let (db, login, exists) = identity(mysql, name)?;
+fn connection(backend: Engine, name: &str) -> Result<Value> {
+    let mysql = backend.mysql();
+    let (db, login, exists) = identity(backend, name)?;
     Ok(
-        json!({"host":if mysql{MYSQL}else{PG},"port":if mysql{3306}else{5432},"network":"ag-db-private","database":db,"login":login,"exists":exists,"password":null}),
+        json!({"host":if backend.native(){"127.0.0.1"}else if mysql{MYSQL}else{PG},"port":if mysql{3306}else{5432},"network":if backend.native(){""}else{"ag-db-private"},"database":db,"login":login,"exists":exists,"password":null}),
     )
 }
-fn drop_database(mysql: bool, name: &str) -> Result<()> {
-    let (db, login, exists) = identity(mysql, name)?;
-    query(mysql, &format!("DROP DATABASE {db}"))
+fn drop_database(backend: Engine, name: &str) -> Result<()> {
+    let mysql = backend.mysql();
+    let (db, login, exists) = identity(backend, name)?;
+    query(backend, &format!("DROP DATABASE {db}"))
         .map_err(|_| (409, "未能删除数据库，请先断开应用连接"))?;
     if exists {
-        let sql = if mysql {
+        let sql = if backend == Engine::Maria {
+            format!("DROP USER '{login}'@'127.0.0.1'; DELETE FROM armguard_meta.accounts WHERE login='{login}'")
+        } else if mysql {
             format!("DROP USER '{login}'@'%'")
         } else {
             format!("DROP ROLE {login}")
         };
-        query(mysql, &sql).map_err(|_| (500, "库已删除，应用账号清理失败"))?;
+        query(backend, &sql).map_err(|_| (500, "库已删除，应用账号清理失败"))?;
     }
     Ok(())
 }
-fn load_file(mysql: bool, info: &Value, input: &[u8]) -> Result<()> {
+fn load_file(backend: Engine, info: &Value, input: &[u8]) -> Result<()> {
+    let mysql = backend.mysql();
     use std::io::Write;
     let mut cmd = cli();
     let db = info["database"].as_str().ok_or(BAD)?;
     let login = info["login"].as_str().ok_or(BAD)?;
     let password = info["password"].as_str().ok_or(BAD)?;
-    if mysql {
+    if backend.native() {
+        cmd = Command::new("/usr/bin/timeout");
+        cmd.args(["-k", "5", "210"]);
+        if mysql {
+            cmd.env("MYSQL_PWD", password).args([
+                "/usr/bin/mariadb",
+                "--no-defaults",
+                "--binary-mode",
+                "--local-infile=0",
+                "--default-character-set=utf8mb4",
+                "-h",
+                "127.0.0.1",
+                "-u",
+                login,
+                db,
+            ]);
+        } else {
+            cmd.env("PGPASSWORD", password).args([
+                "/usr/bin/pg_restore",
+                "--no-owner",
+                "--no-acl",
+                "--single-transaction",
+                "--exit-on-error",
+                "-h",
+                "127.0.0.1",
+                "-U",
+                login,
+                "-d",
+                db,
+            ]);
+        }
+    } else if mysql {
         cmd.env("MYSQL_PWD", password).args([
             "exec",
             "-i",
@@ -304,25 +433,9 @@ fn load_file(mysql: bool, info: &Value, input: &[u8]) -> Result<()> {
     Ok(())
 }
 pub fn execute(req: &Request, input: &[u8], raw: &mut Vec<u8>) -> Result<Value> {
-    let mysql = req.engine == "mysql";
-    let engine = if mysql { MYSQL } else { PG };
-    let unavailable = if mysql {
-        (503, "请先在应用商店安装并启动 MySQL")
-    } else {
-        (503, "请先在应用商店安装并启动 PostgreSQL")
-    };
-    let status = output(&[
-        "container",
-        "inspect",
-        "--format",
-        super::engine_status::FORMAT,
-        engine,
-    ])
-    .map_err(|_| unavailable)?;
-    if !super::engine_status::matches(&req.engine, &status) {
-        return Err(unavailable);
-    }
-    let records = databases(mysql)?;
+    let backend = Engine::resolve(&req.engine)?;
+    let mysql = backend.mysql();
+    let records = databases(backend)?;
     if req.action == "list" {
         let mut list = vec![];
         let mut archived = vec![];
@@ -355,7 +468,7 @@ pub fn execute(req: &Request, input: &[u8], raw: &mut Vec<u8>) -> Result<Value> 
             list.push(json!({"name":name,"size":size,"backups":backups}));
         }
         return Ok(
-            json!({"list":list,"archived":archived,"version":query(mysql,if mysql{"SELECT VERSION()"}else{"SHOW server_version"})?}),
+            json!({"list":list,"archived":archived,"version":query(backend,if mysql{"SELECT VERSION()"}else{"SHOW server_version"})?}),
         );
     }
     let name = req.name.as_deref().ok_or(BAD)?;
@@ -369,10 +482,10 @@ pub fn execute(req: &Request, input: &[u8], raw: &mut Vec<u8>) -> Result<Value> 
             return Err((400, "请使用非空 SQL 或 PostgreSQL 自定义格式备份"));
         }
         if !upload && req.access.is_none() {
-            create(mysql, name)?;
+            create(backend, name)?;
             return Ok(Value::Null);
         }
-        if identity(mysql, name)?.2 {
+        if identity(backend, name)?.2 {
             return Err((409, "目标账号已存在，请更换库名"));
         }
         let access = if upload {
@@ -383,15 +496,15 @@ pub fn execute(req: &Request, input: &[u8], raw: &mut Vec<u8>) -> Result<Value> 
         if access == "disable" {
             return Err(BAD);
         }
-        create(mysql, name)?;
-        let result = account(mysql, name, access, false).and_then(|info| {
+        create(backend, name)?;
+        let result = account(backend, name, access, false).and_then(|info| {
             if upload {
-                load_file(mysql, &info, input)?
+                load_file(backend, &info, input)?
             }
             Ok(info)
         });
         if result.is_err() {
-            drop_database(mysql, name).map_err(|_| (500, "创建失败，请检查未完成的新库和账号"))?
+            drop_database(backend, name).map_err(|_| (500, "创建失败，请检查未完成的新库和账号"))?
         }
         return result;
     }
@@ -415,14 +528,19 @@ pub fn execute(req: &Request, input: &[u8], raw: &mut Vec<u8>) -> Result<Value> 
         fs::create_dir(&scratch).map_err(|_| IO)?;
         let result = (|| {
             if req.action == "clone" {
-                let copy = backup(mysql, &scratch, name)?;
-                return restore(mysql, &scratch, copy["id"].as_str().ok_or(BROKEN)?, target);
+                let copy = backup(backend, &scratch, name)?;
+                return restore(
+                    backend,
+                    &scratch,
+                    copy["id"].as_str().ok_or(BROKEN)?,
+                    target,
+                );
             }
             let digest = req.id.as_deref().ok_or(BAD)?;
             let file = scratch.join("verified.dump");
             crate::vault::download(&file, &req.engine, name, digest).map_err(|e| (502, e))?;
             fs::write(scratch.join("verified.sha256"), digest).map_err(|_| IO)?;
-            restore(mysql, &scratch, "verified", target)
+            restore(backend, &scratch, "verified", target)
         })();
         if fs::remove_dir_all(&scratch).is_err() {
             eprintln!("migration temporary data cleanup failed")
@@ -438,18 +556,18 @@ pub fn execute(req: &Request, input: &[u8], raw: &mut Vec<u8>) -> Result<Value> 
         return Err(MISSING);
     }
     match req.action.as_str() {
-        "edit_cell" => cells::update(req.edit.as_ref().ok_or(BAD)?, mysql, name),
-        "tables" | "query" => browse(req, mysql, name),
+        "edit_cell" => cells::update(req.edit.as_ref().ok_or(BAD)?, backend, name),
+        "tables" | "query" => browse(req, backend, name),
         "account" => account(
-            mysql,
+            backend,
             name,
             req.access.as_deref().ok_or(BAD)?,
             req.rotate.unwrap_or(false),
         ),
-        "connection" => connection(mysql, name),
+        "connection" => connection(backend, name),
         "delete" if req.target.as_deref() == Some(name) => {
-            let saved = backup(mysql, &dir, name)?;
-            drop_database(mysql, name)?;
+            let saved = backup(backend, &dir, name)?;
+            drop_database(backend, name)?;
             Ok(saved)
         }
         "download" => {
@@ -458,7 +576,7 @@ pub fn execute(req: &Request, input: &[u8], raw: &mut Vec<u8>) -> Result<Value> 
             let scratch = PathBuf::from(format!("download-{:x}", Sha256::digest(nonce)));
             fs::create_dir(&scratch).map_err(|_| IO)?;
             let result = (|| {
-                let saved = backup(mysql, &scratch, name)?;
+                let saved = backup(backend, &scratch, name)?;
                 let id = saved["id"].as_str().ok_or(BROKEN)?;
                 let path = scratch.join(format!("{id}.dump"));
                 if fs::metadata(&path).map_err(|_| IO)?.len() > MAX_DATA as u64 {
@@ -505,40 +623,31 @@ pub fn execute(req: &Request, input: &[u8], raw: &mut Vec<u8>) -> Result<Value> 
             }
             Ok(Value::Null)
         }
-        "backup" => backup(mysql, &dir, name),
+        "backup" => backup(backend, &dir, name),
         "restore" => {
             let target = req.target.as_deref().ok_or(BAD)?;
             if exists(target) {
                 return Err(EXISTS);
             }
-            restore(mysql, &dir, req.id.as_deref().ok_or(BAD)?, target)
+            restore(backend, &dir, req.id.as_deref().ok_or(BAD)?, target)
         }
         _ => Err(BAD),
     }
 }
 
-fn client(mysql: bool, db: &str) -> Command {
-    let mut cmd = cli();
+fn client(backend: Engine, db: &str) -> Command {
+    let mysql = backend.mysql();
+    let mut cmd = backend.shell();
     if mysql {
         cmd.args([
-            "exec",
-            "-i",
-            MYSQL,
-            "mysql",
-            CONFIG,
             "--default-character-set=utf8mb4",
             "--batch",
             "--binary-mode",
+            "--local-infile=0",
             db,
         ]);
     } else {
         cmd.args([
-            "exec",
-            "-i",
-            "-u",
-            "postgres",
-            PG,
-            "psql",
             "-XqA",
             "-v",
             "ON_ERROR_STOP=1",
@@ -581,14 +690,15 @@ fn execute_sql(mut cmd: Command, sql: &str) -> Result<String> {
 }
 #[path = "cells.rs"]
 mod cells;
-fn browse(req: &Request, mysql: bool, name: &str) -> Result<Value> {
+fn browse(req: &Request, backend: Engine, name: &str) -> Result<Value> {
+    let mysql = backend.mysql();
     let db = format!("ag_{name}");
     let sql = if mysql {
         "SELECT table_name FROM information_schema.tables WHERE table_schema=DATABASE() AND table_type='BASE TABLE' AND table_name REGEXP '^[a-zA-Z_][a-zA-Z0-9_]*$' ORDER BY 1 LIMIT 500;"
     } else {
         "SELECT table_name FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE' AND table_name ~ '^[a-zA-Z_][a-zA-Z0-9_]*$' ORDER BY 1 LIMIT 500;"
     };
-    let list = execute_sql(client(mysql, &db), sql)?;
+    let list = execute_sql(client(backend, &db), sql)?;
     let tables = list
         .lines()
         .skip(1)
@@ -602,25 +712,28 @@ fn browse(req: &Request, mysql: bool, name: &str) -> Result<Value> {
     if !tables.contains(&table.as_str()) {
         return Err((400, "请选择当前库中的表"));
     }
-    let prefix = if mysql {
+    let prefix = if backend == Engine::Maria {
+        "SET SESSION max_statement_time=5; START TRANSACTION READ ONLY;"
+    } else if mysql {
         "SET SESSION max_execution_time=5000; START TRANSACTION READ ONLY;"
     } else {
         "BEGIN READ ONLY; SET LOCAL statement_timeout=5000; SET LOCAL search_path=pg_catalog;"
     };
-    let mut command = client(mysql, &db);
+    let mut command = client(backend, &db);
     if !mysql {
         command.arg("--csv");
     }
     let output = execute_sql(command, &format!("{prefix} {stmt}; ROLLBACK;\n"))?;
     let fields = if stmt.starts_with("SELECT * FROM ") {
-        cells::metadata(mysql, name, &table).ok()
+        cells::metadata(backend, name, &table).ok()
     } else {
         None
     };
     Ok(json!({"output":output,"csv":!mysql,"table":table,"fields":fields}))
 }
-fn account(mysql: bool, name: &str, access: &str, rotate: bool) -> Result<Value> {
-    let mut info = connection(mysql, name)?;
+fn account(backend: Engine, name: &str, access: &str, rotate: bool) -> Result<Value> {
+    let mysql = backend.mysql();
+    let mut info = connection(backend, name)?;
     let db = info["database"].as_str().ok_or(BAD)?;
     let login = info["login"].as_str().ok_or(BAD)?;
     let fresh = info["exists"] != true;
@@ -638,13 +751,19 @@ fn account(mysql: bool, name: &str, access: &str, rotate: bool) -> Result<Value>
         _ => "SELECT",
     };
     let sql = if mysql {
-        let principal = format!("'{login}'@'%'");
-        let create = if fresh {
+        let principal = if backend.native() {
+            format!("'{login}'@'127.0.0.1'")
+        } else {
+            format!("'{login}'@'%'")
+        };
+        let create = if fresh && backend.native() {
+            format!("CREATE USER {principal} ACCOUNT LOCK; REPLACE INTO armguard_meta.accounts VALUES ('{login}','{db}');")
+        } else if fresh {
             format!("CREATE USER {principal} ACCOUNT LOCK ATTRIBUTE '{{\"armguard\":\"{db}\"}}';")
         } else {
             String::new()
         };
-        let escaped = if query(true, "SELECT @@partial_revokes")? == "0" {
+        let escaped = if backend.native() || query(backend, "SELECT @@partial_revokes")? == "0" {
             db.replace('_', "\\_")
         } else {
             db.to_string()
@@ -671,12 +790,18 @@ fn account(mysql: bool, name: &str, access: &str, rotate: bool) -> Result<Value>
         } else {
             "USAGE"
         };
-        let reassign = if !fresh && access != "schema" {
+        let reassign = if !fresh && access != "schema" && backend.native() {
+            format!(r#"REASSIGN OWNED BY {login} TO "ag-ops";"#)
+        } else if !fresh && access != "schema" {
             format!("REASSIGN OWNED BY {login} TO pg_database_owner;")
         } else {
             String::new()
         };
-        let create = if fresh {
+        let create = if fresh && backend.native() {
+            format!(
+                r#"CREATE ROLE {login} NOLOGIN; GRANT {login} TO "ag-ops" WITH INHERIT TRUE, SET TRUE; COMMENT ON ROLE {login} IS 'armguard:{db}';"#
+            )
+        } else if fresh {
             format!("CREATE ROLE {login} NOLOGIN; COMMENT ON ROLE {login} IS 'armguard:{db}';")
         } else {
             String::new()
@@ -693,7 +818,7 @@ fn account(mysql: bool, name: &str, access: &str, rotate: bool) -> Result<Value>
         };
         format!("BEGIN; {create} ALTER ROLE {login} NOLOGIN; {reassign} REVOKE CONNECT ON DATABASE {db} FROM {login}; REVOKE ALL ON SCHEMA public FROM {login}; REVOKE ALL ON ALL TABLES IN SCHEMA public FROM {login}; REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM {login}; ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON TABLES FROM {login}; ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON SEQUENCES FROM {login}; {enable} COMMIT;")
     };
-    execute_sql(client(mysql, &db), &(sql + "\n"))?;
+    execute_sql(client(backend, &db), &(sql + "\n"))?;
     info["password"] = json!(change.then_some(password));
     info["exists"] = json!(true);
     info["access"] = json!(access);

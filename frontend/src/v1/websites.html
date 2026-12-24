@@ -42,9 +42,6 @@
             @if(site.aliases?.length){<small>{{site.aliases?.join(' · ')}}</small>}
             @if(site.remark){<small>{{site.remark}}</small>}
             <small>{{target(site)?'反向代理 · '+target(site):site.root?'静态网站':site.bundle?'静态目录':'静态首页'}} · {{site.tls?'HTTPS':'HTTP'}}{{site.route==='spa'?' · 单页应用':site.route==='php'?' · PHP 伪静态':site.route==='socket'?' · WebSocket':''}}</small>
-            @if(site.route==='php'&&phpPort(site)){
-              <button matButton="text" class="site-path" [disabled]="busy()" (click)="phpFiles(site)">管理 PHP 文件</button>
-            }
             @if(site.root){
               <button matButton="text" class="site-path" title="在文件管理中打开根目录" [disabled]="busy()" (click)="files.emit(site.root)">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h5l3 3h6a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg>{{site.root}}
@@ -105,9 +102,8 @@
         </div>
        }@else if(d.type!=='folder'){
         <div class="switch" role="group" aria-label="网站类型">
-          <button matButton="text" type="button" [disabled]="busy()" [class.chosen]="d.type==='static'" (click)="php=false;d.type='static';d.route='plain'">静态网站</button>
-          <button matButton="text" type="button" [disabled]="busy()" [class.chosen]="d.type==='proxy'&&!php" (click)="php=false;d.type='proxy';d.route='plain'">反向代理</button>
-          <button matButton="text" type="button" [disabled]="busy()" [class.chosen]="php" (click)="openPhp(d)">PHP 网站</button>
+          <button matButton="text" type="button" [disabled]="busy()" [class.chosen]="d.type==='static'" (click)="d.type='static';d.route='plain'">静态网站</button>
+          <button matButton="text" type="button" [disabled]="busy()" [class.chosen]="d.type==='proxy'" (click)="d.type='proxy';d.route='plain'">反向代理</button>
         </div>
        }
        @if(section===0){
@@ -128,19 +124,6 @@
           </mat-form-field>
           @if(!d.site){<mat-checkbox name="adopt" [(ngModel)]="d.adopt">使用已有目录</mat-checkbox>}
           @if(picking){<ag-directory-picker [api]="api" base="www/wwwroot" (cancel)="picking=false" (selected)="choose(d,$event)"/>}
-        }@else if(php){
-          @if(runtimes.length){
-            <mat-form-field appearance="outline"><mat-label>PHP 运行环境</mat-label>
-              <select matNativeControl name="runtime" required [(ngModel)]="d.upstream">
-                <option value="">请选择已启动的项目</option>
-                @for(r of runtimes;track r.name){<option [value]="'http://127.0.0.1:'+r.port">{{r.name}} · {{r.image}} · {{r.port}}</option>}
-              </select>
-            </mat-form-field>
-            <p>域名将指向该容器的 /var/www/html，文件保存在项目数据卷中。默认开启 PHP 伪静态。</p>
-          }@else if(!busy()){
-            <p>暂未找到运行中的 PHP 项目。请先在应用商店安装或启动 PHP 8.3 或 8.4。</p>
-            <button type="button" matButton="outlined" (click)="installPhp()">前往应用商店</button>
-          }
         }@else if(d.type==='proxy'){
           <mat-form-field appearance="outline" subscriptSizing="dynamic">
             <mat-label>代理目标地址</mat-label>

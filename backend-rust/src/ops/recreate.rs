@@ -12,9 +12,8 @@ fn config(id: &str, info: &Value) -> Result<Request> {
         .and_then(|s| s.strip_prefix("/agc-"))
         .filter(|s| protocol::name_valid(s))
         .ok_or(UNSUPPORTED)?;
-    let app = c["Labels"]["org.armguard.app"].is_string();
     let mut spec = Request {
-        engine: if app { "app" } else { "docker" }.into(),
+        engine: "docker".into(),
         action: "create".into(),
         name: Some(name.into()),
         image: Some(c["Image"].as_str().ok_or(BAD)?.into()),
@@ -38,7 +37,7 @@ fn config(id: &str, info: &Value) -> Result<Request> {
         match net.as_str() {
             "ag-db-private" => spec.database_network = Some(true),
             "bridge" if spec.network.is_none() => {}
-            "none" if app => {}
+            "none" if h["NetworkMode"] == "none" && nets.len() == 1 => {}
             n if spec.network.is_none() && !nets.contains_key("bridge") => {
                 spec.network = Some(n.strip_prefix("agn-").ok_or(UNSUPPORTED)?.into())
             }
@@ -240,7 +239,7 @@ pub(super) fn revert(id: &str) -> Result<Value> {
     }
     Ok(json!({"saved":displaced}))
 }
-pub(super) fn handle(req: &Request, policy: &Policy) -> Result<Value> {
+pub(super) fn handle(req: &Request) -> Result<Value> {
     let id = req.id.as_deref().ok_or(BAD)?;
     if owner(id)? != "standalone" {
         return Err(BAD);
@@ -248,9 +247,16 @@ pub(super) fn handle(req: &Request, policy: &Policy) -> Result<Value> {
     let raw = output(&["container", "inspect", "--format", "{{json .}}", id])?;
     let info: Value = serde_json::from_str(&raw).map_err(|_| ENGINE)?;
     let mut next = config(id, &info)?;
+    // Recreating a network-disabled container must not attach it to the default bridge.
+    let isolated = info["HostConfig"]["NetworkMode"] == "none";
+    if isolated
+        && (next.port.is_some() || next.network.is_some() || next.database_network.is_some())
+    {
+        return Err(UNSUPPORTED);
+    }
     if req.action == "settings" {
         return Ok(
-            json!({"env":overrides(&info)?,"image":next.image,"memory":next.memory,"cpu":next.cpu,"restart":next.restart,"app":next.engine=="app","port":next.port,"container_port":next.container_port}),
+            json!({"env":overrides(&info)?,"image":next.image,"memory":next.memory,"cpu":next.cpu,"restart":next.restart,"port":next.port,"container_port":next.container_port}),
         );
     }
     if info["State"]["Status"] != "running" {
@@ -264,7 +270,7 @@ pub(super) fn handle(req: &Request, policy: &Policy) -> Result<Value> {
         return Err(UNSUPPORTED);
     }
     if let Some(mode) = &req.restart {
-        if !spec::restart(mode) || (next.engine == "app" && mode != &restart) {
+        if !spec::restart(mode) {
             return Err(BAD);
         }
         next.restart = Some(mode.clone());
@@ -301,7 +307,7 @@ pub(super) fn handle(req: &Request, policy: &Policy) -> Result<Value> {
         return Err(FAILED);
     }
     let result = perform(&["update", "--restart=no", id], FAILED)
-        .and_then(|_| launch(&next, policy, Some((id, &restart))))
+        .and_then(|_| launch(&next, isolated, Some((id, &restart))))
         .and_then(|new| {
             let nid = new["id"].as_str().ok_or(FAILED)?;
             if !started(nid) {

@@ -14,7 +14,7 @@
 @if(notice()&&!tool()){<p class="notice" role="status">{{notice()}}</p>}
 <article>
   <div class="title">
-    <div class="switch" [class.docker-tabs]="docker">@for(t of tabs;track t){<button matButton="text" [attr.aria-pressed]="t===tab" [class.chosen]="t===tab" [disabled]="busy()" (click)="switchTo(t)">{{t}}</button>}</div>
+    <div class="switch" [class.docker-tabs]="docker">@for(t of tabs();track t){<button matButton="text" [attr.aria-pressed]="t===tab" [class.chosen]="t===tab" [disabled]="busy()" (click)="switchTo(t)">{{t}}</button>}</div>
     @if(tab==='容器'||tab==='Compose'||canCreateDb){<mat-form-field class="search" appearance="outline" subscriptSizing="dynamic"><mat-label>筛选名称</mat-label><input matInput type="search" [(ngModel)]="query"></mat-form-field>}
   </div>
   @if(docker){
@@ -114,7 +114,7 @@
     }
   }@else{
     <div class="health"><b>{{stores().length}} 个数据库</b><span>{{counts.backups}} 份备份</span></div>
-    @if(version()){<p>{{tab}} {{version()}} · 独立数据卷 · 仅内部网络 · 实际库名带 ag_ 前缀</p>}
+    @if(version()){<p>{{tab}} {{version()}} · {{nativeDb?'APT 原生安装 · 仅本机连接':'独立数据卷 · 仅容器网络'}} · 实际库名带 ag_ 前缀</p>}
     <div class="inline">
       <mat-form-field class="grow" appearance="outline" subscriptSizing="dynamic"><mat-label>数据库名</mat-label><input matInput aria-label="数据库名" placeholder="例如 orders" [(ngModel)]="name" (keyup.enter)="!busy()&&dbValid&&createDb()" [disabled]="busy()"></mat-form-field>
       @if(engine!=='sqlite'){<mat-checkbox [disabled]="busy()" [(ngModel)]="withAccount">同时创建应用账号</mat-checkbox>}
@@ -153,7 +153,7 @@
   <form (ngSubmit)="importFile()">
     <h2><ag-dialog-icon kind="database"/>导入 {{tab}}</h2>
     <p>请选择可信的{{format}}，最大 16 MiB。导入只会新建数据库。{{engine==='sqlite'?'':'完成后会生成独立的应用账号和密码。'}}</p>
-    <input hidden #file type="file" [accept]="engine==='sqlite'?'.db,.sqlite,.sqlite3':engine==='postgres'?'.dump,.backup':'.sql'" (change)="chooseFile(file)">
+    <input hidden #file type="file" [accept]="engine==='sqlite'?'.db,.sqlite,.sqlite3':isPostgres?'.dump,.backup':'.sql'" (change)="chooseFile(file)">
     <div class="inline"><button type="button" matButton="outlined" [disabled]="busy()" (click)="file.click()">选择文件</button>
     @if(upload){<small>{{upload.name}} · {{bytes(upload.size)}}</small>}</div>
     <mat-form-field appearance="outline"><mat-label>新数据库名</mat-label><input matInput name="target" [disabled]="busy()" required [(ngModel)]="target"></mat-form-field>
@@ -240,7 +240,7 @@
       <mat-form-field appearance="outline"><mat-label>容器内路径</mat-label><input matInput name="destination" required [(ngModel)]="destination" placeholder="/data"></mat-form-field>
       @if(storage==='bind'){<mat-checkbox name="readonly" [(ngModel)]="readonly">只读挂载</mat-checkbox>}
     }
-    <mat-checkbox name="dbNetwork" [(ngModel)]="dbNetwork">接入数据库网络 · MySQL / PostgreSQL</mat-checkbox>
+    <mat-checkbox name="dbNetwork" [(ngModel)]="dbNetwork">接入已有容器数据库网络（不含宿主机数据库）</mat-checkbox>
     <details><summary>环境变量、网络和资源限制</summary>
      <mat-form-field appearance="outline"><mat-label>环境变量 · 每行一个</mat-label><textarea matInput name="env" [(ngModel)]="env" rows="3" maxlength="8192" placeholder="TZ=Asia/Shanghai"></textarea></mat-form-field>
      <small>环境变量会保存在容器配置中，拥有 Docker 管理权限的用户可以查看。</small>
@@ -292,9 +292,9 @@
             <mat-form-field appearance="outline"><mat-label>容器端口</mat-label><input matInput type="number" required name="container_port" min="1" max="65535" [(ngModel)]="v.container_port"></mat-form-field>
           }
         </div>
-        @if(!v.app){<mat-form-field appearance="outline"><mat-label>重启策略</mat-label><select matNativeControl name="restart" [(ngModel)]="v.restart">
+        <mat-form-field appearance="outline"><mat-label>重启策略</mat-label><select matNativeControl name="restart" [(ngModel)]="v.restart">
           <option value="no">不自动重启</option><option value="always">始终重启</option><option value="unless-stopped">手动停止后不再重启</option><option value="on-failure">仅异常退出时重启</option>
-        </select></mat-form-field>}
+        </select></mat-form-field>
         <p>仅列出自定义变量，每行 NAME=value。删除一行可恢复镜像默认值。</p>
         <textarea name="customEnv" aria-label="环境变量" rows="5" spellcheck="false" maxlength="8192" [(ngModel)]="v.env"></textarea>
         <mat-checkbox name="updateImage" [(ngModel)]="updateImage">同时拉取并更新 {{v.image}}</mat-checkbox>
@@ -359,7 +359,7 @@
               @if(conflict()){<button matButton="outlined" [disabled]="busy()" (click)="reloadCell(t.name)">放弃并刷新</button>}
               <button matButton="filled" [disabled]="busy()||e.value===e.original||!!fieldHint(e.kind,e.value)" (click)="saveCell(t.name)">保存字段</button>
             </div>
-          }@else if(g.keyIndex>=0){<small>点击带下划线的值可编辑文本或整数，主键保留只读。{{engine==='postgres'?'保存需要可写的应用账号。':''}}</small>}
+          }@else if(g.keyIndex>=0){<small>点击带下划线的值可编辑文本或整数，主键保留只读。{{isPostgres?'保存需要可写的应用账号。':''}}</small>}
           <div class="data-grid"><table><thead><tr>@for(col of g.columns;track $index){<th>{{col}}</th>}</tr></thead>
           <tbody>@for(row of visibleRows();track $index){
             <tr>@for(cell of row;track $index){
@@ -370,7 +370,8 @@
       }
     }@else{
       @if(credentials();as c){
-        <p>创建应用容器时勾选「接入数据库网络」，即可通过 {{c.network}} 连接。</p>
+        @if(c.network){<p>创建应用容器时勾选「接入数据库网络」，即可通过 {{c.network}} 连接。</p>}
+        @else{<p>适用于直接运行在本机的应用。容器内的 127.0.0.1 指向容器自身。</p>}
         <div class="connection">
           <div>主机和端口<b>{{c.host}}:{{c.port}}</b></div>
           <div>实际库名<b>{{c.database}}</b></div>

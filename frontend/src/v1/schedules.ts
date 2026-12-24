@@ -3,6 +3,7 @@ import {EmptyState} from './empty-state'
 import {MatSlideToggleModule} from '@angular/material/slide-toggle'
 import {Dialogs,PanelDialog} from './dialogs'
 import {inject} from '@angular/core'
+import {managedModules,engines} from './database-modules'
 import {Component, Output, EventEmitter, Input, OnDestroy, OnInit, signal} from '@angular/core'
 import {DatePipe} from '@angular/common'
 import {FormsModule} from '@angular/forms'
@@ -54,7 +55,7 @@ export class Schedules implements OnInit,OnDestroy{
  error=signal('')
  editing=signal(false)
  names=signal<string[]>([])
- engines:Record<string,string>={panel:'面板',site:'网站',sqlite:'SQLite',mysql:'MySQL',postgres:'PostgreSQL'}
+ engines:Record<string,string>={panel:'面板',site:'网站',sqlite:'SQLite',mariadb:'MariaDB',pgsql:'PostgreSQL',mysql:'MySQL（容器）',postgres:'PostgreSQL（容器）'}
  id=0
  engine='panel'
  name=''
@@ -71,7 +72,11 @@ export class Schedules implements OnInit,OnDestroy{
  private timer?:ReturnType<typeof setTimeout>
  private generation=0
  private disposed=false
+ available=signal<string[]>(['panel','site','sqlite'])
  async ngOnInit(){
+   managedModules(this.api).then(has=>{
+     if(!this.disposed)this.available.set(['panel','site',...engines.filter(k=>has(k)||this.preset?.engine===k)])
+   })
    await this.refresh()
    if(!this.disposed&&this.preset&&this.loaded()){
      const {engine,name}=this.preset

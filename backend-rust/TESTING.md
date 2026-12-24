@@ -1,3 +1,26 @@
+# 1.2.0-alpha.2 移除商店容器模板
+
+AWS Debian 13 ARM64 测试站已升级到更新后的开发构建。Angular 生产构建、Rust 格式检查和 49 项 Rust 二进制测试通过。旧商店安装接口返回 400，Docker 清单可用，实机创建、停止和移除独立容器成功。模拟旧版 Redis 容器重建后，网络隔离和命名数据卷保持不变。既有 MySQL 和 PostgreSQL 容器升级前后 ID 一致且运行中，面板健康检查与 Nginx 配置检查通过。
+
+公网根页面及前端资源与构建产物一致。本轮未做浏览器交互验证，也未重新验证其他架构、全新安装或 GitHub 发布工作流。
+
+# 1.2.0-alpha.2 原生数据库设置
+
+在 AWS 的 Debian 13 ARM64 隔离环境验证 MariaDB 11.8 与 PostgreSQL 17。使用本地 APT 镜像和无 Docker 的全新面板。50 项 Rust 测试和 Angular 生产构建通过。
+
+- 通过面板接口将两个实例的服务内存上限改为 384 MiB，修改缓冲区及最大连接数，再读取数据库实际值和 cgroup 限制。验证恢复上次设置、拒绝旧版本提交和未支持的配置项。
+- 在专用测试实例放置优先级更高的配置，确认参数未生效时自动回退并重新检查服务。
+- 使用同一组 Debian 安装包加测试版本后缀，在隔离的本地源中验证检查更新、升级、重启、连接检查和配置保留。数据库程序本身未换版，未验证真实跨补丁升级。
+- 仅在初始密码仍可用且可中断服务的全新测试环境执行 `sudo env AG_DISPOSABLE=yes AG_TEST_ROLLBACK=yes python3 -B tests/native-settings.py`。如另有两个数据库的可用更新，可显式指定 `AG_TEST_UPDATE=yes` 测试 APT 更新。
+
+# 1.2.0-alpha.1 数据库验证
+
+- AWS Debian 13 ARM64 隔离环境中未安装 Docker。通过 APT 缓存安装 MariaDB 11.8 和 PostgreSQL 17，运行面板 1.1.0 升级预检和升级，健康检查通过，结构版本为 10。隔离环境使用预先下载的软件包及索引，未验证在线换源。
+- 在专用测试机上，使用保留初始密码的本地面板，安装两种原生数据库后运行 `sudo env AG_DISPOSABLE=yes python3 -B tests/native-databases.py`。此脚本会中断两个服务并创建、删除临时数据库，仅用于可丢弃的环境。
+- 面板接口验证通过，覆盖服务启停、建库、应用连接、单元格编辑、快照导入导出、执行计划备份、恢复到新库、账号权限调整和删除。额外验证从 Windows 工作区打包后重复初始化不会要求 Docker 用户组。
+- 原有 MySQL 8.4 和 PostgreSQL 17 容器通过新版运维程序的只读列表检查。未执行跨引擎数据迁移。
+- Angular 生产构建和 48 项 Rust 测试通过。此轮未验证 Ubuntu、其他架构和异地存储。
+
 # 1.1.0 发布前验证
 
 本次在 AWS Debian 13 ARM64 上构建三个 Linux 目标，使用同一份本地安装包验证。Angular 生产构建和 47 项 Rust 测试通过。打包时核对九个 ELF 文件的目标架构、三个面板内嵌的 Angular 主文件、安装器地址及各文件的 SHA-256。此记录针对发布前构建，GitHub 发布时会重新构建，安装应使用对应发布页的校验值。
@@ -263,7 +286,7 @@ RC 4 在 AWS Debian 13 ARM64 上验证。自定义 PHP 镜像通过只读挂载�
 | 界面 | Chromium 浏览器主题、导航和 14 个页面响应式布局，视口宽度 320、360、390、768、1024、1280 像素。未覆盖实体手机 |
 | 构建 | Angular 生产构建、Rust 格式化、严格 Clippy、原生集成测试。ARM64 实机与 QEMU x86_64、ARMv7 各 21 项单元测试。仿真环境另测初始化、登录、系统信息及内嵌前端 |
 
-测试脚本在代码仓库的 `backend-rust/tests`。仅在隔离主机运行，须预先配置 ag-stage-v1、镜像、测试引擎和受限网站服务。在后端目录执行 `sudo env AG_DISPOSABLE=yes python3 -B tests/alpha9.py 场景名`，每次选择 files、zip-limit、headers、monitor、apps、wordpress 或 db-start、db-cleanup。测试会真实操作 Docker、数据库、Nginx 和文件。先启动 db-start 场景，使用 backup-center.cjs 测试后执行 db-cleanup。alpha9.cjs 使用 files 场景创建的目录，实例地址固定为 SSH 隧道转发的 18289 端口。结束后销毁临时面板状态。
+测试脚本在代码仓库的 `backend-rust/tests`。仅在隔离主机运行，须预先配置 ag-stage-v1、镜像、测试引擎和受限网站服务。在后端目录执行 `sudo env AG_DISPOSABLE=yes python3 -B tests/alpha9.py 场景名`，每次选择 files、zip-limit、headers、monitor 或 db-start、db-cleanup。测试会真实操作 Docker、数据库、Nginx 和文件。先启动 db-start 场景，使用 backup-center.cjs 测试后执行 db-cleanup。alpha9.cjs 使用 files 场景创建的目录，实例地址固定为 SSH 隧道转发的 18289 端口。结束后销毁临时面板状态。
 
 ---
 

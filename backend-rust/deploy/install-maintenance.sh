@@ -1,5 +1,5 @@
 #!/bin/bash
-# Fixed APT operations for system Nginx and Docker. Run with bash as root.
+# Fixed APT operations for managed system services. Run with bash as root.
 set -Eeuo pipefail
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin LC_ALL=C DEBIAN_FRONTEND=noninteractive
 umask 022
@@ -12,6 +12,15 @@ installed() {
 case "$kind" in
     web) package=nginx ;;
     docker) package=docker.io; if [[ -n $(installed docker-ce) ]]; then package=docker-ce; fi ;;
+    mariadb)
+        package=mariadb-server
+        unit=mariadb.service
+        [[ $(cat /etc/armguard-native/mariadb) == "$unit" ]] ;;
+    pgsql)
+        unit=$(cat /etc/armguard-native/pgsql)
+        [[ $unit =~ ^postgresql@([0-9]+)-main\.service$ ]]
+        major=${BASH_REMATCH[1]}
+        package=postgresql-$major ;;
     *) exit 2 ;;
 esac
 # Include only binary packages from configured sources, never the dpkg status entry.
@@ -21,6 +30,17 @@ versions() {
 candidate() {
     apt-cache policy "$package" | awk '$1=="Candidate:" {print $2}'
 }
+# A major upgrade requires an explicit data migration. Ignore epochs and distro suffixes.
+compatible() {
+    local old=${1#*:} new=${2#*:}
+    case $kind in
+        mariadb)
+            [[ $old =~ ^([0-9]+\.[0-9]+)\. ]] || return 1
+            [[ $new == "${BASH_REMATCH[1]}."* ]] ;;
+        pgsql) [[ $old == "$major."* && $new == "$major."* ]] ;;
+        *) return 0 ;;
+    esac
+}
 if [[ $action == info ]]; then
     current=$(installed "$package")
     if [[ -z $current ]]; then echo unmanaged; exit 0; fi
@@ -28,6 +48,7 @@ if [[ $action == info ]]; then
     latest=$(candidate)
     while read -r ver; do
         [[ -n $ver && $ver != "$current" ]] || continue
+        compatible "$current" "$ver" || continue
         if dpkg --compare-versions "$ver" lt "$current"; then
             if [[ $kind == web ]]; then echo "older $ver"; fi
         elif [[ $ver == "$latest" ]]; then echo "update $ver"
@@ -53,6 +74,7 @@ current=$(installed "$package")
 target=${3:-}
 [[ -n $current && $current == "${4:-}" && $target != "$current" ]]
 [[ $target =~ ^[0-9][a-zA-Z0-9.+:~-]*$ ]]
+compatible "$current" "$target"
 versions | grep -Fx -- "$target" >/dev/null
 parts=("$package")
 if [[ $kind == web ]]; then
@@ -67,6 +89,19 @@ if [[ $kind == web ]]; then
 else
     [[ $target == "$(candidate)" ]]
     dpkg --compare-versions "$target" gt "$current"
+    if [[ $kind == mariadb || $kind == pgsql ]];then
+        phase=locked
+        if [[ -f /var/lib/armguard-ops/$kind.lock ]]; then
+            exec 9<"/var/lib/armguard-ops/$kind.lock"
+            flock -n 9
+        fi
+        systemctl is-active --quiet "$unit"
+        if [[ $kind == mariadb ]];then
+            parts+=(mariadb-client mariadb-client-core mariadb-server-core)
+        else
+            parts+=("postgresql-client-$major")
+        fi
+    fi
 fi
 opts=(--no-remove --no-install-recommends -o DPkg::Lock::Timeout=60 -o Dpkg::Options::=--force-confold)
 apply_version() {
@@ -80,6 +115,13 @@ apply_version() {
     [[ $(installed "$package") == "$version" ]] || return 1
     if [[ $kind == web ]]; then
         nginx -t && systemctl restart nginx.service && systemctl is-active --quiet nginx.service
+    elif [[ $kind == mariadb || $kind == pgsql ]]; then
+        systemctl restart "$unit" && systemctl is-active --quiet "$unit" || return 1
+        if [[ $kind == mariadb ]]; then
+            runuser -u ag-ops -- mariadb --no-defaults --protocol=socket --socket=/run/mysqld/mysqld.sock -Nse 'SELECT 1'
+        else
+            runuser -u ag-ops -- psql -X -p 5432 -d postgres -Atc 'SELECT 1'
+        fi
     else
         systemctl is-active --quiet docker.service && docker info >/dev/null
     fi

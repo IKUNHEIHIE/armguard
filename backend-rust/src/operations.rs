@@ -68,15 +68,7 @@ async fn submit(db: Db, owner: String, req: Request) -> Result<Response> {
     if (req.engine == "compose" && matches!(req.action.as_str(), "create" | "update"))
         || matches!(
             req.action.as_str(),
-            "pull"
-                | "backup"
-                | "restore"
-                | "clone"
-                | "migrate"
-                | "ship"
-                | "install"
-                | "upgrade"
-                | "rollback"
+            "pull" | "backup" | "restore" | "clone" | "migrate" | "ship"
         )
     {
         let kind = tag.clone();
@@ -90,13 +82,9 @@ async fn submit(db: Db, owner: String, req: Request) -> Result<Response> {
         }).await?;
         tokio::spawn(async move {
             let done = match req.action.as_str() {
-                "restore" if req.engine == "stack" => "已恢复到新项目",
                 "migrate" => "已校验异地副本并迁入新库",
                 "ship" => "已上传加密副本并通过回读校验",
                 "clone" => "已复制到新库",
-                "upgrade" => "已更新 Web 镜像",
-                "rollback" => "已回退 Web 镜像",
-                "install" => "应用已安装",
                 "pull" => "镜像已拉取",
                 "create" | "update" => "Compose 项目已部署",
                 "restore" => "已恢复到新库",
@@ -177,7 +165,7 @@ pub async fn transfer(
         || if sqlite {
             !crate::databases::valid_name(&name)
         } else {
-            !matches!(engine.as_str(), "mysql" | "postgres")
+            !matches!(engine.as_str(), "mariadb" | "pgsql" | "mysql" | "postgres")
                 || !crate::ops_protocol::name_valid(&name)
         }
     {

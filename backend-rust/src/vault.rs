@@ -150,8 +150,10 @@ pub fn list() -> Result<Value> {
         };
         let parts: Vec<_> = path.split('/').collect();
         if let [engine, name, id] = parts.as_slice() {
-            if matches!(*engine, "panel" | "site" | "sqlite" | "mysql" | "postgres")
-                && remote(engine, name, id).is_ok()
+            if matches!(
+                *engine,
+                "panel" | "site" | "sqlite" | "mariadb" | "pgsql" | "mysql" | "postgres"
+            ) && remote(engine, name, id).is_ok()
             {
                 list.push(json!({"engine":engine,"name":name,"id":id,"size":file["Size"],"date":file["ModTime"]}));
             }

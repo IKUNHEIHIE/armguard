@@ -11,29 +11,30 @@ import {MatFormFieldModule} from '@angular/material/form-field'
 import {Dialogs,PanelDialog} from './dialogs'
 import {MatButtonModule} from '@angular/material/button'
 import {MatProgressBarModule} from '@angular/material/progress-bar'
+import {managedModules} from './database-modules'
 import {Component,Input,OnDestroy,OnInit,computed,signal} from '@angular/core'
 import {DatePipe} from '@angular/common'
 import {FormsModule} from '@angular/forms'
 
-interface ContainerSettings {env:string;image:string;memory:number;cpu:number;restart:string;app:boolean;port:number|null;container_port:number|null}
+interface ContainerSettings {env:string;image:string;memory:number;cpu:number;restart:string;port:number|null;container_port:number|null}
 interface Container {previous?:string;networks:string;id:string;name:string;image:string;state:string;status:string;ports:string;owner:string}
 interface Stats {Name:string;CPUPerc:string;MemUsage:string;MemPerc:string;NetIO:string;BlockIO:string;PIDs:string}
-interface Inventory {networks:string[];volumes:string[];containers:Container[];images:{image:string;size:string|null}[];projects:string[];ports:number[]}
+interface Inventory {networks:string[];volumes:string[];containers:Container[];images:{image:string;size:string|null}[];projects:string[]}
 interface Backup {id:string;created_at:number;size:number}
 interface Connection {login:string;database:string;password:string|null;exists:boolean;host:string;port:number;network:string;access?:string}
 interface Database {name:string;size:number;backups:Backup[]}
 interface Job {stage:string;detail:string}
 type Api=<T>(path:string,method?:string,body?:unknown)=>Promise<T>
-type Section='网络'|'数据卷'|'资源监控'|'容器'|'镜像'|'Compose'|'SQLite'|'MySQL'|'PostgreSQL'
+type Section='网络'|'数据卷'|'资源监控'|'容器'|'镜像'|'Compose'|'SQLite'|'MariaDB'|'PostgreSQL'|'MySQL（容器）'|'PostgreSQL（容器）'
 @Component({
   selector:'ag-resources',standalone:true,imports:[TerminalSession,DirectoryPicker,MatMenuModule,MatCheckboxModule,DialogIcon,EmptyState,MatFormFieldModule,MatInputModule,PanelDialog,DatePipe,FormsModule,MatButtonModule,MatProgressBarModule],
   templateUrl:'./resources.html',styleUrl:'./resources.scss'
 })
 export class Resources implements OnInit,OnDestroy{
   private dialogs=inject(Dialogs)
-  @Output() configure=new EventEmitter<'mysql'|'postgres'|'docker'>()
+  @Output() configure=new EventEmitter<'mariadb'|'pgsql'|'mysql'|'postgres'|'docker'>()
   get canCreateDb(){return !this.docker&&(this.tab==='SQLite'||!!this.version())}
-  openStore(){this.configure.emit(this.docker?'docker':this.tab==='PostgreSQL'?'postgres':'mysql')}
+  openStore(){this.configure.emit(this.docker?'docker':this.engine==='sqlite'?'mariadb':this.engine)}
   @Input({required:true}) api!:Api
   @Input() request!:(data:Blob,path:string)=>Promise<Response>
   @Input() token=''
@@ -118,7 +119,7 @@ export class Resources implements OnInit,OnDestroy{
   readonly restore=signal<Database|null>(null)
   readonly creating=signal(false)
   tab:Section='容器'
-  tabs:Section[]=[]
+  tabs=signal<Section[]>(['MariaDB','PostgreSQL','SQLite'])
   name=''
   image=''
   port:number|null=null
@@ -180,7 +181,17 @@ export class Resources implements OnInit,OnDestroy{
   target=''
   query=''
   private disposed=false
-  get engine(){return this.tab==='MySQL'?'mysql':this.tab==='PostgreSQL'?'postgres':'sqlite'}
+  get engine(): 'mariadb'|'pgsql'|'mysql'|'postgres'|'sqlite' {
+    switch(this.tab){
+      case 'MariaDB':return 'mariadb'
+      case 'PostgreSQL':return 'pgsql'
+      case 'MySQL（容器）':return 'mysql'
+      case 'PostgreSQL（容器）':return 'postgres'
+      default:return 'sqlite'
+    }
+  }
+  get nativeDb(){return this.engine==='mariadb'||this.engine==='pgsql'}
+  get isPostgres(){return this.engine==='postgres'||this.engine==='pgsql'}
   get counts(){return {total:this.data()?.containers.length??0,running:this.data()?.containers.filter(c=>c.state==='running').length??0,backups:this.stores().reduce((sum,s)=>sum+s.backups.length,0)}}
   get available(){return this.data()?.images.filter(i=>i.size!==null)??[]}
   get filtered(){return this.data()?.containers.filter(c=>(c.name+' '+c.image).toLowerCase().includes(this.query.toLowerCase()))??[]}
@@ -188,8 +199,15 @@ export class Resources implements OnInit,OnDestroy{
   get valid(){return /^[a-z][a-z0-9_]{0,31}$/.test(this.name)}
   get dbValid(){return this.engine==='sqlite'?/^[a-zA-Z0-9_-]{1,48}$/.test(this.name):this.valid}
   ngOnInit(){
-    this.tabs=this.docker?['容器','镜像','Compose','数据卷','网络','资源监控']:['MySQL','PostgreSQL','SQLite']
-    this.switchTo(this.docker?'容器':this.importPath?'SQLite':'MySQL')
+    if(this.docker)this.tabs.set(['容器','镜像','Compose','数据卷','网络','资源监控'])
+    else managedModules(this.api).then(has=>{
+      if(this.disposed)return
+      const tabs:Section[]=['MariaDB','PostgreSQL','SQLite']
+      if(has('mysql'))tabs.push('MySQL（容器）')
+      if(has('postgres'))tabs.push('PostgreSQL（容器）')
+      this.tabs.set(tabs)
+    })
+    this.switchTo(this.docker?'容器':this.importPath?'SQLite':'MariaDB')
     if(!this.docker&&this.importPath){
       this.openTransfer()
       this.filePath=this.importPath
@@ -339,8 +357,8 @@ export class Resources implements OnInit,OnDestroy{
   removing=signal('')
   confirmed=''
   upload?:File
-  get extension(){return this.engine==='sqlite'?'.db':this.engine==='mysql'?'.sql':'.dump'}
-  get format(){return this.engine==='sqlite'?'独立的 SQLite 快照（不依赖 WAL）':this.engine==='mysql'?'单库 SQL 文件（不含 CREATE DATABASE 或 USE）':'pg_dump -Fc 自定义格式备份'}
+  get extension(){return this.engine==='sqlite'?'.db':!this.isPostgres?'.sql':'.dump'}
+  get format(){return this.engine==='sqlite'?'独立的 SQLite 快照（不依赖 WAL）':!this.isPostgres?'单库 SQL 文件（不含 CREATE DATABASE 或 USE）':'pg_dump -Fc 自定义格式备份'}
   private freeName(raw:string,suffix=''){
     const sqlite=this.engine==='sqlite',max=sqlite?48:32
     let base=sqlite?raw.replace(/[^a-zA-Z0-9_-]/g,'_'):raw.toLowerCase().replace(/[^a-z0-9_]/g,'_')

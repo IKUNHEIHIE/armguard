@@ -343,8 +343,16 @@ pub fn handle(r: Admin) -> Result<Value> {
         _ => {}
     }
     if r.op == "initialize" {
-        if !matches!(r.name.as_str(), "web" | "docker" | "mysql" | "postgres") {
+        if !matches!(
+            r.name.as_str(),
+            "web" | "docker" | "mariadb" | "pgsql" | "mysql" | "postgres"
+        ) {
             return Err(BAD);
+        }
+        if matches!(r.name.as_str(), "mysql" | "postgres")
+            && !std::path::Path::new(&format!("/etc/armguard-v1/engines/{}", r.name)).is_file()
+        {
+            return Err((409, "新装请选择 MariaDB 或原生 PostgreSQL"));
         }
         let panel = if r.name == "web" {
             if !domain_valid(&r.target) {

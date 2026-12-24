@@ -21,7 +21,7 @@ usage() {
     cat <<'HELP'
 ArmGuard · 管理命令
   status | doctor | start | stop | restart
-  init web DOMAIN | docker | mysql | postgres   单独初始化模块
+  init web DOMAIN | docker | mariadb | pgsql   单独初始化模块
   vault FILE                  接入加密存储
   observe [1-168]             后台观察资源用量及健康状态，默认 24 小时
   report                      查看最近一次观察报告

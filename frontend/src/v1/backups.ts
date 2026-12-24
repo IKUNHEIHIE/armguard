@@ -2,6 +2,7 @@ import {MatPaginatorModule} from '@angular/material/paginator'
 import {panelPagination} from './pagination'
 import {DialogIcon} from './dialogs'
 import {EmptyState} from './empty-state'
+import {managedModules,engines} from './database-modules'
 import {Component,Input,Output,EventEmitter,OnInit,OnDestroy,signal} from '@angular/core'
 import {DatePipe,DecimalPipe} from '@angular/common'
 import {FormsModule} from '@angular/forms'
@@ -12,11 +13,10 @@ import {MatProgressBarModule} from '@angular/material/progress-bar'
 import {inject} from '@angular/core'
 import {Dialogs,PanelDialog} from './dialogs'
 
-const labels={panel:'面板',site:'网站',stack:'应用项目',sqlite:'SQLite',mysql:'MySQL',postgres:'PostgreSQL'}
+const labels={panel:'面板',site:'网站',sqlite:'SQLite',mariadb:'MariaDB',pgsql:'PostgreSQL',mysql:'MySQL（容器）',postgres:'PostgreSQL（容器）'}
 type Engine=keyof typeof labels
 interface Target{engine:Engine;name:string;reason?:string}
 interface Copy extends Target{remote?:boolean;id:string;created_at:number;size:number}
-interface Stack{name:string;present:number;active:number;port:number}
 interface Database{name:string;db_name:string;backups:Copy[]}
 @Component({
   selector:'ag-backups',standalone:true,
@@ -73,7 +73,7 @@ export class Backups implements OnInit,OnDestroy{
    if(!await this.dialogs.confirm('将此版本上传到已配置的加密存储并回读校验。目标服务器可在「备份 → 异地版本」中取回。','上传 '+this.labels[c.engine]+' 备份？',false))return
    this.act(async()=>{
     const {name,engine,id}=c
-    if(engine==='mysql'||engine==='postgres'){
+    if(engine==='mariadb'||engine==='pgsql'||engine==='mysql'||engine==='postgres'){
      const job=await this.api<{task_id:number}>('/operations','POST',{engine,name,id,action:'ship'})
      await this.wait(job.task_id)
      this.message.set('已加密上传并通过回读校验 · '+name)
@@ -93,8 +93,6 @@ export class Backups implements OnInit,OnDestroy{
  warning=signal('')
  modal=signal<Copy|null>(null)
  target=''
- port=0
- ports:number[]=[]
  engine:Engine|'all'='all'
  query=''
  page=0
@@ -116,17 +114,12 @@ export class Backups implements OnInit,OnDestroy{
    const rows:Copy[]=[]
    const sources:Target[]=[{engine:'panel',name:''}]
    const unavailable:string[]=[]
+   const has=await managedModules(this.api)
    const read=async(label:string,f:()=>Promise<void>)=>{try{await f()}catch{unavailable.push(label)}}
    await Promise.all([
     read('本地快照',async()=>{rows.push(...(await this.api<{list:Copy[]}>('/copies','POST',{action:'list'})).list)}),
     read('网站',async()=>{for(const site of (await this.api<{list:{domain:string}[]}>('/websites')).list)sources.push({engine:'site',name:site.domain})}),
-    read('应用项目',async()=>{
-     const data=await this.api<{stacks:Stack[];copies:Copy[];ports:number[];containers:{ports:string}[]}>('/operations','POST',{engine:'docker',action:'list'})
-     for(const s of data.stacks)sources.push({engine:'stack',name:s.name,reason:s.active?'请先在商店停止项目':!s.present?'已卸载，请先恢复部署':''})
-     this.ports=data.ports.filter(p=>!data.stacks.some(s=>s.port===p)&&!data.containers.some(c=>c.ports.includes(':'+p+'->')))
-     rows.push(...data.copies.map(c=>({...c,engine:'stack' as const})))
-    }),
-    ...(['sqlite','mysql','postgres'] as const).map(engine=>read(labels[engine],async()=>{
+    ...engines.filter(has).map(engine=>read(labels[engine],async()=>{
      const data=engine==='sqlite'?await this.api<{list:Database[];archived?:Database[]}>('/databases'):await this.api<{list:Database[];archived?:Database[]}>('/operations','POST',{engine,action:'list'})
      for(const db of data.archived??[]){
        rows.push(...db.backups.map(c=>({...c,name:db.name,engine,reason:'原库已移除'})))
@@ -157,7 +150,7 @@ export class Backups implements OnInit,OnDestroy{
    if(this.sources().some(s=>s.engine===c.engine&&s.name===n))return false
    return (c.engine==='sqlite'?/^[a-zA-Z0-9_-]{1,48}$/:/^[a-z][a-z0-9_]{0,31}$/).test(n)
  }
- open(c:Copy){this.target='';this.port=this.ports[0]??0;this.error.set('');this.modal.set(c)}
+ open(c:Copy){this.target='';this.error.set('');this.modal.set(c)}
  close(){this.error.set('');this.modal.set(null)}
  async run(s:Target,copy?:Copy){
    const {engine,name}=s
@@ -173,11 +166,11 @@ export class Backups implements OnInit,OnDestroy{
      if(engine==='panel')task=await this.api('/settings/backup/create','POST',{})
      else if(engine==='site')await this.api('/copies','POST',{action,domain:copy?dest:name,id:copy?.id})
      else if(engine==='sqlite')await this.api('/databases/'+encodeURIComponent(name)+'/'+action,'POST',copy?{target:dest,id:copy.id}:undefined)
-     else task=await this.api('/operations','POST',{engine,name,action:copy?.remote?'migrate':action,...(copy?{id:copy.id,target:dest,port:engine==='stack'?this.port:undefined}:{})})
+     else task=await this.api('/operations','POST',{engine,name,action:copy?.remote?'migrate':action,...(copy?{id:copy.id,target:dest}:{})})
      this.close()
      if(task?.task_id)await this.wait(task.task_id)
      if(this.disposed)return
-     this.message.set(copy?'已恢复至 '+dest+(engine==='site'?'，请核对网站后再启用':engine==='mysql'||engine==='postgres'?'，请在数据库页设置连接账号':''):'已完成备份 · '+labels[engine]+' '+name)
+     this.message.set(copy?'已恢复至 '+dest+(engine==='site'?'，请核对网站后再启用':engine==='mariadb'||engine==='pgsql'||engine==='mysql'||engine==='postgres'?'，请在数据库页设置连接账号':''):'已完成备份 · '+labels[engine]+' '+name)
      if(!copy){this.tab='local';this.engine=engine;this.query=name}
      await this.load()
    })

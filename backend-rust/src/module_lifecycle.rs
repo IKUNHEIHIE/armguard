@@ -31,7 +31,8 @@ fn system_state(name: &str) -> &'static str {
         "docker" => (
             "/usr/bin/docker",
             "docker.service",
-            active("armguard-ops.socket"),
+            active("armguard-ops.socket")
+                && Path::new("/etc/systemd/system/armguard-inventory.service").is_file(),
         ),
         _ => return BROKEN,
     };
@@ -45,6 +46,45 @@ fn system_state(name: &str) -> &'static str {
         READY
     } else {
         DOWN
+    }
+}
+
+pub(super) fn native_unit(name: &str) -> Option<String> {
+    if !matches!(name, "mariadb" | "pgsql") {
+        return None;
+    }
+    let unit = fs::read_to_string(format!("/etc/armguard-native/{name}")).ok()?;
+    let unit = unit.trim();
+    let valid = match name {
+        "mariadb" => unit == "mariadb.service",
+        "pgsql" => unit
+            .strip_prefix("postgresql@")?
+            .strip_suffix("-main.service")?
+            .parse::<u8>()
+            .is_ok_and(|v| v >= 16),
+        _ => false,
+    };
+    valid.then(|| unit.to_owned())
+}
+fn native_state(name: &str) -> &'static str {
+    if let Some(unit) = native_unit(name) {
+        if !active("armguard-ops.socket") {
+            return BROKEN;
+        }
+        if active(&unit) {
+            READY
+        } else {
+            DOWN
+        }
+    } else if Path::new(&format!("/etc/armguard-native/{name}.pending")).exists() {
+        BROKEN
+    } else if (name == "mariadb"
+        && (Path::new("/var/lib/mysql").exists() || Path::new("/usr/sbin/mysqld").exists()))
+        || (name == "pgsql" && Path::new("/var/lib/postgresql").exists())
+    {
+        "external"
+    } else {
+        "missing"
     }
 }
 
@@ -72,6 +112,7 @@ fn database(name: &str, docker: &str) -> &'static str {
 
 pub(crate) fn ready(name: &str) -> bool {
     match name {
+        "mariadb" | "pgsql" => native_state(name) == READY,
         "mysql" | "postgres" => database(name, system_state("docker")) == READY,
         _ => system_state(name) == READY,
     }
@@ -90,6 +131,8 @@ pub(super) fn inventory() -> Value {
     for (name, state) in [
         ("web", system_state("web")),
         ("docker", docker),
+        ("mariadb", native_state("mariadb")),
+        ("pgsql", native_state("pgsql")),
         ("mysql", database("mysql", docker)),
         ("postgres", database("postgres", docker)),
     ] {
@@ -126,6 +169,20 @@ pub(super) fn service(name: &str, op: &str) -> Result<Value> {
                 "/usr/bin/timeout",
                 &["16", "/usr/bin/systemctl", "start", unit],
             )
+        }
+        ("mariadb" | "pgsql", "start" | "stop" | "restart") => {
+            let unit = native_unit(name).ok_or((409, "请先安装原生数据库"))?;
+            let file = fs::File::open(format!("/var/lib/armguard-ops/{name}.lock")).ok();
+            if let Some(f) = file.as_ref() {
+                rustix::fs::flock(f, rustix::fs::FlockOperation::NonBlockingLockExclusive)
+                    .map_err(|_| (409, "数据库正在执行其他任务，请稍后重试"))?;
+            }
+            if !run("/usr/bin/timeout", &["32", "/usr/bin/systemctl", op, &unit])
+                || active(&unit) != (op != "stop")
+            {
+                return Err((409, "数据库服务操作失败，请检查系统日志"));
+            }
+            return Ok(json!({"ready":op!="stop"}));
         }
         ("mysql" | "postgres", "start" | "restart") => {
             let container = format!("ag-engine-{name}");

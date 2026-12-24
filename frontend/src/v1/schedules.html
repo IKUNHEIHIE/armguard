@@ -40,7 +40,7 @@
   <h2><ag-dialog-icon kind="clock"/>{{id?'编辑计划 #'+id:'新建备份计划'}}</h2>
   <mat-form-field appearance="outline"><mat-label>备份目标</mat-label>
    <select matNativeControl name="engine" [(ngModel)]="engine" [disabled]="!!id||busy()" (change)="loadTargets()">
-    @for(e of ['panel','site','sqlite','mysql','postgres'];track e){<option [value]="e">{{engines[e]}}</option>}
+    @for(e of available();track e){<option [value]="e">{{engines[e]}}</option>}
    </select>
   </mat-form-field>
   @if(engine==='site'){<p>备份站点配置和已发布的静态文件，不含证书及反向代理上游数据。</p>}

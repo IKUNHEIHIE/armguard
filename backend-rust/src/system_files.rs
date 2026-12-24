@@ -43,9 +43,9 @@ fn component(s: &str) -> Result<&str> {
 }
 // Anchor operations to a live directory descriptor even if an ancestor is renamed.
 // Links are resolved explicitly in the listing, never followed in a write.
-struct Dir(File);
+pub(super) struct Dir(File);
 impl Dir {
-    fn open(path: &str) -> Result<Self> {
+    pub(super) fn open(path: &str) -> Result<Self> {
         let mut abs = PathBuf::from("/");
         for s in path.split('/').filter(|s| !s.is_empty()) {
             abs.push(component(s)?);
@@ -69,7 +69,7 @@ impl Dir {
         })?;
         Ok(Self(fd.into()))
     }
-    fn path(&self) -> PathBuf {
+    pub(super) fn path(&self) -> PathBuf {
         PathBuf::from(format!("/proc/self/fd/{}", self.0.as_raw_fd()))
     }
     // Only newly published static assets in the public web tree need to be

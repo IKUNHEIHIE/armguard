@@ -1,8 +1,10 @@
-//! Administrative actions for the four fixed store modules. No user-supplied paths or commands.
+//! Administrative actions for the fixed store modules. No user-supplied paths or commands.
 use super::{active, ready, run, text, Admin, Result, BAD};
 use serde_json::{json, Value};
 use std::{fs, path::Path};
 
+#[path = "native_settings.rs"]
+mod native;
 const MAINTENANCE: &str = "/opt/armguard-v1/modules/install-maintenance.sh";
 const BUSY: (u16, &str) = (409, "正在安装或维护应用，请稍后再试");
 const STALE: (u16, &str) = (409, "应用状态已变化，请重新打开设置");
@@ -18,7 +20,10 @@ fn lock() -> Result<fs::File> {
 
 pub(super) fn handle(r: Admin) -> Result<Value> {
     let name = r.name.as_str();
-    if !matches!(name, "mysql" | "postgres" | "web" | "docker") {
+    if !matches!(
+        name,
+        "mariadb" | "pgsql" | "mysql" | "postgres" | "web" | "docker"
+    ) {
         return Err(BAD);
     }
     let write = r.op == "module_change";
@@ -28,6 +33,11 @@ pub(super) fn handle(r: Admin) -> Result<Value> {
     }
     if !ready(name) {
         return Err(STALE);
+    }
+    if let Some(unit) = super::lifecycle::native_unit(name) {
+        if !write || !matches!(r.scope.as_str(), "check" | "apply") {
+            return native::handle(&r, &unit, write);
+        }
     }
     if matches!(name, "mysql" | "postgres") {
         return database(&r, write);

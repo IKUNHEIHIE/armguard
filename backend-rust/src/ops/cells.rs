@@ -5,7 +5,8 @@ const READ_ONLY: Failure = (
     409,
     "请选择有单列整数主键的普通表，并确认字段和账号可以写入",
 );
-pub(super) fn metadata(mysql: bool, name: &str, table: &str) -> Result<Value> {
+pub(super) fn metadata(backend: Engine, name: &str, table: &str) -> Result<Value> {
+    let mysql = backend.mysql();
     if !select::identifier(table) {
         return Err(BAD);
     }
@@ -25,7 +26,7 @@ pub(super) fn metadata(mysql: bool, name: &str, table: &str) -> Result<Value> {
         JOIN pg_catalog.pg_type t ON t.oid=a.atttypid
         WHERE n.nspname='public' AND c.relname='{table}' AND c.relkind='r' AND NOT c.relhassubclass AND a.attnum>0 AND NOT a.attisdropped ORDER BY a.attnum")
     };
-    let out = execute_sql(client(mysql, &db), &(sql + ";\n"))?;
+    let out = execute_sql(client(backend, &db), &(sql + ";\n"))?;
     let mut key = None;
     let mut types = serde_json::Map::new();
     for row in out.lines().skip(1) {
@@ -84,7 +85,8 @@ fn literal(mysql: bool, kind: &str, value: &str) -> Result<String> {
         _ => Err(READ_ONLY),
     }
 }
-pub(super) fn update(e: &CellEdit, mysql: bool, name: &str) -> Result<Value> {
+pub(super) fn update(e: &CellEdit, backend: Engine, name: &str) -> Result<Value> {
+    let mysql = backend.mysql();
     if !select::identifier(&e.column)
         || !select::identifier(&e.key)
         || e.key.eq_ignore_ascii_case(&e.column)
@@ -92,7 +94,7 @@ pub(super) fn update(e: &CellEdit, mysql: bool, name: &str) -> Result<Value> {
         return Err(BAD);
     }
     let table = &e.table;
-    let fields = metadata(mysql, name, table)?;
+    let fields = metadata(backend, name, table)?;
     if fields["key"] != e.key || fields["types"][&e.column] != e.kind {
         return Err(READ_ONLY);
     }
@@ -107,7 +109,7 @@ pub(super) fn update(e: &CellEdit, mysql: bool, name: &str) -> Result<Value> {
     let sql = if mysql {
         format!("SET SESSION innodb_lock_wait_timeout=4; SET SESSION sql_mode='STRICT_ALL_TABLES'; UPDATE `{table}` SET `{col}`={new} WHERE `{key}`={id} AND BINARY `{col}`=BINARY {old} LIMIT 1; SELECT ROW_COUNT();")
     } else {
-        let (_, role, exists) = identity(false, name)?;
+        let (_, role, exists) = identity(backend, name)?;
         if !exists {
             return Err((409, "请先为该 PostgreSQL 数据库配置可写应用账号"));
         }
@@ -116,10 +118,10 @@ pub(super) fn update(e: &CellEdit, mysql: bool, name: &str) -> Result<Value> {
         WITH changed AS (UPDATE ONLY public."{table}" SET "{col}"={new} WHERE "{key}"={id} AND "{col}"::text COLLATE "C"=({old})::text RETURNING 1) SELECT count(*) FROM changed; COMMIT;"#
         )
     };
-    let result = execute_sql(client(mysql, &db), &(sql + "\n")).map_err(|err| match err {
+    let result = execute_sql(client(backend, &db), &(sql + "\n")).map_err(|err| match err {
         (400, _) if mysql => (
             400,
-            "MySQL 未能保存，请检查字段长度、取值范围、唯一约束及锁等待",
+            "MariaDB / MySQL 未能保存，请检查字段长度、取值范围、唯一约束及锁等待",
         ),
         (400, _) => (
             400,

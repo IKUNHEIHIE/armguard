@@ -1,15 +1,18 @@
-.catalog{grid-template-columns:repeat(auto-fit,minmax(min(340px,100%),1fr));margin-bottom:22px}
+.catalog{margin-bottom:22px}
 .head{display:flex;align-items:center;gap:14px}
 .icon{display:grid;place-items:center;color:white;background:#088563;border-radius:14px;font-size:26px;font-weight:bold;width:52px;height:52px}
-.redis{background:#bc493b}
 .catalog p{flex:1;margin:18px 0 24px}
 article>h2{margin-bottom:8px}
 
 .icon{flex-shrink:0}.head>div:last-child{min-width:0;overflow-wrap:anywhere}
-.icon[data-kind=wordpress]{background:#236898}.icon[data-kind=kuma]{background:#196d71}
-.icon[data-kind=gitea]{background:#517524}.icon[data-kind=openlist]{background:#5355a6}
-.entry{flex-wrap:wrap}
 .module-options{
+  .db-nav{display:flex;flex-wrap:wrap;gap:3px;margin:16px 0;padding:4px;border-radius:22px;background:var(--soft)}
+  .db-nav button{flex:1;white-space:nowrap;min-width:fit-content}
+  .db-nav button[aria-pressed=true]{background:var(--mat-sys-primary);color:var(--mat-sys-on-primary)}
+  .db-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,205px),1fr));gap:12px;margin-top:18px}
+  .db-grid>div{min-width:0}
+  .db-path,textarea{font:13px/1.6 monospace;overflow-wrap:anywhere}
+  .db-path{margin:18px 0 4px}
   .summary,.option-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px}
   .summary{margin:18px 0;padding:16px 18px;border-radius:18px;background:var(--soft)}
   .summary b{display:block;font-size:18px;overflow-wrap:anywhere}
@@ -27,5 +30,6 @@ article>h2{margin-bottom:8px}
 .engines p{margin-bottom:6px}
 .engines mat-form-field{margin-top:12px}
 .icon[data-kind=docker]{background:#1769cb}
+.icon[data-kind=mariadb]{background:#00796b}
 .icon[data-kind=mysql]{background:#a05300}
-.icon[data-kind=postgres]{background:#425693}
+.icon[data-kind=pgsql],.icon[data-kind=postgres]{background:#425693}

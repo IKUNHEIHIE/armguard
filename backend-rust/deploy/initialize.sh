@@ -6,7 +6,10 @@ umask 022
 [[ $EUID == 0 ]]
 cd /opt/armguard-v1/modules
 kind=${1:-}
-case "$kind" in web|docker|mysql|postgres) ;; *) echo 'Choose web, docker, mysql or postgres' >&2; exit 2;; esac
+case "$kind" in web|docker|mysql|postgres|mariadb|pgsql) ;; *) echo 'Choose web, docker, mariadb or pgsql' >&2; exit 2;; esac
+if [[ $kind == mysql || $kind == postgres ]]; then
+    [[ -f /etc/armguard-v1/engines/$kind ]] || { echo 'For a new installation choose mariadb or pgsql.' >&2; exit 1; }
+fi
 phase=locked
 result=/run/armguard-init.result
 trap 'printf "%s %s\n" "$kind" "$phase" > "$result"' EXIT
@@ -44,6 +47,9 @@ docker_setup(){
     install -m0644 armguard-inventory.service armguard-inventory.timer /etc/systemd/system/
     systemctl daemon-reload
     systemctl enable --now armguard-inventory.timer
+    configure_ops_vault
+}
+configure_ops_vault(){
     if [[ -f /etc/armguard-vault.conf && ! -f /etc/armguard-ops-vault.conf ]];then
         phase=vault
         install -m0600 /etc/armguard-vault.conf /run/armguard-vault-init.conf
@@ -51,7 +57,9 @@ docker_setup(){
         unlink /run/armguard-vault-init.conf
     fi
 }
-if [[ $kind == web ]];then
+if [[ $kind == mariadb || $kind == pgsql ]];then
+    source ./install-native.sh
+elif [[ $kind == web ]];then
     phase=domain
     domain=${2:-}
     if [[ ! -f /etc/armguard-v1/web.json ]];then

@@ -15,7 +15,6 @@ import {FormsModule} from '@angular/forms'
 
 interface Certificate { issuer:string; serial:string; expires:number|null; renewal:boolean }
 interface Host { domain:string; revision?:string; certificate:Certificate|null }
-interface Runtime {kind:string;name:string;image:string;active:number;port:number}
 interface Site extends Host { aliases?:string[]; root?:string; remark?:string; bundle?:boolean; route?:string; revision:string; enabled:boolean; tls:boolean; upstream?:string; port:number|null }
 interface Inventory {
   list:Site[]
@@ -57,36 +56,6 @@ export class Websites implements OnInit,OnDestroy {
   private disposed=false
   search=''
   readonly sections=['站点设置','SSL 证书','网站备份','日志','Nginx 规则']
-  php=false
-  runtimes:Runtime[]=[]
-  @Output() store=new EventEmitter<void>()
-  async openPhp(d:Draft){
-    this.php=true;this.runtimes=[];d.type='proxy';d.route='php';d.upstream=''
-    await this.act(async()=>{
-      this.runtimes=await this.phpList()
-    })
-  }
-  private async phpList(){
-    const inv=await this.api<{stacks:Runtime[]}>('/operations','POST',{engine:'docker',action:'list'})
-    return inv.stacks.filter(s=>s.kind==='php'&&s.active===1)
-  }
-  phpPort(site:Site){
-    const match=/^http:\/\/127\.0\.0\.1:(\d+)\/?$/.exec(this.target(site))
-    return match?Number(match[1]):0
-  }
-  phpFiles(site:Site){
-    this.act(async()=>{
-      const port=this.phpPort(site)
-      const project=(await this.phpList()).find(r=>r.port===port)
-      if(!project)throw Error('未找到该端口对应的运行中 PHP 项目，请检查应用商店')
-      const result=await this.api<{path:string}>('/operations','POST',{engine:'stack',action:'files',name:project.name,port})
-      this.files.emit(result.path)
-    })
-  }
-  async installPhp(){
-    if(this.draft()?.domain&&!await this.dialogs.confirm('离开后请重新填写网站信息。','前往应用商店？'))return
-    this.draft.set(null);this.store.emit()
-  }
   get traffic(){
     const visitors=new Set<string>(),paths=new Map<string,number>()
     let requests=0,failed=0,bytes=0
@@ -195,7 +164,7 @@ export class Websites implements OnInit,OnDestroy {
   choose(d:Draft,path:string){this.picking=false;d.root=path;d.adopt=true}
   edit(site?:Site,section=0){
     if(!site&&!this.info()?.nginx)return
-    this.php=false;this.keyword='';this.log.set(null)
+    this.keyword='';this.log.set(null)
     this.section=section;this.picking=false;this.created.set(null)
     this.act(async()=>{
       let html='<!doctype html>\n<html lang="zh-CN">\n<meta charset="utf-8">\n<title>欢迎访问</title>\n<h1>网站已上线</h1>\n</html>'
@@ -238,10 +207,6 @@ export class Websites implements OnInit,OnDestroy {
       if(names.includes(this.info()?.panel||''))throw Error('面板域名不能用于其他网站')
       const proxy=d.type==='proxy'
       const upstream=d.upstream.trim()
-      if(proxy&&this.php){
-        const selected=this.runtimes.find(r=>upstream==='http://127.0.0.1:'+r.port)
-        if(!selected||!(await this.phpList()).some(s=>s.name===selected.name&&s.port===selected.port))throw Error('PHP 运行环境已变化，请重新选择')
-      }
       if(proxy&&!upstream)throw Error('请填写代理目标地址')
       const directory=d.type==='folder'?d.directory?.trim():''
       if(d.type==='folder'&&!directory)throw Error('请填写要发布的工作区目录')
