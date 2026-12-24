@@ -1,3 +1,10 @@
+# 1.2.0-alpha.4 Linux 工具箱、安全设置（防火墙 / SSH）与工程一致性加固
+
+- 「设置」页集成 Linux 工具箱（DNS、Swap/虚拟内存、时区、系统密码、内存盘、Hosts、APT 镜像源）并默认置顶「系统工具」；「备份」并入「任务与备份」统一为「备份与计划」与「执行记录」。
+- 「管理」新增「安全设置」菜单：系统防火墙基于原生 `nftables` 独立表实现开关、禁 ping、端口规则与端口转发，开启时自动保护 SSH 端口、当前浏览器面板端口、自定义面板入口端口与 Nginx 监听端口；SSH 管理支持服务控制、端口与认证策略、Root 密码强度检测与 Ed25519 密钥托管、Fail2ban 一键安装与封禁解封、系统账号公钥管理及登录日志统计/一键拉黑。
+- 新增 `frontend/src/v1/routes.json` 作为前后端 SPA 路由单一事实来源，完善 `.gitattributes` 全仓库 LF 行尾规范与 `check-consistency.sh` CI 前置校验。
+- 在 AWS Debian 13 ARM64 与 AMD64 Debian 13 VPS 上通过 59 项 Rust 单元测试、三架构打包以及防火墙/SSH/公网 `/host-security` 实机验证。
+
 # 1.2.0-alpha.3 Docker 容器编辑、镜像批量操作与界面精简
 
 - 从应用商店、数据库管理页及可操作引擎列表中彻底移除 `MySQL（容器）` 与 `PostgreSQL（容器）`，商店仅保留 Nginx、MariaDB、PostgreSQL 与 Docker 四项基础应用。
