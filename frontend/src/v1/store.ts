@@ -10,7 +10,7 @@ import {Dialogs,PanelDialog} from './dialogs'
 
 type Api=<T>(url:string,method?:string,body?:unknown)=>Promise<T>
 
-type ModuleState='external'|'missing'|'setup'|'ready'|'stopped'|'dependency'|'repair'
+type ModuleState='external'|'missing'|'setup'|'ready'|'stopped'|'repair'
 interface DbField {key:string;label:string;suffix:string;min:number;max:number;value:number}
 interface ModuleInfo {
   tuning?:{fields:DbField[];raw:string;path:string;cap:number|null;custom:boolean;previous:boolean}
@@ -18,9 +18,9 @@ interface ModuleInfo {
   task_id?:number
   version:string; package?:string; boot?:boolean|null
   versions?:{kind:'older'|'other'|'update'; version:string}[]
-  revision?:string; memory?:number; minimum?:number; used?:number|null
+  revision?:string; memory?:number; used?:number|null
 }
-export type ModuleName='mariadb'|'pgsql'|'web'|'docker'|'mysql'|'postgres'
+export type ModuleName='mariadb'|'pgsql'|'web'|'docker'
 type Status=Record<ModuleName,boolean>&{states?:Record<ModuleName,ModuleState>;running:boolean;last:string;panel:string|null}
 
 @Component({
@@ -45,7 +45,7 @@ export class Store implements OnInit,OnDestroy{
   }
   @Input() focusModule?:ModuleName
   readonly state=signal<Status|null>(null)
-  readonly statusLabel={external:'已有实例',missing:'未安装',setup:'待接入',stopped:'已停止',ready:'已就绪',repair:'需检查',dependency:'依赖未就绪'}
+  readonly statusLabel={external:'已有实例',missing:'未安装',setup:'待接入',stopped:'已停止',ready:'已就绪',repair:'需检查'}
   status(s:Status,k:ModuleName):ModuleState{return s.states?.[k]??(s[k]?'ready':'missing')}
   actionTitle(k:ModuleName){
     const state=this.state()?.states?.[k]
@@ -54,7 +54,6 @@ export class Store implements OnInit,OnDestroy{
   description(s:Status,k:ModuleName){
     switch(this.status(s,k)){
       case 'external': return '已检测到系统数据库。为保留已有数据和配置，面板不会自动接管。'
-      case 'dependency': return '请先恢复 Docker，再检查数据库。已有数据将保留。'
       case 'stopped': return '应用已安装，启动后即可继续使用。'
       case 'repair': return '检测到已有配置，请检查服务或托管容器。修复时将核对已有数据。'
       case 'setup': return '检测到系统已有安装，接入后可由面板管理。'
@@ -80,9 +79,9 @@ export class Store implements OnInit,OnDestroy{
       this.track(name,job.task_id)
     })
   }
-  readonly installedTips={mariadb:'原生服务 · 仅本机连接 · 端口 3306',pgsql:'原生服务 · 仅本机连接 · 端口 5432',web:'管理软件版本、检查配置并重载 Nginx。',mysql:'查看容器内存用量，在线调整内存上限。',postgres:'查看容器内存用量，在线调整内存上限。',docker:'检查引擎更新，设置开机自启动。'}
-  names={web:'Nginx',mariadb:'MariaDB',pgsql:'PostgreSQL',docker:'Docker',mysql:'MySQL（容器）',postgres:'PostgreSQL（容器）'}
-  tips={mariadb:'从系统 APT 源安装，仅本机连接。无需 Docker，推荐个人网站使用。',pgsql:'从系统 APT 源安装，使用系统默认主版本。仅本机连接，无需 Docker。',web:'网站、反向代理与证书管理。安装系统 Nginx 和 Certbot，保留已有站点。',docker:'安装并启动 Docker、Compose 和管理服务。',mysql:'保留现有 MySQL 容器和数据卷。',postgres:'保留现有 PostgreSQL 容器和数据卷。'}
+  readonly installedTips={mariadb:'原生服务 · 仅本机连接 · 端口 3306',pgsql:'原生服务 · 仅本机连接 · 端口 5432',web:'管理软件版本、检查配置并重载 Nginx。',docker:'检查引擎更新，设置开机自启动。'}
+  names={web:'Nginx',mariadb:'MariaDB',pgsql:'PostgreSQL',docker:'Docker'}
+  tips={mariadb:'从系统 APT 源安装，仅本机连接。无需 Docker，推荐个人网站使用。',pgsql:'从系统 APT 源安装，使用系统默认主版本。仅本机连接，无需 Docker。',web:'网站、反向代理与证书管理。安装系统 Nginx 和 Certbot，保留已有站点。',docker:'安装并启动 Docker、Compose 和管理服务。'}
   keys=Object.keys(this.names) as ModuleName[]
   domain=location.hostname.includes('.')&&!/^[0-9.]+$/.test(location.hostname)?location.hostname:''
   private timer?:ReturnType<typeof setTimeout>
@@ -166,23 +165,11 @@ export class Store implements OnInit,OnDestroy{
     this.configuring.set(null);this.details.set(null);this.error.set('');this.notice.set('')
   }
   get selectedVersion(){return this.details()?.versions?.find(v=>v.version===this.targetVersion)}
-  get limitError(){
-    const info=this.details()
-    const n=this.limit
-    if(!info?.minimum)return ''
-    if(!n||!Number.isInteger(n)||n<info.minimum||n>65536)return '请输入 '+info.minimum+' 至 65536 之间的整数'
-    if((!info.memory||n<info.memory)&&(info.used==null||n<info.used+64))return '调低上限需在当前用量之上保留至少 64 MiB'
-    return ''
-  }
-  async changeSetting(scope:'check'|'apply'|'memory'|'boot'|'reload'){
+  async changeSetting(scope:'check'|'apply'|'boot'|'reload'){
     const name=this.configuring(),info=this.details()
     if(!name||!info||this.busy()||this.state()?.running)return
     let target='',revision:string|undefined,warning=''
-    if(scope==='memory'){
-      if(this.limitError||!this.limit||info.memory===this.limit)return
-      target=String(this.limit);revision=info.revision
-      if(!info.memory||this.limit<info.memory)warning='将内存上限调低至 '+target+' MiB。负载增加时，空间不足可能导致数据库重启。'
-    }else if(scope==='apply'){
+    if(scope==='apply'){
       const option=this.selectedVersion
       if(!option)return
       target=option.version;revision=info.version
@@ -201,10 +188,7 @@ export class Store implements OnInit,OnDestroy{
         return
       }
       const result=await this.api<ModuleInfo>('/admin','POST',{op:'module_change',scope,name,target,revision})
-      if(scope==='memory'){
-        this.details.set(result);this.limit=result.memory??null
-        this.notice.set('内存上限已调整为 '+result.memory+' MiB')
-      }else if(scope==='boot'){
+      if(scope==='boot'){
         this.details.set({...info,boot:result.boot})
         this.notice.set(result.boot?'已开启开机自启动':'已关闭开机自启动')
       }else{
@@ -215,7 +199,7 @@ export class Store implements OnInit,OnDestroy{
   async start(name:ModuleName){
    if(this.busy()||this.state()?.running||this.state()?.[name])return
    const target=this.domain.trim().toLowerCase()
-   const detail=name==='web'?' 保护域名 '+target+'。':name==='mysql'||name==='postgres'?' 修复将检查原容器。':''
+   const detail=name==='web'?' 保护域名 '+target+'。':''
    if(!await this.dialogs.confirm(this.tips[name]+detail,this.actionTitle(name)+' '+this.names[name]+'？',false))return
    if(this.disposed||this.busy()||this.state()?.running||this.state()?.[name])return
    this.busy.set(true);this.error.set('');this.notice.set('')
@@ -227,9 +211,7 @@ export class Store implements OnInit,OnDestroy{
   }
   get modules(){
     const k=this.focusModule
-    const s=this.state()
-    const keys=this.keys.filter(item=>item!=='mysql'&&item!=='postgres'||!!s&&this.status(s,item)!=='missing')
-    return k&&keys.includes(k)?[k,...keys.filter(item=>item!==k)]:keys
+    return k&&this.keys.includes(k)?[k,...this.keys.filter(item=>item!==k)]:this.keys
   }
   refresh(){
     if(this.disposed)return

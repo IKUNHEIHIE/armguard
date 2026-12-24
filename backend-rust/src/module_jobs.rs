@@ -10,8 +10,6 @@ pub(super) async fn submit(db: Db, owner: String, req: Admin) -> Result<i64> {
         "web" => "Nginx",
         "mariadb" => "MariaDB",
         "pgsql" => "PostgreSQL",
-        "mysql" => "MySQL 容器",
-        "postgres" => "PostgreSQL 容器",
         "docker" => "Docker",
         _ => return Err(Error::invalid("未知基础应用")),
     };
@@ -43,12 +41,7 @@ pub(super) async fn submit(db: Db, owner: String, req: Admin) -> Result<i64> {
         ("module_service", "stop") if matches!(req.name.as_str(), "mariadb" | "pgsql") => {
             ("停止", "")
         }
-        ("module_service", "restart")
-            if matches!(
-                req.name.as_str(),
-                "mariadb" | "pgsql" | "mysql" | "postgres"
-            ) =>
-        {
+        ("module_service", "restart") if matches!(req.name.as_str(), "mariadb" | "pgsql") => {
             ("重启", "")
         }
         _ => return Err(Error::invalid("该应用不支持此操作")),

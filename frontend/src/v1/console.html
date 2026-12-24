@@ -183,7 +183,7 @@
           </section>
           <section>
            <b><svg viewBox="0 0 24 24" aria-hidden="true"><path [attr.d]="icons['应用商店']"/></svg>安装应用 <small>可选</small></b>
-           <p>{{!s.modules?'系统管理未连接，请在服务器运行 armguard doctor。':s.modules.running?'安装中，可前往应用商店查看进度。':s.modules.web||s.modules.docker||s.modules.mariadb||s.modules.pgsql||s.modules.mysql||s.modules.postgres?'已启用 '+(s.modules.web?'网站 ':'')+(s.modules.docker?'Docker ':'')+(s.modules.mariadb?'MariaDB ':'')+(s.modules.pgsql?'PostgreSQL ':'')+(s.modules.mysql?'MySQL 容器 ':'')+(s.modules.postgres?'PostgreSQL 容器':''):'按需安装 Nginx、MariaDB、PostgreSQL 或 Docker。'}}</p>
+           <p>{{!s.modules?'系统管理未连接，请在服务器运行 armguard doctor。':s.modules.running?'安装中，可前往应用商店查看进度。':s.modules.web||s.modules.docker||s.modules.mariadb||s.modules.pgsql?'已启用 '+(s.modules.web?'网站 ':'')+(s.modules.docker?'Docker ':'')+(s.modules.mariadb?'MariaDB ':'')+(s.modules.pgsql?'PostgreSQL':''):'按需安装 Nginx、MariaDB、PostgreSQL 或 Docker。'}}</p>
            <button matButton="outlined" [disabled]="busy()" (click)="open('应用商店')">打开应用商店</button>
           </section>
          </div>

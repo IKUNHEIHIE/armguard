@@ -184,36 +184,6 @@ pub(super) fn service(name: &str, op: &str) -> Result<Value> {
             }
             return Ok(json!({"ready":op!="stop"}));
         }
-        ("mysql" | "postgres", "start" | "restart") => {
-            let container = format!("ag-engine-{name}");
-            let fmt = format!("{{{{.Id}}}}|{}", crate::engine_status::FORMAT);
-            let record = text(
-                "/usr/bin/timeout",
-                &[
-                    "3",
-                    "/usr/bin/docker",
-                    "inspect",
-                    "--format",
-                    &fmt,
-                    &container,
-                ],
-            )
-            .ok_or((409, "请先启动 Docker 并检查托管容器"))?;
-            let (id, status) = record.split_once('|').ok_or(BAD)?;
-            if !Path::new(&format!("/etc/armguard-v1/engines/{name}")).is_file()
-                || id.len() != 64
-                || !id.bytes().all(|b| b.is_ascii_hexdigit())
-                || engine_state(name, status) != if op == "start" { DOWN } else { READY }
-            {
-                return Err((409, "托管数据库状态已变化，请刷新"));
-            }
-            let file = fs::File::open(format!("/var/lib/armguard-ops/{name}.lock")).ok();
-            if let Some(f) = file.as_ref() {
-                rustix::fs::flock(f, rustix::fs::FlockOperation::NonBlockingLockExclusive)
-                    .map_err(|_| (409, "数据库正在执行其他任务，请稍后重试"))?;
-            }
-            run("/usr/bin/timeout", &["32", "/usr/bin/docker", op, id])
-        }
         _ => return Err(BAD),
     };
     if !ok || !ready(name) {

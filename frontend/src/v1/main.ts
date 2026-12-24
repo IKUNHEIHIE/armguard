@@ -27,7 +27,7 @@ import { FormsModule } from '@angular/forms'
 import { DatePipe } from '@angular/common'
 import type { SystemInfo, RealtimeMonitorData } from '../api/system'
 
-interface SetupState {initial:boolean; backup:boolean; vault:boolean; modules:null|{web:boolean;docker:boolean;mariadb:boolean;pgsql:boolean;mysql:boolean;postgres:boolean;running:boolean}}
+interface SetupState {initial:boolean; backup:boolean; vault:boolean; modules:null|{web:boolean;docker:boolean;mariadb:boolean;pgsql:boolean;running:boolean}}
 interface User { initial_password?:boolean; username: string; role: 'admin'|'readonly' }
 interface DocumentFile { name:string;path:string;size:number;is_dir:boolean;modified:number }
 interface Removed { id:string;path:string;modified:number }
@@ -345,7 +345,7 @@ class Console implements OnDestroy {
   cursor=0
   readonly keywords:Record<Tab,string>={
     '概览':'主机 资源 仪表盘 入门 设置向导 dashboard','监控':'CPU 内存 历史 告警规则','文件':'宿主机 上传 下载 编辑器 回收站 ZIP',
-    '网站':'Nginx 域名 证书 SSL HTTPS','应用商店':'应用 安装 Nginx Docker MariaDB MySQL PostgreSQL PGSQL','Docker':'容器 网络 镜像 数据卷 Compose',
+    '网站':'Nginx 域名 证书 SSL HTTPS','应用商店':'应用 安装 Nginx Docker MariaDB PostgreSQL PGSQL','Docker':'容器 网络 镜像 数据卷 Compose',
     '数据库':'MariaDB MySQL PostgreSQL SQLite SQL 迁移','终端':'SSH Shell',
     '备份':'恢复 副本 异地 迁入 迁移','任务':'计划 定时 执行记录','日志':'审计 操作记录','设置':'面板安全 二次验证 会话 账号 域名 端口 更新','账户':'密码 登录'
   }

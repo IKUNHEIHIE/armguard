@@ -32,9 +32,9 @@ type Section='网络'|'数据卷'|'资源监控'|'容器'|'镜像'|'Compose'|'SQ
 })
 export class Resources implements OnInit,OnDestroy{
   private dialogs=inject(Dialogs)
-  @Output() configure=new EventEmitter<'mariadb'|'pgsql'|'mysql'|'postgres'|'docker'>()
+  @Output() configure=new EventEmitter<'mariadb'|'pgsql'|'docker'>()
   get canCreateDb(){return !this.docker&&(this.tab==='SQLite'||!!this.version())}
-  openStore(){this.configure.emit(this.docker?'docker':this.engine==='sqlite'?'mariadb':this.engine)}
+  openStore(){this.configure.emit(this.docker||this.engine==='mysql'||this.engine==='postgres'?'docker':this.engine==='sqlite'?'mariadb':this.engine)}
   @Input({required:true}) api!:Api
   @Input() request!:(data:Blob,path:string)=>Promise<Response>
   @Input() token=''

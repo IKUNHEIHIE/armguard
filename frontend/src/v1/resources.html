@@ -110,7 +110,7 @@
     }
   }@else if(!canCreateDb){
     @if(!busy()&&!error()){
-      <ag-empty scene="database" [heading]="tab+' 尚未就绪'" [hint]="'请先在应用商店安装并启动 '+tab+'，就绪后即可创建或导入数据库。'" action="前往应用商店" (proceed)="openStore()"/>
+      <ag-empty scene="database" [heading]="tab+' 尚未就绪'" [hint]="engine==='mysql'||engine==='postgres'?'旧版容器数据库依赖 Docker 服务。请先在应用商店确认 Docker 已启动，并在 Docker 页检查容器状态。':'请先在应用商店安装并启动 '+tab+'，就绪后即可创建或导入数据库。'" [action]="engine==='mysql'||engine==='postgres'?'检查 Docker':'前往应用商店'" (proceed)="openStore()"/>
     }
   }@else{
     <div class="health"><b>{{stores().length}} 个数据库</b><span>{{counts.backups}} 份备份</span></div>

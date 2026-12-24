@@ -15,7 +15,7 @@
       <mat-card appearance="outlined" class="dashboard-card" [class.recommended]="focusModule?focusModule===k:k==='mariadb'">
         <div class="head">
           <div class="icon" [attr.data-kind]="k" aria-hidden="true">{{names[k][0]}}</div>
-          <div><h2>{{names[k]}}</h2><small>{{k==='web'?'网站管理':k==='docker'?'容器管理':k==='mariadb'?'推荐 · 原生数据库':k==='pgsql'?'原生数据库':'已有容器'}}</small></div>
+          <div><h2>{{names[k]}}</h2><small>{{k==='web'?'网站管理':k==='docker'?'容器管理':k==='mariadb'?'推荐 · 原生数据库':'原生数据库'}}</small></div>
         </div>
         <p>{{description(s,k)}}</p>
         @if(k==='web'&&!s.web&&status(s,k)!=='stopped'){
@@ -30,9 +30,7 @@
             <button matButton="outlined" [disabled]="busy()||s.running" (click)="settings(k)" [attr.aria-label]="names[k]+' 设置'">设置</button>
           }@else if(status(s,k)==='stopped'){
             <button matButton="filled" [disabled]="busy()||s.running" (click)="service(k,'start')">启动 {{names[k]}}</button>
-          }@else if(status(s,k)==='external'){<small>未接管</small>}@else if(status(s,k)==='dependency'){
-            @if(status(s,'docker')==='stopped'){<button matButton="outlined" [disabled]="busy()||s.running" (click)="service('docker','start')">启动 Docker</button>}
-          }@else{
+          }@else if(status(s,k)==='external'){<small>未接管</small>}@else{
             <button matButton="filled" [disabled]="busy()||s.running||(k==='web'&&!domain.trim())" (click)="start(k)">{{actionTitle(k)}} {{names[k]}}</button>
           }
         </div>
@@ -109,23 +107,6 @@
               <button matButton="filled" [disabled]="busy()||state()?.running||!dirty||!!configError" (click)="saveNative()">保存并重启</button>
             </div>
           }
-        }@else if(k==='mysql'||k==='postgres'){
-          <div class="summary">
-            <div><small>当前使用</small><b>{{d.used==null?'暂无数据':d.used+' MiB'}}</b></div>
-            <div><small>当前上限</small><b>{{d.memory?d.memory+' MiB':'无限制'}}</b></div>
-          </div>
-          <p>容器镜像 {{d.version}} · 内存用量包含缓存</p>
-          <mat-form-field appearance="outline" subscriptSizing="dynamic">
-            <mat-label>内存上限（MiB）</mat-label>
-            <input matInput type="number" [min]="d.minimum??1" max="65536" step="1" required [(ngModel)]="limit" [disabled]="busy()">
-          </mat-form-field>
-          @if(limitError){<p class="alert">{{limitError}}</p>}
-          @else{<p>保存后立即生效，无需重启。仅设置容器上限，不会预先占用相应内存。</p>}
-          <div class="controls">
-            <button matButton="text" [disabled]="busy()||state()?.running" (click)="service(k,'restart')">重启</button>
-            <button matButton="outlined" [disabled]="busy()||state()?.running" (click)="settings(k)">刷新用量</button>
-            <button matButton="filled" [disabled]="busy()||state()?.running||!!limitError||limit===d.memory" (click)="changeSetting('memory')">保存上限</button>
-          </div>
         }@else{
           <div class="summary">
             <div><small>当前版本 {{d.package}}</small><b>{{d.version}}</b></div>
