@@ -151,7 +151,6 @@
   @for(view of [tab()];track view){
   <div class="ag-page" [attr.data-page]="view">
   @switch(view){
-    @case('备份'){@defer (on immediate){<ag-backups [api]="webApi" [preset]="resourcePreset" (plan)="open('任务',null,'',$event)"/>}@error{<p class="alert">页面加载失败，请刷新后重试。</p>}}
     @case('监控'){<ag-monitor [api]="webApi"/>}
     @case('概览'){
       <div class="title overview-title"><h1>主机概览</h1><div class="inline">@if(data();as d){<small>最近采样 {{d.timestamp|date:'HH:mm:ss'}}</small>}
@@ -177,9 +176,9 @@
            <button [matButton]="s.initial?'filled':'outlined'" [disabled]="busy()" (click)="open(s.initial?'账户':'设置')">{{s.initial?'修改初始密码':'安全设置'}}</button>
           </section>
           <section>
-           <b><svg viewBox="0 0 24 24" aria-hidden="true"><path [attr.d]="icons['备份']"/></svg>面板备份</b>
+           <b><svg viewBox="0 0 24 24" aria-hidden="true"><path [attr.d]="icons['任务']"/></svg>面板备份</b>
            <p>{{s.backup?'已有本地面板备份。':'备份账户与面板设置。'}}{{s.vault?'已配置加密存储。':'网站和数据库需单独备份。'}}</p>
-           <button [matButton]="!s.initial&&!s.backup?'filled':'outlined'" [disabled]="busy()" (click)="open('备份')">备份与恢复</button>
+           <button [matButton]="!s.initial&&!s.backup?'filled':'outlined'" [disabled]="busy()" (click)="openTasks('backups')">备份与恢复</button>
           </section>
           <section>
            <b><svg viewBox="0 0 24 24" aria-hidden="true"><path [attr.d]="icons['应用商店']"/></svg>安装应用 <small>可选</small></b>
@@ -372,17 +371,21 @@
       }
     }
     }
-    @case('网站'){@defer (on immediate){<ag-websites (backups)="open('备份')" (files)="open('文件',null,$event)" (configure)="openStore('web')" [publishDirectory]="workspaceSource" [bindPort]="bindPort" [api]="webApi" [source]="revision&&!dirty?content:''"></ag-websites>}@error{<p class="alert">页面加载失败，请刷新后重试。</p>}}
+    @case('网站'){@defer (on immediate){<ag-websites (backups)="openTasks('backups')" (files)="open('文件',null,$event)" (configure)="openStore('web')" [publishDirectory]="workspaceSource" [bindPort]="bindPort" [api]="webApi" [source]="revision&&!dirty?content:''"></ag-websites>}@error{<p class="alert">页面加载失败，请刷新后重试。</p>}}
     @case('应用商店'){@defer (on immediate){<ag-store [focusModule]="moduleTarget" [api]="webApi"/>}@error{<p class="alert">页面加载失败，请刷新后重试。</p>}}
     @case('Docker'){@defer (on immediate){<ag-resources (bindPort)="open('网站',$event)" (configure)="openStore('docker')" [api]="webApi" [docker]="true" [token]="token"></ag-resources>}@error{<p class="alert">页面加载失败，请刷新后重试。</p>}}
     @case('数据库'){@defer (on immediate){<ag-resources (configure)="openStore($event)" [api]="webApi" [request]="hostRequest" [importPath]="workspaceSource"></ag-resources>}@error{<p class="alert">页面加载失败，请刷新后重试。</p>}}
     @case('任务'){
-      <div class="title"><h1>计划任务</h1><button matButton="outlined" (click)="open('备份')">备份与恢复</button></div>
-      <div class="switch">
-        <button matButton="text" [class.chosen]="!taskHistory" [attr.aria-pressed]="!taskHistory" (click)="showHistory(false)">定时备份</button>
-        <button matButton="text" [class.chosen]="taskHistory" [attr.aria-pressed]="taskHistory" (click)="showHistory(true)">执行记录</button>
+      <div class="title">
+        <h1>任务与备份</h1>
+        <div class="switch" role="group" aria-label="任务与备份分类">
+          <button matButton="text" [class.chosen]="taskView==='schedules'" [attr.aria-pressed]="taskView==='schedules'" (click)="showTaskView('schedules')">定时备份</button>
+          <button matButton="text" [class.chosen]="taskView==='backups'" [attr.aria-pressed]="taskView==='backups'" (click)="showTaskView('backups')">备份与恢复</button>
+          <button matButton="text" [class.chosen]="taskView==='history'" [attr.aria-pressed]="taskView==='history'" (click)="showTaskView('history')">执行记录</button>
+        </div>
       </div>
-      @if(!taskHistory){@defer (on immediate){<ag-schedules [api]="webApi" [preset]="resourcePreset" (backups)="open('备份',null,'',$event)"/>}@error{<p class="alert">计划加载失败，请刷新后重试。</p>}}
+      @if(taskView==='schedules'){@defer (on immediate){<ag-schedules [api]="webApi" [preset]="resourcePreset" (backups)="showTaskView('backups',$event)"/>}@error{<p class="alert">计划加载失败，请刷新后重试。</p>}}
+      @else if(taskView==='backups'){@defer (on immediate){<ag-backups [api]="webApi" [preset]="resourcePreset" (plan)="showTaskView('schedules',$event)"/>}@error{<p class="alert">备份页加载失败，请刷新后重试。</p>}}
       @else if(feed.failed()){<p class="alert">任务列表读取失败 <button matButton="text" (click)="feed.refresh()">重试</button></p>}
       @else if(feed.loaded()){@defer (on immediate){<ag-records [api]="webApi" [jobs]="feed.rows()"/>}@error{<p class="alert">记录加载失败，请刷新后重试。</p>}}
       @else if(!offline()){<mat-progress-bar mode="indeterminate" aria-label="正在读取任务"/>}

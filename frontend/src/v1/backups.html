@@ -1,13 +1,13 @@
-<div class="title"><h1>备份与恢复</h1>
+<div class="title">
+ <div class="switch">
+  @for(t of sections;track t.key){
+    <button matButton="text" [disabled]="busy()" [attr.aria-pressed]="tab===t.key" [class.chosen]="tab===t.key" (click)="select(t.key)">{{t.title}}</button>
+  }
+ </div>
  <div class="controls">
    <button matButton="outlined" (click)="refresh()" [disabled]="busy()">刷新</button>
    <button matButton="filled" (click)="resetFilters();select('sources')" [disabled]="busy()">新建备份</button>
  </div>
-</div>
-<div class="switch">
- @for(t of sections;track t.key){
-   <button matButton="text" [disabled]="busy()" [attr.aria-pressed]="tab===t.key" [class.chosen]="tab===t.key" (click)="select(t.key)">{{t.title}}</button>
- }
 </div>
 @if(busy()){<mat-progress-bar mode="indeterminate" aria-label="正在处理备份"/>}
 @if(warning()&&tab!=='remote'){<p class="alert">{{warning()}}</p>}

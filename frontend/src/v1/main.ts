@@ -94,7 +94,6 @@ class Console implements OnDestroy {
     '概览':'M3 3h7v8H3zM14 3h7v5h-7zM14 12h7v9h-7zM3 15h7v6H3z',
     '文件':'M2 6a2 2 0 0 1 2-2h5l3 3h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2zM2 10h20',
     '监控':'M2 12h5l3-9 4 18 3-9h5',
-    '备份':'M3 6h18v15H3zM2 2h20v4H2zM9 11h6',
     '网站':'M21 12A9 9 0 1 1 3 12a9 9 0 1 1 18 0M3 12h18M12 3c-5 5-5 13 0 18 5-5 5-13 0-18',
     '应用商店':'M4 11v10h16V11M4 3h16l2 6a3 3 0 0 1-5 2 3 3 0 0 1-5 0 3 3 0 0 1-5 0 3 3 0 0 1-5-2zM9 21v-6h6v6',
     'Docker':'M12 2 3 7v10l9 5 9-5V7zM3 7l9 5 9-5M12 12v10M8 5l9 5',
@@ -106,7 +105,7 @@ class Console implements OnDestroy {
     '账户':'M16 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0M4 21v-2c0-7 16-7 16 0v2'
   }
   readonly feed=new JobFeed(()=>this.api('/tasks'),()=>this.user()?.role==='admin',
-    ()=>!!this.center?.opened()||this.tab()==='任务'&&this.taskHistory)
+    ()=>!!this.center?.opened()||this.tab()==='任务'&&this.taskView==='history')
   private dialogs=inject(Dialogs)
   compact=signal(window.innerWidth<=900)
   drawer=signal(!this.compact())
@@ -188,7 +187,7 @@ class Console implements OnDestroy {
   private generation = 0
 
   get tabs(): Tab[] {
-    return this.user()?.role==='admin' ? ['概览','监控','文件','网站','应用商店','Docker','数据库','终端','备份','任务','日志','设置','账户'] : ['概览','账户']
+    return this.user()?.role==='admin' ? ['概览','监控','文件','网站','应用商店','Docker','数据库','终端','任务','日志','设置','账户'] : ['概览','账户']
   }
   get dirty() { return this.content!==this.saved || (!this.revision && !!this.name) }
   @HostListener('window:beforeunload',['$event'])
@@ -250,7 +249,7 @@ class Console implements OnDestroy {
       const target=pageAt(this.router.url)
       this.tab.set(this.tabs.includes(target)?target:'概览')
       this.hostDirectory='';this.workspaceSource='';this.bindPort=null
-      this.moduleTarget=undefined;this.resourcePreset=undefined;this.taskHistory=false
+      this.moduleTarget=undefined;this.resourcePreset=undefined;this.taskView=this.router.url.startsWith('/backups')?'backups':'schedules'
       this.syncPath(true)
       void this.feed.refresh()
       this.refresh(++this.generation)
@@ -347,7 +346,7 @@ class Console implements OnDestroy {
     '概览':'主机 资源 仪表盘 入门 设置向导 dashboard','监控':'CPU 内存 历史 告警规则','文件':'宿主机 上传 下载 编辑器 回收站 ZIP',
     '网站':'Nginx 域名 证书 SSL HTTPS','应用商店':'应用 安装 Nginx Docker MariaDB PostgreSQL PGSQL','Docker':'容器 网络 镜像 数据卷 Compose',
     '数据库':'MariaDB PostgreSQL SQLite SQL 迁移','终端':'SSH Shell',
-    '备份':'恢复 副本 异地 迁入 迁移','任务':'计划 定时 执行记录','日志':'审计 操作记录','设置':'面板安全 二次验证 会话 账号 域名 端口 更新 DNS Swap 虚拟内存 时区 系统密码 内存盘 hosts 镜像源 APT 工具箱','账户':'密码 登录'
+    '任务':'计划 定时 备份 恢复 副本 异地 迁入 迁移 执行记录','日志':'审计 操作记录','设置':'面板安全 二次验证 会话 账号 域名 端口 更新 DNS Swap 虚拟内存 时区 系统密码 内存盘 hosts 镜像源 APT 工具箱','账户':'密码 登录'
   }
   get matches(){
     const q=this.searchText.trim().toLowerCase()
@@ -373,13 +372,16 @@ class Console implements OnDestroy {
   workspaceSource=''
   hostDirectory=''
   isDatabase(name:string){return /\.(db|sqlite|sqlite3)$/i.test(name)}
-  taskHistory=false
+  taskView:'schedules'|'backups'|'history'='schedules'
   resourcePreset?:{engine:string;name:string}
   moduleTarget?:ModuleName
   openStore(name:ModuleName){
     this.open('应用商店',null,'',undefined,name)
   }
-  open(t:Tab,port:number|null=null,directory='',preset?:{engine:string;name:string},moduleTarget?:ModuleName,history=false){
+  openTasks(view:'schedules'|'backups'|'history',preset?:{engine:string;name:string}){
+    this.open('任务',null,'',preset,undefined,view)
+  }
+  open(t:Tab,port:number|null=null,directory='',preset?:{engine:string;name:string},moduleTarget?:ModuleName,view:'schedules'|'backups'|'history'='schedules'){
     if(!this.tabs.includes(t))return
     this.act(async()=>{
       if(t!=='文件'&&!await this.leaveHost()){this.syncPath(true);return}
@@ -387,8 +389,8 @@ class Console implements OnDestroy {
       if(this.tab()==='账户'){this.password='';this.newPassword='';this.repeatPassword=''}
       this.hostDirectory=t==='文件'?directory.replace(/^\/+/, ''):''
       if(t==='文件'&&(this.hostDirectory||this.tab()!=='文件'))this.hostMode.set(true)
-      this.taskHistory=history;this.resourcePreset=preset;this.moduleTarget=moduleTarget
-      if(history)void this.feed.refresh()
+      this.taskView=view;this.resourcePreset=preset;this.moduleTarget=moduleTarget
+      if(view==='history')void this.feed.refresh()
       this.bindPort=port;this.workspaceSource=directory;this.tab.set(t);this.syncPath();document.querySelector('mat-sidenav-content')?.scrollTo(0,0)
       clearTimeout(this.refreshTimer)
       void this.refresh(++this.generation)
@@ -396,14 +398,14 @@ class Console implements OnDestroy {
       if(t==='概览'&&this.guide())void this.inspectSetup()
     })
   }
-  showHistory(show:boolean){
-    if(show===this.taskHistory)return
-    this.taskHistory=show;this.resourcePreset=undefined;void this.feed.refresh()
+  showTaskView(view:'schedules'|'backups'|'history',preset?:{engine:string;name:string}){
+    this.taskView=view;this.resourcePreset=preset
+    if(view==='history')void this.feed.refresh()
     clearTimeout(this.refreshTimer)
     void this.refresh(++this.generation)
   }
   @ViewChild(TaskCenter) private center?:TaskCenter
-  showJobs(){this.open('任务',null,'',undefined,undefined,true)}
+  showJobs(){this.openTasks('history')}
   workspaceFiles(){
     this.act(async()=>{
       if(!await this.leaveHost())return

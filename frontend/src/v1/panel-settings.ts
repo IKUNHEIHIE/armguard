@@ -33,7 +33,7 @@ interface Release{version:string;newer:boolean;url?:string;hash?:string}
 export class PanelSettings{
   @Input({required:true}) api!:<T>(url:string,method?:string,body?:unknown)=>Promise<T>
   readonly current=location.origin
-  readonly tabs=['登录安全','访问设置','系统工具','版本更新']
+  readonly tabs=['系统工具','登录安全','访问设置','版本更新']
   tab=0
   readonly info=signal<Access|null>(null)
   readonly release=signal<Release|null>(null)
@@ -71,7 +71,7 @@ export class PanelSettings{
     clearTimeout(this.timer)
     if(i===3)void this.watch()
     this.tab=i;this.error.set('');this.note.set('')
-    if((i===1||i===3)&&!this.info())this.load()
+    if((i===2||i===3)&&!this.info())this.load()
   }
   private async act(fn:()=>Promise<void>){
     if(this.busy())return

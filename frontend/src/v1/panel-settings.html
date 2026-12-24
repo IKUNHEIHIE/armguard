@@ -4,15 +4,17 @@
     @for(name of tabs;track name){<button matButton="text" [class.chosen]="tab===$index" [attr.aria-pressed]="tab===$index" [disabled]="busy()" (click)="select($index)">{{name}}</button>}
   </div>
 </div>
-<ag-security [hidden]="tab!==0" [api]="api"/>
-@if(tab===2){
+@if(tab===0){
   <ag-toolbox [api]="api"/>
 }
-@if(tab===1||tab===3){
+@if(tab===1){
+  <ag-security [api]="api"/>
+}
+@if(tab===2||tab===3){
   @if(busy()){<mat-progress-bar mode="indeterminate" aria-label="处理面板设置"/>}
   @if(error()){<p class="alert" role="alert">{{error()}}</p>}
   @if(note()){<p class="notice" role="status">{{note()}}</p>}
-  @if(tab===1){
+  @if(tab===2){
     <div class="layout">
       <article>
         <div class="title"><h2>当前访问</h2><button matButton="text" (click)="load()" [disabled]="busy()">刷新</button></div>
