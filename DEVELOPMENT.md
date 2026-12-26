@@ -1,37 +1,56 @@
-# 开发接手指南
+# ArmGuard 开发接手指南
 
-## 当前状态
+主线为 1.2.0-beta.1 开发代码。稳定版、预发布版和源码有不同的安装行为，按目标标签阅读对应手册。[维护约定](AGENTS.md) · [变更记录](CHANGELOG.md) · [审查记录](docs/REVIEW-1.2.md) · [实测数据](backend-rust/TESTING.md)
 
-当前代码为 1.2.0-alpha.9 开发版，最新正式版请查看 GitHub Releases。面板使用 Rust 后端、Angular Material 前端和 SQLite 状态库，面向低配置 Linux 服务器。维护现有功能、保持轻量和简单易用，应用商店暂不扩充容器模板。
-
-MariaDB 和 PostgreSQL 通过 APT 原生安装，推荐 MariaDB，SQLite 可独立使用。旧版 MySQL 和 PostgreSQL 容器及其数据保留在宿主 Docker 中，应用商店与数据库管理页已移除对应入口。独立 Docker 和 Compose 管理仍保留，支持所有常规容器的启停、编辑与移除以及镜像批量操作。旧商店项目与备份的处理方式见[用户指南](backend-rust/GUIDE.md#旧版容器应用)。
-
-## 目录与职责
-
-- `frontend/src/v1/` 是当前 Angular 界面。商店、数据库和网站分别从 `store.*`、`resources.*`、`websites.*` 入手。
-- `backend-rust/src/` 是当前 Rust 后端。入口在 `src/bin/`，模块生命周期与设置在 `module_*.rs`，原生数据库设置在 `native_settings.rs`，数据库和容器操作在 `ops/`。
-- `backend-rust/migrations/` 管理面板 SQLite 结构，目前最新迁移为 010。升级和回退必须考虑数据库版本及快照。
-- `backend-rust/deploy/` 包含安装、升级、systemd 单元和发布打包脚本。用户操作见 [部署指南](backend-rust/README.md) 和 [用户手册](backend-rust/GUIDE.md)。
-- `backend/`、`frontend/src/app/` 和 `legacy/node/` 属于旧版 Node.js 项目，不能与当前安装流程混用。
-
-核心 HTTP 服务以 ag-panel 运行，系统管理通过按需启动的本地服务执行。安装默认以 root 管理，管理员可管理宿主机文件。修改权限、终端或操作协议时应同时检查前端、后端、systemd 单元和已有部署兼容性。
-
-## 本地构建和验证
-
-在 Linux 使用 Node.js 22 与 Rust 工具链。首次安装前端依赖，在仓库根目录运行：
+## 接手和分支
 
 ```sh
-npm --prefix frontend ci
-npm run build:v1
-npm run test:rust
+git fetch origin --prune
+git status -sb
+git log --oneline --left-right --cherry-mark origin/main...HEAD
+git switch -c fix/short-description origin/main
 ```
 
-`npm start` 构建前端并启动独立开发面板，`npm run dev` 仅运行 Angular 开发服务器并将 API 代理到本机 18089。Rust 发布构建需要设置 `ARMGUARD_WEB_DIR` 指向构建后的 `frontend/dist-v1`，以便将前端嵌入二进制文件。完整构建与跨架构打包参考 `backend-rust/deploy/build-linux.sh` 和 `package.sh`。
+开始前单独保留已有工作。若本地分支和远端出现同内容不同哈希的提交，先建本地归档分支，分别比较提交和最终文件树。只在新分支迁移确认缺少的改动。不要将完整旧分支再次合入或强推公共主线。合并前检查 `git diff --check origin/main...HEAD` 和文件清单。
 
-需要真实 systemd、APT、数据库或 Docker 的测试请使用可丢弃环境。部分测试会创建和删除资源或中断服务，执行前阅读脚本及 [验证记录](backend-rust/TESTING.md)。不要把凭据、服务器密钥、实际数据库或备份加入仓库。
+这次对齐以 `9d0e32b` 为基线。旧本地分支的最终树与该提交只差 6 个 0.x 文件。它们保留在原机器的本地归档中，未重新带入 Rust 主线。历史版本可按 Git 标签检出。
 
-## 发布与交接
+## 从源码运行
 
-`.github/workflows/linux.yml` 在拉取请求和手动触发时构建验证，推送匹配 Cargo 版本的 `v1.*` 标签会触发公开发布。版本需同步到 Cargo、根目录及前端的 package 和 lock 文件。开发分支的代码不等于已发布安装包，不要复用已有版本标签。上线或升级前检查备份、运行中的任务和各依赖状态，必要时先在隔离系统验证升级与回退。
+使用 Linux 或 WSL 的 Linux 文件系统。CI 使用 Node.js 22、Rust 1.85.1、Python 3.11 以上及 Bash。构建机需要 C 编译器等基础工具。服务器安装发布包无需 Node.js。
 
-修改功能后更新本指南、用户手册和验证记录，区分实际验证结果与未覆盖的环境。当前 AWS 测试站已部署此开发版，但 GitHub 自动构建和其他架构未针对本次容器模板移除重新验证。
+```sh
+npm --prefix frontend ci --no-audit --no-fund
+npm run build:v1
+export ARMGUARD_WEB_DIR="$PWD/frontend/dist-v1"
+bash backend-rust/tests/check-consistency.sh
+cargo test --manifest-path backend-rust/Cargo.toml --release --locked --bins
+cargo build --manifest-path backend-rust/Cargo.toml --release --locked
+```
+
+`npm start` 构建前端并在本机启动开发面板，默认使用 `backend-rust/target/dev-panel` 独立状态，初始密码在该目录的 `initial_admin_password`。`npm run dev` 单独启动 3000 端口的 Angular 开发服务器，需配合本机后端。勿将开发实例指向已有安装的状态目录。完整主机管理需要安装 systemd 单元。
+
+## 修改入口
+
+| 范围 | 位置与边界 |
+| --- | --- |
+| 面板服务 | `backend-rust/src/main.rs` 注册 HTTP、HTTPS 和任务，`auth.rs` 处理账号会话，`entry.rs` 处理入口，`tls.rs` 提供 TLS，`terminal.rs` 处理 PTY |
+| 系统操作 | `hosting.rs` 接受管理员请求。`armguard-admin.socket` 按需启动 `armguard-web --system`，由 `admin.rs` 分发。`firewall/nft.rs` 生成规则，`ssh_mgr/` 包含账号、日志、Fail2ban，`toolbox/` 包含 DNS、Hosts、内存、系统和软件源操作 |
+| 网站与数据 | `src/bin/armguard-web.rs` 负责网站与系统操作，`src/bin/armguard-ops.rs` 负责数据库和容器。修改协议时一起检查 `ops_protocol.rs`、`ops/` 和界面调用。保留旧引擎备份标识 |
+| 界面 | `frontend/src/v1/main.ts`、`console.html` 是入口和导航。`routes.json` 同时供前端和 Rust 构建使用。`host-security` 管理防火墙，`ssh-settings` 管理 SSH，`feedback.ts` 提供加载、错误和成功反馈 |
+| 部署 | `backend-rust/deploy/setup.sh` 校验下载包，`manage.sh` 负责安装升级回退，`control.sh` 提供 `ag` 命令。`install-data.sh` 仍由兼容初始化路径引用 |
+| 状态 | 默认程序目录 `/opt/armguard-v1`，状态目录 `/var/lib/armguard-v1`，升级快照 `/var/backups/armguard-v1`。不要提交任何运行时状态 |
+
+## 按风险验证
+
+- 文案或导航改动检查生产构建和受影响页面。新增路由检查别名、入口保留字和深链接。弹窗错误留在弹窗，文件传输保留实际字节进度。
+- 核心逻辑按模块运行 Cargo 测试。`backend-rust/tests/live.py` 需要独立的本地 release 二进制。安装和升级脚本只能在可销毁系统执行。
+- 主机测试使用全新私有网络虚机，预装 nftables 和 ssh.service，保留宿主控制台。仅在该虚机创建 `/root/.armguard-security-test`，以 root 运行 `AG_DISPOSABLE=yes python3 -B backend-rust/tests/host-security.py enable HTTPS端口`。从外部登录 22 和 2223，执行 `move` 后验证 2222、HTTPS 及旧端口状态，最后执行 `restore` 并复查 22。`keys` 单独验证托管密钥，仅用于没有个人密钥的临时系统。另可执行 `swap` 验证临时挂载记录保留。
+- 界面验收用 `backend-rust/tests/showcase.cjs`，需要 Playwright Core 及 Chromium。将隔离实例 HTTPS 转发到本机，标准输入传入包含 `url`、`entry`、`password` 的 JSON，入口无需前导斜杠。`CHROME_PATH` 可指定浏览器，`AG_SCREENSHOTS` 可指定截图输出目录。只用虚拟主机名和测试数据，逐张检查后再提交。该脚本容许测试证书，证书信任须另行验证。
+- 资源使用 `sudo ag observe 24` 与 `sudo ag report`，记录版本、架构、时长、主进程切换次数和采样范围。
+
+## 构建与发布
+
+1. 同步 `backend-rust/Cargo.toml`、`Cargo.lock`、根目录与 `frontend/` 下的 `package.json` 和 `package-lock.json`，包含锁文件根包。更新 CHANGELOG、用户手册、测试记录及 `deploy/release-notes.sh`。
+2. [.github/workflows/linux.yml](.github/workflows/linux.yml) 中普通主线推送运行一致性检查。命中路径的 PR 还会构建 Linux 包并验证 ARM64 和 AMD64。手动运行完整工作流还会检查从 1.0.0 的迁移，不发布。
+3. 发布前检查三架构包、回退与重试、安装命令及清单。经确认后推送与版本完全一致的 `v1.*` 标签才会创建 Release。带 alpha、beta、rc 后缀的标签会标记为预发布，不替换稳定版。禁止覆盖现有标签与发布资产。
