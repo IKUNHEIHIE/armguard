@@ -9,7 +9,7 @@ on:
       - 'backend-rust/**'
       - 'LICENSE'
       - 'frontend/src/v1/**'
-      - 'frontend/public/**'
+      - 'ag.sh'
       - 'frontend/package*.json'
       - 'frontend/angular.json'
       - 'frontend/tsconfig*.json'
@@ -17,7 +17,6 @@ on:
       - 'install.sh'
       - 'package.json'
       - 'package-lock.json'
-      - 'frontend/src/api/system.ts'
       - '.gitattributes'
 
 permissions:

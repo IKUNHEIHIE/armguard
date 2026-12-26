@@ -25,7 +25,7 @@ import { Component, HostListener, OnDestroy, ViewChild, signal } from '@angular/
 import { bootstrapApplication } from '@angular/platform-browser'
 import { FormsModule } from '@angular/forms'
 import { DatePipe } from '@angular/common'
-import type { SystemInfo, RealtimeMonitorData } from '../api/system'
+import type { SystemInfo, RealtimeMonitorData } from './system-types'
 
 interface SetupState {initial:boolean; backup:boolean; vault:boolean; modules:null|{web:boolean;docker:boolean;mariadb:boolean;pgsql:boolean;running:boolean}}
 interface User { initial_password?:boolean; username: string; role: 'admin'|'readonly' }

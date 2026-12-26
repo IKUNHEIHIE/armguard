@@ -1,6 +1,6 @@
 {
   "name": "armguard-panel",
-  "version": "1.2.0-alpha.9",
+  "version": "1.2.0-beta.1",
   "type": "module",
   "description": "专为 ARM 架构量身打造的高性能、轻量级 Linux 可视化运维管理面板",
   "engines": {
@@ -13,17 +13,16 @@
     "start": "npm run build:v1 && bash backend-rust/deploy/dev.sh",
     "serve": "npm start",
     "test": "npm run build:v1 && npm run test:rust",
-    "test:rust": "cargo test --locked --manifest-path backend-rust/Cargo.toml",
-    "legacy:start": "node backend/dev_server.js",
-    "legacy:build": "npm --prefix frontend run legacy:build",
-    "legacy:dev": "npm --prefix frontend run legacy:dev",
-    "legacy:reset-admin": "node backend/scripts/reset_admin.js",
-    "legacy:test": "node --test backend/tests/panel_issues.test.js"
+    "test:rust": "cargo test --locked --manifest-path backend-rust/Cargo.toml"
   },
-  "dependencies": {
-    "ws": "8.22.0"
-  },
-  "keywords": ["arm", "arm64", "raspberry-pi", "linux", "server-panel", "ops"],
+  "keywords": [
+    "arm",
+    "arm64",
+    "raspberry-pi",
+    "linux",
+    "server-panel",
+    "ops"
+  ],
   "author": "ArmGuard Team",
   "license": "Apache-2.0"
 }

@@ -22,47 +22,58 @@
           "builder": "@angular-devkit/build-angular:application",
           "options": {
             "outputPath": {
-              "base": "dist",
+              "base": "dist-v1",
               "browser": ""
             },
-            "index": "src/index.html",
-            "browser": "src/main.ts",
+            "index": "src/v1/index.html",
+            "browser": "src/v1/main.ts",
             "polyfills": [
               "zone.js"
             ],
-            "tsConfig": "tsconfig.app.json",
+            "tsConfig": "tsconfig.v1.json",
             "inlineStyleLanguage": "scss",
             "assets": [
               {
-                "glob": "**/*",
-                "input": "public"
+                "glob": "favicon.svg",
+                "input": "src/v1",
+                "output": "/"
+              },
+              {
+                "glob": "routes.json",
+                "input": "src/v1",
+                "output": "/"
               }
             ],
             "styles": [
-              "src/styles.scss"
+              "node_modules/@xterm/xterm/css/xterm.css",
+              "src/v1/styles.scss"
             ],
             "scripts": [],
             "allowedCommonJsDependencies": [
-              "axios",
-              "echarts",
-              "zrender",
               "@xterm/xterm",
               "@xterm/addon-fit"
-            ]
+            ],
+            "outputHashing": "all",
+            "optimization": {
+              "styles": {
+                "inlineCritical": false
+              }
+            }
           },
           "configurations": {
             "armguard-v1": {
-              "browser": "src/v1/main.ts",
-              "assets": [
-                {"glob": "favicon.svg", "input": "src/v1", "output": "/"},
-                {"glob": "routes.json", "input": "src/v1", "output": "/"}
-              ],
-              "index": "src/v1/index.html",
-              "styles": ["node_modules/@xterm/xterm/css/xterm.css", "src/v1/styles.scss"],
-              "tsConfig": "tsconfig.v1.json",
-              "outputPath": {"base": "dist-v1", "browser": ""},
-              "outputHashing": "all",
-              "optimization": {"styles": {"inlineCritical": false}}
+              "budgets": [
+                {
+                  "type": "initial",
+                  "maximumWarning": "3mb",
+                  "maximumError": "5mb"
+                },
+                {
+                  "type": "anyComponentStyle",
+                  "maximumWarning": "32kb",
+                  "maximumError": "64kb"
+                }
+              ]
             },
             "production": {
               "budgets": [

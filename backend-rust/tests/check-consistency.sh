@@ -19,6 +19,7 @@ done < <(
     find "$RUST_DIR/deploy" "$RUST_DIR/tests" -maxdepth 2 -type f \
         \( -name '*.sh' -o -name '*.service' -o -name '*.socket' -o -name '*.timer' -o -name '*.conf' -o -name '*.py' \) -print0
     printf '%s\0%s\0' "$RUST_DIR/Cargo.toml" "$RUST_DIR/Cargo.lock"
+    printf '%s\0' "$ROOT/ag.sh"
     [[ -f "$ROOT/install.sh" ]] && printf '%s\0' "$ROOT/install.sh"
     [[ -f "$ROOT/frontend/src/v1/routes.json" ]] && printf '%s\0' "$ROOT/frontend/src/v1/routes.json"
 )
@@ -37,6 +38,7 @@ if [[ -f "$ROOT/install.sh" ]]; then
     bash -n "$ROOT/install.sh"
 fi
 
+bash -n "$ROOT/ag.sh"
 # 3 & 4. Version & SPA route manifest consistency
 python3 - "$ROOT" "${ARMGUARD_WEB_DIR:-}" <<'PY'
 import json

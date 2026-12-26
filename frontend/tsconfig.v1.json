@@ -1,4 +1,12 @@
 {
-  "extends": "./tsconfig.app.json",
-  "files": ["src/v1/main.ts"]
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "outDir": "./out-tsc/app",
+    "types": [
+      "node"
+    ]
+  },
+  "files": [
+    "src/v1/main.ts"
+  ]
 }

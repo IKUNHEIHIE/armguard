@@ -13,7 +13,6 @@ For a one-line install, copy the command for the desired 1.x release:
 For offline install, put the matching setup script and archive together:
   bash armguard-vVERSION-setup.sh install
 Use a trusted release bundle and an independently obtained checksum.
-For Node.js 0.x maintenance see README.legacy.md.
 HELP
     if [[ ${1:-} == --help || ${1:-} == -h ]]; then exit 0; fi
     exit 2
