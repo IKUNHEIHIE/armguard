@@ -1,3 +1,4 @@
+import {Feedback} from './feedback'
 import {DialogIcon,Dialogs,PanelDialog} from './dialogs'
 import {EmptyState} from './empty-state'
 import {Component,Input,OnInit,inject,signal} from '@angular/core'
@@ -7,7 +8,6 @@ import {MatSlideToggleModule} from '@angular/material/slide-toggle'
 import {MatButtonModule} from '@angular/material/button'
 import {MatInputModule} from '@angular/material/input'
 import {MatFormFieldModule} from '@angular/material/form-field'
-import {MatProgressBarModule} from '@angular/material/progress-bar'
 
 interface Policy{ttl_minutes:number;max_failures:number;lock_minutes:number;single_session:boolean}
 interface Viewer{username:string;enabled:boolean;sessions:number;locked_until:number}
@@ -16,7 +16,7 @@ interface Info extends Policy{totp:boolean;entry_path:string|null;devices:Device
 
 @Component({
   selector:'ag-security',standalone:true,
-  imports:[DialogIcon,EmptyState,DatePipe,FormsModule,MatSlideToggleModule,MatButtonModule,MatInputModule,MatFormFieldModule,MatProgressBarModule,PanelDialog],
+  imports:[Feedback,DialogIcon,EmptyState,DatePipe,FormsModule,MatSlideToggleModule,MatButtonModule,MatInputModule,MatFormFieldModule,PanelDialog],
   templateUrl:'./security.html',styleUrl:'./security.scss'
 })
 export class Security implements OnInit{
@@ -133,7 +133,9 @@ export class Security implements OnInit{
   }
 
   copyEntryUrl(){
-    void navigator.clipboard?.writeText(this.entryUrl).then(()=>this.notice.set('已复制面板访问地址')).catch(()=>{})
+    this.error.set('');this.notice.set('')
+    if(!navigator.clipboard){this.error.set('浏览器不支持复制，请手动选择地址');return}
+    void navigator.clipboard.writeText(this.entryUrl).then(()=>this.notice.set('已复制面板访问地址')).catch(()=>this.error.set('无法复制，请手动选择地址'))
   }
 
   async save(){

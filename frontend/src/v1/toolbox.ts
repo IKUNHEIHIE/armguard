@@ -1,3 +1,4 @@
+import {Feedback,OperationState} from './feedback'
 import {Component,Input,OnInit,computed,inject,signal} from '@angular/core'
 import {FormsModule} from '@angular/forms'
 import {MatButtonModule} from '@angular/material/button'
@@ -34,7 +35,7 @@ const MIRROR_LABELS:Record<string,string>={
 
 @Component({
   selector:'ag-toolbox',standalone:true,
-  imports:[FormsModule,MatButtonModule,MatFormFieldModule,MatInputModule,MatProgressBarModule,MatSlideToggleModule,EmptyState],
+  imports:[Feedback,FormsModule,MatButtonModule,MatFormFieldModule,MatInputModule,MatProgressBarModule,MatSlideToggleModule,EmptyState],
   templateUrl:'./toolbox.html',styleUrl:'./toolbox.scss'
 })
 export class Toolbox implements OnInit{
@@ -52,9 +53,6 @@ export class Toolbox implements OnInit{
   ]
 
   active=signal<ToolId>('dns')
-  busy=signal(false)
-  error=signal('')
-  notice=signal('')
   overview=signal<Overview|null>(null)
 
   // 1. DNS
@@ -195,13 +193,11 @@ export class Toolbox implements OnInit{
 
   refresh(){void this.loadOverview();void this.loadTool(this.active())}
 
-  private async act(fn:()=>Promise<void>){
-    if(this.busy())return
-    this.busy.set(true);this.error.set('');this.notice.set('')
-    try{await fn()}
-    catch(e){this.error.set(e instanceof Error?e.message:'操作失败')}
-    finally{this.busy.set(false)}
-  }
+  private readonly operation=new OperationState()
+  readonly busy=this.operation.busy
+  readonly notice=this.operation.notice
+  readonly error=this.operation.error
+  private readonly act=this.operation.run
 
   loadTool(id:ToolId){
     return this.act(async()=>{

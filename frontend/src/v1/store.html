@@ -1,7 +1,6 @@
 <div class="title"><h1>应用商店</h1><button matButton="outlined" (click)="refresh()" [disabled]="busy()">刷新</button></div>
-@if(busy()){<mat-progress-bar mode="indeterminate" aria-label="加载应用"/>}
-@if(error()&&!configuring()){<p class="alert" role="alert">{{error()}}</p>}
-@if(notice()&&!configuring()){<p class="notice" role="status">{{notice()}}</p>}
+<ag-feedback [busy]="busy()" [error]="error()&&!configuring() ? error() : ''" [notice]="notice()&&!configuring() ? notice() : ''" label="加载应用"></ag-feedback>
+
 @if(state();as s){
   <h2>基础应用</h2>
   @if(s.running){

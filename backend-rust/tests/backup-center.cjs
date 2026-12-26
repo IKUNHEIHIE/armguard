@@ -14,8 +14,9 @@ async function run(){
   await page.goto(url)
   await page.locator('[name=password]').fill(pw)
   await click('登录')
-  await click('备份')
-  for(const engine of ['sqlite','mysql','postgres']){
+  await click('任务')
+  for(const engine of ['sqlite','mariadb','pgsql']){
+    await click('新建备份',page.locator('ag-backups'))
     await page.locator('ag-backups [name=engine]').selectOption(engine)
     const source=page.locator('ag-backups article').first().locator('.entry').filter({hasText:/aq[0-9a-f]{12}/})
     const name=await source.locator('b').innerText()

@@ -33,9 +33,7 @@
       <button matButton="outlined" [disabled]="busy()||benching()" (click)="refresh()">刷新</button>
     </div>
 
-    @if(busy()||benching()){<mat-progress-bar mode="indeterminate" aria-label="正在处理系统设置"/>}
-    @if(error()){<p class="alert" role="alert">{{error()}}</p>}
-    @if(notice()){<p class="notice" role="status">{{notice()}}</p>}
+    <ag-feedback [busy]="busy()||benching()" [error]="error()" [notice]="notice()" label="正在处理系统设置"></ag-feedback>
 
     @switch(active()){
       @case('dns'){

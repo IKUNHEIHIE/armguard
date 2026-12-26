@@ -1,3 +1,4 @@
+import {Feedback,OperationState} from './feedback'
 import {grid,Grid,Rows,Cell} from './query-grid'
 import {TerminalSession} from './terminal-session'
 import {DirectoryPicker} from './directory-picker'
@@ -28,7 +29,7 @@ interface Job {stage:string;detail:string}
 type Api=<T>(path:string,method?:string,body?:unknown)=>Promise<T>
 type Section='网络'|'数据卷'|'资源监控'|'容器'|'镜像'|'Compose'|'SQLite'|'MariaDB'|'PostgreSQL'
 @Component({
-  selector:'ag-resources',standalone:true,imports:[TerminalSession,DirectoryPicker,MatMenuModule,MatCheckboxModule,DialogIcon,EmptyState,MatFormFieldModule,MatInputModule,PanelDialog,DatePipe,FormsModule,MatButtonModule,MatProgressBarModule],
+  selector:'ag-resources',standalone:true,imports:[Feedback,TerminalSession,DirectoryPicker,MatMenuModule,MatCheckboxModule,DialogIcon,EmptyState,MatFormFieldModule,MatInputModule,PanelDialog,DatePipe,FormsModule,MatButtonModule,MatProgressBarModule],
   templateUrl:'./resources.html',styleUrl:'./resources.scss'
 })
 export class Resources implements OnInit,OnDestroy{
@@ -93,7 +94,7 @@ export class Resources implements OnInit,OnDestroy{
   }
   async removeContainer(c:Container){
     const running=c.state==='running'
-    const extra=c.owner.startsWith('engine-')?'移除旧版数据库容器会影响「数据库」管理，已有命名卷会保留。':c.owner.startsWith('compose-')?'此容器属于 Compose 项目，建议在「Compose」页整体移除；仍要单独移除此容器？':'移除容器会一并清除匿名卷，挂载目录和命名卷会保留。'
+    const extra=c.owner.startsWith('engine-')?'移除旧版数据库容器将中断相关应用的连接，数据卷会保留。':c.owner.startsWith('compose-')?'此容器属于 Compose 项目，建议在「Compose」页整体移除；仍要单独移除此容器？':'移除容器后，挂载目录、命名卷和匿名卷均会保留。'
     const msg=(running?'容器正在运行，将先强制停止再移除。':'')+extra
     if(!await this.dialogs.confirm(msg,'移除容器 '+c.name+'？'))return
     this.act(async()=>{
@@ -106,9 +107,6 @@ export class Resources implements OnInit,OnDestroy{
     this.notice.set(message)
   }
   @Input() importPath=''
-  readonly busy=signal(false)
-  readonly notice=signal('')
-  readonly error=signal('')
   readonly data=signal<Inventory|null>(null)
   readonly stores=signal<Database[]>([])
   readonly version=signal('')
@@ -344,12 +342,11 @@ export class Resources implements OnInit,OnDestroy{
   private call<T>(engine:string,action:string,fields:object={}){
     return this.api<T>('/operations','POST',{engine,action,...fields})
   }
-  private async act(fn:()=>Promise<void>){
-    if(this.busy())return
-    this.busy.set(true);this.notice.set('');this.error.set('')
-    try{await fn()}catch(e){this.notice.set('');this.error.set(e instanceof Error?e.message:'服务操作失败')}
-    finally{this.busy.set(false)}
-  }
+  private readonly operation=new OperationState()
+  readonly busy=this.operation.busy
+  readonly notice=this.operation.notice
+  readonly error=this.operation.error
+  private readonly act=this.operation.run
   private async wait(id:number){
     this.notice.set('任务 #'+id+' 执行中，可在「任务」查看进度')
     while(!this.disposed){
@@ -398,7 +395,7 @@ export class Resources implements OnInit,OnDestroy{
     })
   }
   async operate(engine:string,action:string,resource:string,id?:string){
-    if(action==='remove'&&!await this.dialogs.confirm(engine==='network'?'移除内部网络 '+resource+'？仅空闲网络可移除。':engine==='volume'?'永久删除数据卷 '+resource+' 中的全部数据？':engine==='compose'?'移除项目 '+resource+' 及其容器？命名卷和宿主机目录会保留。':'确认移除 '+resource+'？移除独立容器会一并清除匿名卷。','移除资源'))return
+    if(action==='remove'&&!await this.dialogs.confirm(engine==='network'?'移除内部网络 '+resource+'？仅空闲网络可移除。':engine==='volume'?'永久删除数据卷 '+resource+' 中的全部数据？':engine==='compose'?'移除项目 '+resource+' 及其容器？命名卷和宿主机目录会保留。':'确认移除 '+resource+'？移除容器后数据卷会保留。','移除资源'))return
     this.act(async()=>{
       const payload=engine==='image'?{image:resource}:engine==='compose'||engine==='volume'||engine==='network'?{name:resource}:{id}
       const r=await this.call<{task_id:number}|null>(engine,action,payload)

@@ -10,10 +10,9 @@
    <button matButton="filled" (click)="resetFilters();select('sources')" [disabled]="busy()">新建备份</button>
  </div>
 </div>
-@if(busy()){<mat-progress-bar mode="indeterminate" aria-label="正在处理备份"/>}
+<ag-feedback [busy]="busy()" [error]="error()&&!modal() ? error() : ''" [notice]="message()" label="正在处理备份"></ag-feedback>
 @if(warning()&&tab!=='remote'){<p class="alert">{{warning()}}</p>}
-@if(error()&&!modal()){<p class="alert" role="alert">{{error()}}</p>}
-@if(message()){<p class="notice" role="status">{{message()}}</p>}
+
 <div class="inline toolbar">
  <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>资源类型</mat-label><select name="engine" matNativeControl [(ngModel)]="engine" (change)="page=0"><option value="all">全部资源</option>@for(k of keys;track k){<option [value]="k">{{labels[k]}}</option>}</select></mat-form-field>
  <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>按名称筛选</mat-label><input matInput type="search" [(ngModel)]="query" (ngModelChange)="page=0"></mat-form-field>

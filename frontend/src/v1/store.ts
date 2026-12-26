@@ -1,3 +1,4 @@
+import {Feedback} from './feedback'
 import {DialogIcon} from './dialogs'
 import {Component,Input,OnInit,OnDestroy,inject,signal} from '@angular/core'
 import {MatCardModule} from '@angular/material/card'
@@ -25,7 +26,7 @@ type Status=Record<ModuleName,boolean>&{states?:Record<ModuleName,ModuleState>;r
 
 @Component({
   selector:'ag-store',standalone:true,
-  imports:[DialogIcon,MatCardModule,MatButtonModule,MatInputModule,MatFormFieldModule,MatProgressBarModule,FormsModule,PanelDialog],
+  imports:[Feedback,DialogIcon,MatCardModule,MatButtonModule,MatInputModule,MatFormFieldModule,MatProgressBarModule,FormsModule,PanelDialog],
   templateUrl:'./store.html',styleUrl:'./store.scss'
 })
 export class Store implements OnInit,OnDestroy{

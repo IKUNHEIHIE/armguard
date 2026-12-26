@@ -1,3 +1,4 @@
+import {Feedback} from './feedback'
 import {MatPaginatorModule} from '@angular/material/paginator'
 import {panelPagination} from './pagination'
 import {DialogIcon} from './dialogs'
@@ -9,7 +10,6 @@ import {FormsModule} from '@angular/forms'
 import {MatFormFieldModule} from '@angular/material/form-field'
 import {MatInputModule} from '@angular/material/input'
 import {MatButtonModule} from '@angular/material/button'
-import {MatProgressBarModule} from '@angular/material/progress-bar'
 import {inject} from '@angular/core'
 import {Dialogs,PanelDialog} from './dialogs'
 
@@ -21,7 +21,7 @@ interface Database{name:string;db_name:string;backups:Copy[]}
 @Component({
   selector:'ag-backups',standalone:true,
   providers:[panelPagination],
-  imports:[DialogIcon,EmptyState,MatPaginatorModule,FormsModule,DatePipe,DecimalPipe,MatFormFieldModule,MatButtonModule,MatInputModule,MatProgressBarModule,PanelDialog],
+  imports:[Feedback,DialogIcon,EmptyState,MatPaginatorModule,FormsModule,DatePipe,DecimalPipe,MatFormFieldModule,MatButtonModule,MatInputModule,PanelDialog],
   templateUrl:'./backups.html',styleUrl:'./backups.scss'
 })
 export class Backups implements OnInit,OnDestroy{

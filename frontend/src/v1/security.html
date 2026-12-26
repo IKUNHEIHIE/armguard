@@ -6,9 +6,7 @@
   <button matButton="outlined" [disabled]="busy()||changed||entryChanged" (click)="request()">刷新状态</button>
 </div>
 
-@if(busy()){<mat-progress-bar mode="indeterminate" aria-label="正在同步安全设置"/>}
-@if(error()&&!creating()&&!factor()){<p role="alert" class="alert">{{error()}}</p>}
-@if(notice()){<p role="status" class="notice">{{notice()}}</p>}
+<ag-feedback [busy]="busy()" [error]="error()&&!creating()&&!factor() ? error() : ''" [notice]="notice()" label="正在同步安全设置"></ag-feedback>
 
 @if(info();as settings){
   <!-- 顶部状态概览条 -->

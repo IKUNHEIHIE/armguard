@@ -9,9 +9,8 @@
     }
   </div>
 </div>
-@if(busy()){<mat-progress-bar mode="indeterminate" aria-label="操作进行中"/>}
-@if(error()&&!creating()&&!editingContainer()&&!restore()&&!tool()&&!transfer()&&!importing()&&!removing()&&!selected()){<p class="alert" role="alert">{{error()}} @if(docker){<button type="button" matButton="text" (click)="openStore()">前往应用商店</button>}</p>}
-@if(notice()&&!tool()){<p class="notice" role="status">{{notice()}}</p>}
+<ag-feedback [busy]="busy()" [error]="error()&&!creating()&&!editingContainer()&&!restore()&&!tool()&&!transfer()&&!importing()&&!removing()&&!selected() ? error() : ''" [notice]="notice()&&!tool() ? notice() : ''" label="操作进行中">@if(docker){<button type="button" matButton="text" (click)="openStore()">前往应用商店</button>}</ag-feedback>
+
 <article>
   <div class="title">
     <div class="switch" [class.docker-tabs]="docker">@for(t of tabs();track t){<button matButton="text" [attr.aria-pressed]="t===tab" [class.chosen]="t===tab" [disabled]="busy()" (click)="switchTo(t)">{{t}}</button>}</div>
