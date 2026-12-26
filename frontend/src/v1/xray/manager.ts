@@ -16,7 +16,7 @@ interface Row {bound:boolean|null;id:string;name:string;port:number;publicPort?:
 interface Instance extends Service {
   address?:string;checked:boolean;
   boot:boolean;owned:boolean;user:string;binary:string;files:string[];nodes:Row[];port:number|null
-  previousBinary?:string;revision:string;restore:string[];pinned:boolean;external:boolean;renewError:boolean
+  revision:string;pinned:boolean;external:boolean;renewError:boolean
 }
 interface Release {version:string;date:string;preview:boolean;size:number}
 interface Certificate {id:string;expires:string;fingerprint:string;pem?:string}
@@ -47,8 +47,7 @@ export class XrayManager implements OnInit {
  modal=signal<'edit'|'share'|'devices'|''>('')
  readonly tabs=[
   {label:'节点管理',icon:'nodes'},
-  {label:'内核管理',icon:'core'},
-  {label:'服务设置',icon:'tune'}
+  {label:'服务与内核',icon:'tune'}
  ] as const
  tab=0
  query=''
@@ -85,8 +84,6 @@ export class XrayManager implements OnInit {
  version=''
  preview=false
  logs:Event[]=[]
- slot=''
- labels:Record<string,string>={version:'上次切换内核前',previous:'上次修改前',initial:'首次接管时',backup:'手动备份'}
  draft=empty()
  raw=''
  custom=false
@@ -135,7 +132,7 @@ export class XrayManager implements OnInit {
   }
   if(pick?.supported){
     const i=await this.api<Instance>('/admin','POST',{op:'xray',name:'inspect',target:pick.unit})
-    this.current.set(i);this.slot=keep&&i.restore.includes(this.slot)?this.slot:i.restore[0]||''
+    this.current.set(i)
     if(!i.managed)this.tab=0
   }else if(!list.length&&!this.inventory()?.external){
     this.tab=1
@@ -155,7 +152,6 @@ export class XrayManager implements OnInit {
  switchTab(index:number){
    if(this.busy())return
    this.error.set('');this.notice.set('');this.tab=index
-   if(index===1&&!this.releaseLoaded)void this.check()
  }
  private async fetch(page:number){
    this.readingVersions=true
@@ -170,7 +166,7 @@ export class XrayManager implements OnInit {
  check(page=1){return this.task(()=>this.fetch(page))}
  async install(){
    if(!this.version||this.current()?.pinned||this.busy())return
-   const msg=this.current()?'将保留原内核和配置快照，通过专属 systemd 配置切换版本。运行中的连接会短暂中断。':'将安装官方 Linux 内核和独立服务。创建首个节点前不会启动。'
+   const msg=this.current()?'切换前会校验当前配置，切换失败会尝试自动回滚。运行中的连接会短暂中断。':'将安装官方 Linux 内核和独立服务。创建首个节点前不会启动。'
    if(!await this.dialogs.confirm(msg,this.intent+' '+this.version+'？',!!this.current()))return
    await this.run('install',{version:this.version,preview:this.preview,migrate:true},'已安装 '+this.version)
  }
@@ -181,13 +177,10 @@ export class XrayManager implements OnInit {
     this.current.set(result.unit?result:null)
     await this.scan()
     if(!result.unit)await this.focus()
-    else {
-      this.slot=result.restore[0]||''
-      if(action==='install'&&!result.nodes.length)this.tab=0
-    }
+    else if(action==='install'&&!result.nodes.length)this.tab=0
     if(this.selected)this.selected=result.nodes?.find(n=>n.id===this.selected?.id)
     if(action==='device')this.deviceName=''
-    if(action==='detach'||action==='adopt'){this.tab=0;this.clearFilters()}
+    if(action==='adopt'){this.tab=0;this.clearFilters()}
     this.notice.set(message)
   })
  }
@@ -300,7 +293,7 @@ export class XrayManager implements OnInit {
    if(inbound)payload.inbound=inbound
    if(d.alpn||this.original.alpn)payload.alpn=d.alpn.split(',').map(v=>v.trim()).filter(Boolean)
    const result=await this.call<Instance>('save',payload)
-   this.current.set(result);this.slot=result.restore[0]||'';this.clearFilters();this.close()
+   this.current.set(result);this.clearFilters();this.close()
    this.notice.set('节点已保存。请用客户端验证外网连接。')
   })
  }

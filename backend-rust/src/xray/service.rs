@@ -366,22 +366,8 @@ impl Instance {
     pub fn managed(&self) -> bool {
         self.home.join("managed").exists()
     }
-    fn snapshot(&self, name: &str) -> Result<()> {
-        store(&self.home.join(name), &self.plan)
-    }
     pub fn inspect(&self) -> Result<Value> {
         let rows = nodes::summary(self)?;
-        let previous = fs::read(self.home.join("version"))
-            .ok()
-            .and_then(|data| serde_json::from_slice::<Plan>(&data).ok())
-            .and_then(|old| {
-                if !trusted(Path::new(&old.bin)) || old.bin == self.plan.bin {
-                    return None;
-                }
-                Path::new(&old.bin)
-                    .file_name()
-                    .map(|n| n.to_string_lossy().into_owned())
-            });
         let port = nodes::free_port(&self.plan);
         let checked = fs::read_to_string(self.home.join("checked"))
             .ok()
@@ -389,8 +375,8 @@ impl Instance {
         Ok(
             json!({"address":certs::public_address(),"checked":checked,"unit":self.unit,"version":self.version,"managed":self.managed(),"active":self.active,"boot":self.boot,
  "user":self.user,"binary":self.plan.bin,"files":self.plan.files.keys().collect::<Vec<_>>(),"revision":self.rev(),"nodes":rows,"port":port,
- "renewError":self.home.join("renew-error").exists(),"pinned":self.home.join("pin").exists(),"restore":(["previous","backup","initial","version"].iter().filter(|p|self.home.join(p).is_file()).collect::<Vec<_>>()),
- "previousBinary":previous,"owned":self.unit==UNIT,"external":!self.plan.bin.starts_with(OPT)}),
+ "renewError":self.home.join("renew-error").exists(),"pinned":self.home.join("pin").exists(),
+ "owned":self.unit==UNIT,"external":!self.plan.bin.starts_with(OPT)}),
         )
     }
     fn independent(&self) -> Result<()> {
@@ -414,9 +400,6 @@ impl Instance {
         mkdir(&self.home, 0o700)?;
         self.independent()?;
         self.validate(&self.plan)?;
-        if !self.home.join("initial").is_file() {
-            self.snapshot("initial")?;
-        }
         save(
             &self.home.join("original"),
             self.original.as_bytes(),
@@ -427,13 +410,6 @@ impl Instance {
         store(&self.home.join("managed"), &true)?;
         self.inspect()
     }
-    pub fn detach(&self) -> Result<Value> {
-        if self.managed() {
-            fs::remove_file(self.home.join("managed")).map_err(err)?;
-        }
-        Ok(json!({}))
-    }
-
     pub fn validate(&self, p: &Plan) -> Result<()> {
         if !p.files.keys().eq(self.plan.files.keys())
             || !trusted(Path::new(&p.bin))
@@ -570,6 +546,7 @@ impl Instance {
     // files are never considered candidates, even in the private core folder.
     fn collect_unused(&self, active: &Plan, candidate: &str) -> Result<()> {
         let mut protected = vec![active.bin.clone(), self.original.clone()];
+        // Older installations may still reference a core in a retired snapshot.
         for slot in ["initial", "previous", "version", "backup"] {
             let path = self.home.join(slot);
             if !path.is_file() {
@@ -613,7 +590,7 @@ impl Instance {
         if p.bin != self.plan.bin && self.home.join("pin").exists() {
             return Err((409, "请先取消版本锁定"));
         }
-        self.snapshot("previous")?;
+        store(&self.home.join("previous"), &self.plan)?;
         let run = self.active || start;
         let changed = p.bin != self.plan.bin || p.files != self.plan.files;
         let result = (|| {
@@ -634,9 +611,6 @@ impl Instance {
                 0o600,
                 0,
             )?;
-            if self.plan.bin != p.bin {
-                self.snapshot("version")?
-            }
             current.inspect()
         })();
         if result.is_err() {
@@ -644,7 +618,7 @@ impl Instance {
                 || (self.active && (self.start("restart").is_err() || !self.running(&self.plan)))
                 || (!self.active && ctl(&["stop", &self.unit]).is_err())
             {
-                return Err((500, "回退未完成，请核对系统服务与 previous 备份"));
+                return Err((500, "自动回滚未完成，请检查系统服务和 previous 中的配置"));
             }
             return Err(FAIL);
         }
@@ -681,20 +655,10 @@ impl Instance {
                     fs::remove_file(self.home.join("pin")).map_err(err)?;
                 }
             }
-            "restore" => {
-                let name = s(&d["slot"]);
-                if !matches!(name, "initial" | "backup" | "previous" | "version") {
-                    return Err(INVALID);
-                }
-                let p: Plan = serde_json::from_slice(&fs::read(self.home.join(name)).map_err(err)?)
-                    .map_err(|_| IO)?;
-                return self.commit(p, false);
-            }
             "validate" => {
                 self.validate(&self.plan)?;
                 save(&self.home.join("checked"), self.rev().as_bytes(), 0o600, 0)?;
             }
-            "backup" => self.snapshot("backup")?,
             "boot" => ctl(&[
                 if d["on"] == true { "enable" } else { "disable" },
                 &self.unit,
@@ -734,7 +698,7 @@ impl Instance {
                     fs::remove_file(Path::new(ETC).join("config.json")).map_err(err)?;
                     fs::remove_dir_all(&self.home).map_err(err)?;
                 } else {
-                    self.detach()?;
+                    fs::remove_file(self.home.join("managed")).map_err(err)?;
                 }
                 return Ok(json!({}));
             }
@@ -770,20 +734,6 @@ pub fn fresh(d: &Value) -> Result<Value> {
     let result = (|| {
         ctl(&["daemon-reload"])?;
         let inst = Instance::load(UNIT)?;
-        // Reinstalling retains user configuration. Snapshots referencing removed
-        // binaries need to be checked against the newly installed core.
-        for slot in ["backup", "previous", "initial", "version"] {
-            let path = inst.home.join(slot);
-            if !path.is_file() {
-                continue;
-            }
-            let mut snap: Plan =
-                serde_json::from_slice(&fs::read(&path).map_err(err)?).map_err(|_| IO)?;
-            if !Path::new(&snap.bin).exists() {
-                snap.bin = bin.clone();
-                store(&path, &snap)?
-            }
-        }
         mkdir(&inst.home, 0o700)?;
         save(&inst.home.join("original"), bin.as_bytes(), 0o600, 0)?;
         let inst = Instance::load(UNIT)?;

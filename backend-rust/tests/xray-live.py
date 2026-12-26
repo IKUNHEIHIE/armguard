@@ -43,7 +43,9 @@ def smoke():
     assert call("share", i, id=node, device=1)["link"] != link
     i = call("device", i, id=node, device=1, operation="remove")
     assert call("share", i, id=node)["link"] == link
-    i = call("backup", i)
+    assert "restore" not in i and "previousBinary" not in i
+    for action in ("detach", "backup", "restore"):
+        call(action, i, expected=400, slot="previous")
     inbound = call("node", i, id=node)["inbound"]
     # A syntactically valid config which the OS cannot bind forces real startup rollback.
     call("save", i, expected=502, id=node, inbound=dict(inbound, listen="192.0.2.87"), **form)
@@ -51,12 +53,13 @@ def smoke():
     assert i["active"] and call("share", i, id=node)["link"] == link
     i = call("toggle", i, id=node)
     assert i["nodes"][0]["disabled"]
-    i = call("restore", i, slot="backup")
+    i = call("toggle", i, id=node)
+    assert not i["nodes"][0]["disabled"]
     assert call("share", i, id=node)["link"] == link
     i = call("stop", i)
     call("purge", i, confirm=i["unit"])
     assert not call("status")["instances"]
-    print("PASS", status["arch"], release["version"], "install, TLS, devices, rollback, restore, uninstall")
+    print("PASS", status["arch"], release["version"], "install, TLS, devices, rollback, toggle, uninstall")
 
 
 if __name__ == "__main__":

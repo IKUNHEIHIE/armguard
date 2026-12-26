@@ -742,8 +742,8 @@ pub async fn copies(
 // Only whitelisted operation names belong in audit records, never credentials or caller-supplied labels.
 pub fn xray_label(action: &str) -> &str {
     match action {
-        "validate" | "enable" | "install" | "adopt" | "detach" | "start" | "stop" | "restart" |
-        "boot" | "restore" | "backup" | "save" | "delete" | "toggle" | "share" |
+        "validate" | "enable" | "install" | "adopt" | "start" | "stop" | "restart" |
+        "boot" | "save" | "delete" | "toggle" | "share" |
         "certbot" | "issue" | "import" | "self" | "uninstall" | "purge" | "device" | "pin" | "sync" => action,
         _ => "xray"
     }

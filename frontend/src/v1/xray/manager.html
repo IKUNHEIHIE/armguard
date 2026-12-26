@@ -62,13 +62,13 @@
    @if(!i.managed){
     <section class="surface adopt">
      <div class="row"><div class="badge"><xr-icon name="nodes"/></div><div>
-      <h2>发现已有 Xray 服务</h2><p>已读取 {{i.nodes.length}} 个节点。接管时会校验并备份配置，保留当前运行状态和连接凭据。</p>
+      <h2>发现已有 Xray 服务</h2><p>已读取 {{i.nodes.length}} 个节点。接管时会校验配置，保留当前运行状态和连接凭据。</p>
      </div></div>
-     <button matButton="filled" [disabled]="busy()" (click)="run('adopt',{},'已接管服务并保存原始快照')">接管现有服务</button>
+     <button matButton="filled" [disabled]="busy()" (click)="run('adopt',{},'已接管现有服务')">接管现有服务</button>
      <details><summary>查看内核与配置路径</summary><small>{{i.binary}}</small>@for(f of i.files;track f){<small>{{f}}</small>}</details>
     </section>
    }@else{
-    @if(i.renewError){<p class="alert">证书部署失败，请在服务设置中同步证书。<button matButton="text" (click)="switchTab(2)">查看设置</button></p>}
+    @if(i.renewError){<p class="alert">证书部署失败，请在「服务与内核」中同步证书。<button matButton="text" (click)="switchTab(1)">查看设置</button></p>}
     <div class="tabs" role="group" aria-label="Xray 管理项">
      @for(t of tabs;track t.label;let k=$index){
       <button matButton="text" [attr.aria-current]="tab===k?'page':null" (click)="switchTab(k)" [disabled]="busy()"><xr-icon [name]="t.icon"/>{{t.label}}</button>
@@ -140,43 +140,6 @@
      }
     </section>
    }
-   @if(tab===2&&i.managed){
-    <section class="surface preferences">
-     <div class="setting">
-      <div><h2>开机启动</h2><small>服务器重启时{{i.boot?'自动启动':'不会自动启动'}}此实例。</small></div>
-      <button matButton="outlined" [disabled]="busy()" (click)="run('boot',{on:!i.boot})">{{i.boot?'关闭开机启动':'开启开机启动'}}</button>
-     </div>
-     <div class="setting">
-      <div><h2>配置与证书</h2><small>运行用户 {{i.user}}</small>@for(f of i.files;track f){<small>{{f}}</small>}</div>
-      <div class="row"><button matButton="text" [disabled]="busy()" (click)="run('validate',{},'当前配置已通过内核校验')">校验配置</button>
-      <button matButton="outlined" [disabled]="busy()" (click)="run('sync',{},'证书已同步','证书发生变化时会重启当前服务。')">同步证书</button></div>
-     </div>
-     <div class="setting">
-      <div><h2>备份与恢复</h2><small>手动备份会覆盖上一份手动快照。</small></div>
-      <div class="row"><button matButton="text" [disabled]="busy()" (click)="run('backup',{},'快照已保存')">立即备份</button>
-      @if(i.restore.length){
-       <select aria-label="恢复快照" [(ngModel)]="slot">@for(x of i.restore;track x){<option [value]="x">{{labels[x]}}</option>}</select>
-       <button matButton="outlined" [disabled]="busy()||!slot" (click)="run('restore',{slot},'已恢复快照','恢复「'+labels[slot]+'」的配置和内核？部分链接可能失效。')">恢复</button>
-      }</div>
-     </div>
-     <div class="setting">
-      <div><h2>服务日志</h2><small>最近 60 条事件，已隐藏敏感信息。</small></div>
-      <button matButton="outlined" [disabled]="busy()" (click)="history()">{{logs.length?'刷新日志':'读取日志'}}</button>
-     </div>
-     @if(logs.length){<div class="log">@for(l of logs;track $index){<p>{{date(l.time)}} · {{l.message}}</p>}</div>}
-    </section>
-    <details class="surface removal">
-     <summary>解除接管{{i.owned?'与卸载':''}}</summary>
-     <p>解除接管会保留服务与配置，停止由面板同步证书。@if(i.active&&i.owned){卸载前请先停止服务。}</p>
-     <div class="row">
-      <button matButton="outlined" [disabled]="busy()" (click)="run('detach',{},'已解除接管','保留服务和配置，停止由面板同步证书。确定解除接管？')">解除接管</button>
-      @if(i.owned){
-       <button matButton="text" class="danger" [disabled]="busy()||i.active" (click)="run('uninstall',{confirm:i.unit},'已卸载','移除面板安装的内核和服务，保留配置文件。')">卸载内核</button>
-       <button matButton="text" class="danger" [disabled]="busy()||i.active" (click)="run('purge',{confirm:i.unit},'已清除','移除内核、实例配置与备份，无法撤销。')">卸载并清除</button>
-      }
-     </div>
-    </details>
-   }
   }
   @if(tab===1&&(!inv.instances.length&&!inv.external||i?.managed)){
    <section class="surface versions">
@@ -188,41 +151,62 @@
      </div>
      <button matButton="outlined" [disabled]="busy()" (click)="check()"><xr-icon name="refresh"/>{{readingVersions?'正在读取版本':'检查更新'}}</button>
     </div>
-    <div class="version-picker">
-     @if(!i){<p>未检测到现有安装。选择内核版本，安装后创建第一个节点即可启动。</p>}
-     @if(i?.pinned){<p class="tip">内核版本已锁定，请先解除锁定再切换版本。</p>}
-     @if(releaseLoaded){
-      <div class="row choice">
-       @if(choices.length){
-        <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>可用版本</mat-label>
-         <mat-select [(ngModel)]="version" [disabled]="busy()">@for(r of choices;track r.version){<mat-option [value]="r.version">{{r.version}} · {{r.date.slice(0,10)}} {{r.preview?'预发布':''}}{{installed(r.version)?' 当前版本':''}}</mat-option>}</mat-select>
-        </mat-form-field>
-        @if(installed(version)){
-         <button matButton="text" [disabled]="busy()||i?.pinned" (click)="install()">重新安装</button>
-        }@else{
-         <button matButton="filled" [disabled]="busy()||!version||i?.pinned" (click)="install()">{{intent}}</button>
-        }
-       }@else{<p>本页没有匹配版本，请切换页码或显示预发布版本。</p>}
-      </div>
-      <div class="paging">
-       <mat-checkbox [(ngModel)]="preview" (ngModelChange)="pickVersion()" [disabled]="busy()">显示预发布版本</mat-checkbox>
-       <div class="row"><button matButton="text" (click)="check(page-1)" [disabled]="busy()||page<=1">上一页</button>
-        <small>第 {{page}} 页</small><button matButton="text" (click)="check(page+1)" [disabled]="busy()||!more||page>=100">更早版本</button></div>
-      </div>
-      <small>安装前自动校验官方摘要。@if(i?.external){切换后由面板管理内核版本，原文件仍保留。}</small>
-     }@else if(!readingVersions){<p>暂未获取版本列表，点击「检查更新」重试。</p>}
-    </div>
+    @if(!i || releaseLoaded){
+     <div class="version-picker">
+      @if(!i){<p>未检测到现有安装。选择内核版本，安装后创建第一个节点即可启动。</p>}
+      @if(i?.pinned){<p class="tip">内核版本已锁定，请先解除锁定再切换版本。</p>}
+      @if(releaseLoaded){
+       <div class="row choice">
+        @if(choices.length){
+         <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>可用版本</mat-label>
+          <mat-select [(ngModel)]="version" [disabled]="busy()">@for(r of choices;track r.version){<mat-option [value]="r.version">{{r.version}} · {{r.date.slice(0,10)}} {{r.preview?'预发布':''}}{{installed(r.version)?' 当前版本':''}}</mat-option>}</mat-select>
+         </mat-form-field>
+         @if(installed(version)){
+          <button matButton="text" [disabled]="busy()||i?.pinned" (click)="install()">重新安装</button>
+         }@else{
+          <button matButton="filled" [disabled]="busy()||!version||i?.pinned" (click)="install()">{{intent}}</button>
+         }
+        }@else{<p>本页没有匹配版本，请切换页码或显示预发布版本。</p>}
+       </div>
+       <div class="paging">
+        <mat-checkbox [(ngModel)]="preview" (ngModelChange)="pickVersion()" [disabled]="busy()">显示预发布版本</mat-checkbox>
+        <div class="row"><button matButton="text" (click)="check(page-1)" [disabled]="busy()||page<=1">上一页</button>
+         <small>第 {{page}} 页</small><button matButton="text" (click)="check(page+1)" [disabled]="busy()||!more||page>=100">更早版本</button></div>
+       </div>
+       <small>安装前自动校验官方摘要。@if(i?.external){切换后由面板管理内核版本，原文件仍保留。}</small>
+      }@else if(!readingVersions){<p>暂未获取版本列表，点击「检查更新」重试。</p>}
+     </div>
+    }
     @if(i){
      <div class="setting"><div><h2>版本锁定</h2><small>{{i.binary}}</small></div>
       <button matButton="outlined" [disabled]="busy()" (click)="run('pin',{on:!i.pinned})">{{i.pinned?'解除版本锁定':'锁定当前版本'}}</button>
      </div>
-     @if(i.previousBinary){
-      <div class="setting"><div><h2>上次使用的内核</h2><small>{{i.previousBinary}}</small></div>
-       <button matButton="outlined" [disabled]="busy()||i.pinned" (click)="run('restore',{slot:'version'},'已恢复上次内核与配置','恢复上次内核与配套配置？所有节点可能短暂断线。')">回退内核</button>
-      </div>
-     }
+     <div class="setting">
+      <div><h2>开机启动</h2><small>服务器重启时{{i.boot?'自动启动':'不会自动启动'}}此实例。</small></div>
+      <button matButton="outlined" [disabled]="busy()" (click)="run('boot',{on:!i.boot})">{{i.boot?'关闭开机启动':'开启开机启动'}}</button>
+     </div>
+     <div class="setting">
+      <div><h2>配置与证书</h2><small>运行用户 {{i.user}}</small>@for(f of i.files;track f){<small>{{f}}</small>}</div>
+      <div class="row"><button matButton="text" [disabled]="busy()" (click)="run('validate',{},'当前配置已通过内核校验')">校验配置</button>
+      <button matButton="outlined" [disabled]="busy()" (click)="run('sync',{},'证书已同步','证书发生变化时会重启当前服务。')">同步证书</button></div>
+     </div>
+     <div class="setting">
+      <div><h2>服务日志</h2><small>最近 60 条事件，已隐藏敏感信息。</small></div>
+      <button matButton="outlined" [disabled]="busy()" (click)="history()">{{logs.length?'刷新日志':'读取日志'}}</button>
+     </div>
+     @if(logs.length){<div class="log">@for(l of logs;track $index){<p>{{date(l.time)}} · {{l.message}}</p>}</div>}
     }
    </section>
+   @if(i && i.owned){
+    <details class="surface removal">
+     <summary>卸载 Xray</summary>
+     @if(i.active){<p>请先在「服务操作」中停止服务。</p>}
+     <div class="row">
+       <button matButton="text" class="danger" [disabled]="busy()||i.active" (click)="run('uninstall',{confirm:i.unit},'已卸载','移除面板安装的内核和服务，保留配置文件。')">卸载内核</button>
+       <button matButton="text" class="danger" [disabled]="busy()||i.active" (click)="run('purge',{confirm:i.unit},'已清除','移除内核、实例配置与全部实例数据，无法撤销。')">卸载并清除</button>
+     </div>
+    </details>
+   }
   }
  </div>
 }

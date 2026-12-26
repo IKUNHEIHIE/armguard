@@ -193,10 +193,8 @@ pub fn handle(r: Admin) -> Result<Value> {
         "save"
             | "toggle"
             | "delete"
-            | "restore"
             | "sync"
             | "adopt"
-            | "detach"
             | "uninstall"
             | "purge"
             | "install"
@@ -233,9 +231,6 @@ fn dispatch(r: Admin) -> Result<Value> {
     if action == "adopt" {
         return inst.adopt();
     }
-    if action == "detach" {
-        return inst.detach();
-    }
     if !inst.managed() {
         return Err((409, "请先检查并接管此实例"));
     }
@@ -247,7 +242,7 @@ fn dispatch(r: Admin) -> Result<Value> {
         }
         "share" | "node" => nodes::read(&inst, action, &data),
         "save" | "delete" | "toggle" | "device" => nodes::edit(&mut inst, action, &data),
-        "validate" | "install" | "backup" | "restore" | "boot" | "start" | "stop" | "restart"
+        "validate" | "install" | "boot" | "start" | "stop" | "restart"
         | "pin" | "uninstall" | "purge" => inst.maintain(action, &data),
         _ => Err(INVALID),
     }

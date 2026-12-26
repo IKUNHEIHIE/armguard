@@ -82,7 +82,7 @@ select{border:1px solid var(--edge);border-radius:12px;padding:8px 12px;min-heig
 .setting h2{font-size:16px}
 .setting small{margin-top:4px}
 .setting .row{gap:10px}
-.versions .setting>.row{flex-wrap:nowrap}
+.versions .setting:first-child>.row{flex-wrap:nowrap}
 .version-picker{border-bottom:1px solid var(--line)}
 .version-picker:last-child{border-bottom:0}
 .choice{margin:10px 0}
