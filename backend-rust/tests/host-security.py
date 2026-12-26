@@ -35,7 +35,38 @@ def ssh(name, *args, **kwargs):
 
 def exercise():
     phase = sys.argv[1]
-    if phase == "enable":
+    if phase == "keys":
+        original = Path("/root/.ssh/id_ed25519")
+        authorized = original.with_name("authorized_keys")
+        previous = authorized.read_bytes()
+        assert not original.exists() and not original.with_name("armguard_ed25519").exists()
+        with original.open("xb") as f:
+            f.write(b"existing default key")
+        try:
+            assert not ssh("root_key_read")["has_private"]
+            ssh("root_key_download", expected=404)
+            created = ssh("root_key_gen")
+            assert created["public_key"].encode() in authorized.read_bytes()
+            assert authorized.read_bytes().startswith(previous)
+            ssh("root_key_gen", expected=409)
+            assert ssh("root_key_download")["private_key"] == created["private_key"]
+            assert original.read_bytes() == b"existing default key"
+        finally:
+            if original.read_bytes() == b"existing default key":
+                original.unlink()
+    elif phase == "swap":
+        swap = Path("/swapfile")
+        fstab = Path("/etc/fstab")
+        assert not swap.exists()
+        saved = fstab.read_bytes()
+        fixture = saved + b"\n/swapfile none swap sw 0 0\n"
+        try:
+            fstab.write_bytes(fixture)
+            admin("toolbox", "set", payload={"size_mb": 0}, scope="swap", expected=409)
+            assert fstab.read_bytes() == fixture
+        finally:
+            fstab.write_bytes(saved)
+    elif phase == "enable":
         assert ssh("read")["port"] == 22
         before = fw("read")
         assert not before["enabled"] and not before["rules"] and not before["forwards"]
@@ -73,7 +104,7 @@ def exercise():
         assert ssh("config", payload={"port": 22})["port"] == 22
         assert not fw("toggle", "off")["enabled"]
     else:
-        raise SystemExit("expected enable, move or restore")
+        raise SystemExit("expected keys, swap, enable, move or restore")
     print("PASS", phase)
 
 

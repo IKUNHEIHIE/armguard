@@ -1,6 +1,38 @@
 use super::*;
 
-fn parse_proc_swaps(content: &str) -> Vec<Value> {
+fn managed_line(line: &str) -> bool {
+    let mut fields = line.split_whitespace();
+    fields.next() == Some(SWAP_PATH)
+        && fields.nth(1) == Some("swap")
+        && line.trim_end().ends_with(SWAP_MARKER)
+}
+
+fn swap_owner(fstab: &str) -> Result<bool> {
+    let mut owned = false;
+    for line in fstab.lines() {
+        if line.split_whitespace().next() == Some(SWAP_PATH) {
+            if !managed_line(line) {
+                return Err((409, "/swapfile 已在系统挂载表中配置，请先核对原有设置"));
+            }
+            owned = true;
+        }
+    }
+    Ok(owned)
+}
+
+fn lock_fstab() -> Result<fs::File> {
+    let file = fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open("/run/armguard-fstab.lock")
+        .map_err(failure)?;
+    rustix::fs::flock(&file, rustix::fs::FlockOperation::NonBlockingLockExclusive)
+        .map_err(|_| (409, "正在修改挂载配置，请稍后重试"))?;
+    Ok(file)
+}
+
+fn parse_proc_swaps(content: &str, managed: bool) -> Vec<Value> {
     let mut list = Vec::new();
     for line in content.lines().skip(1) {
         let parts: Vec<&str> = line.split_whitespace().collect();
@@ -16,7 +48,7 @@ fn parse_proc_swaps(content: &str) -> Vec<Value> {
             "size_mb": size_kb / 1024,
             "used_mb": used_kb / 1024,
             "priority": priority,
-            "managed": parts[0] == SWAP_PATH,
+            "managed": managed && parts[0] == SWAP_PATH,
         }));
     }
     list
@@ -31,7 +63,9 @@ fn disk_free_mb(path: &str) -> u64 {
 pub(super) fn swap_read() -> Result<Value> {
     let (mem_total_kb, mem_avail_kb, swap_total_kb, swap_free_kb) = read_meminfo();
     let swaps_raw = fs::read_to_string("/proc/swaps").unwrap_or_default();
-    let devices = parse_proc_swaps(&swaps_raw);
+    let fstab = fs::read_to_string("/etc/fstab").map_err(failure)?;
+    let owned = swap_owner(&fstab).unwrap_or(false);
+    let devices = parse_proc_swaps(&swaps_raw, owned);
     let swappiness = fs::read_to_string("/proc/sys/vm/swappiness")
         .ok()
         .and_then(|s| s.trim().parse::<u64>().ok());
@@ -51,7 +85,7 @@ pub(super) fn swap_read() -> Result<Value> {
         "disk_free_mb": disk_free_mb("/"),
         "swappiness": swappiness,
         "managed_path": SWAP_PATH,
-        "managed_size_mb": managed_active_mb.max(managed_file_mb),
+        "managed_size_mb": if owned { managed_active_mb.max(managed_file_mb) } else { 0 },
         "devices": devices,
     }))
 }
@@ -59,14 +93,7 @@ pub(super) fn swap_read() -> Result<Value> {
 fn update_fstab_swap(existing: &str, enable: bool) -> String {
     let mut lines: Vec<String> = existing
         .lines()
-        .filter(|line| {
-            let trimmed = line.trim();
-            if trimmed.contains(SWAP_MARKER) {
-                return false;
-            }
-            let first = trimmed.split_whitespace().next().unwrap_or("");
-            first != SWAP_PATH
-        })
+        .filter(|line| !managed_line(line))
         .map(str::to_owned)
         .collect();
     if enable {
@@ -135,16 +162,21 @@ pub(super) fn swap_set(raw: &str) -> Result<Value> {
     }
 
     let (_, mem_avail_kb, _, _) = read_meminfo();
-    let swaps_raw = fs::read_to_string("/proc/swaps").unwrap_or_default();
-    let managed_row = parse_proc_swaps(&swaps_raw)
+    let _lock = lock_fstab()?;
+    let fstab = fs::read_to_string("/etc/fstab").map_err(failure)?;
+    let managed = swap_owner(&fstab)?;
+    let swaps_raw = fs::read_to_string("/proc/swaps").map_err(failure)?;
+    let managed_row = parse_proc_swaps(&swaps_raw, managed)
         .into_iter()
         .find(|d| d["path"] == SWAP_PATH);
-    let fstab = fs::read_to_string("/etc/fstab").map_err(failure)?;
-    let managed = fstab.lines().any(|line| {
-        line.split_whitespace().next() == Some(SWAP_PATH) && line.contains(SWAP_MARKER)
-    });
-    if let Ok(meta) = fs::symlink_metadata(SWAP_PATH) {
-        if !meta.is_file() || !managed {
+    if !managed && managed_row.is_some() {
+        return Err((409, "当前 Swap 由系统管理，已保留原配置"));
+    }
+    match fs::symlink_metadata(SWAP_PATH) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(failure(e)),
+        Ok(meta) if meta.is_file() && managed => {}
+        Ok(_) => {
             return Err((
                 409,
                 "/swapfile 已存在且不属于面板管理的普通文件，已保留原文件",
@@ -241,7 +273,7 @@ pub(super) fn valid_ramdisk_path(path: &str) -> Result<String> {
 }
 
 pub(super) fn parse_ramdisks() -> Result<Vec<Value>> {
-    let fstab = fs::read_to_string("/etc/fstab").unwrap_or_default();
+    let fstab = fs::read_to_string("/etc/fstab").map_err(failure)?;
     let mut managed_fstab: Vec<(String, u64)> = Vec::new();
     for line in fstab.lines() {
         let trimmed = line.trim();
@@ -353,6 +385,8 @@ pub(super) fn ramdisk_add(raw: &str) -> Result<Value> {
     }
     let payload: Payload = serde_json::from_str(raw).map_err(|_| BAD)?;
     let path = valid_ramdisk_path(&payload.path)?;
+    let _lock = lock_fstab()?;
+    let fstab = fs::read_to_string("/etc/fstab").map_err(failure)?;
     let (mem_total_kb, mem_avail_kb, _, _) = read_meminfo();
     let max_mb = ((mem_total_kb / 1024) / 2).max(16);
     if payload.size_mb < 16 || payload.size_mb > max_mb {
@@ -404,7 +438,6 @@ pub(super) fn ramdisk_add(raw: &str) -> Result<Value> {
     }
 
     if payload.persist {
-        let fstab = fs::read_to_string("/etc/fstab").unwrap_or_default();
         let mut lines: Vec<String> = fstab
             .lines()
             .filter(|l| {
@@ -424,13 +457,14 @@ pub(super) fn ramdisk_add(raw: &str) -> Result<Value> {
 
 pub(super) fn ramdisk_remove(target: &str) -> Result<Value> {
     let path = valid_ramdisk_path(target)?;
+    let _lock = lock_fstab()?;
     let mounts_raw = fs::read_to_string("/proc/mounts").unwrap_or_default();
     let mounted = mounts_raw.lines().any(|l| {
         let mut it = l.split_whitespace();
         it.next();
         it.next() == Some(path.as_str()) && it.next() == Some("tmpfs")
     });
-    let fstab = fs::read_to_string("/etc/fstab").unwrap_or_default();
+    let fstab = fs::read_to_string("/etc/fstab").map_err(failure)?;
     let in_fstab = fstab
         .lines()
         .any(|l| l.contains(RAMDISK_MARKER) && l.split_whitespace().nth(1) == Some(path.as_str()));
@@ -461,6 +495,16 @@ pub(super) fn ramdisk_remove(target: &str) -> Result<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn preserves_unmanaged_swap_entries() {
+        let manual = "/swapfile none swap sw 0 0\n# armguard-swap\n";
+        assert!(swap_owner(manual).is_err());
+        assert_eq!(update_fstab_swap(manual, false), manual);
+        let proc = "Filename Type Size Used Priority\n/swapfile file 2048 0 -2\n";
+        assert_eq!(parse_proc_swaps(proc, false)[0]["managed"], false);
+        assert!(swap_owner(&update_fstab_swap("", true)).unwrap());
+    }
+
     #[test]
     fn updates_fstab_swap_cleanly() {
         let orig = "UUID=abc / ext4 defaults 0 1\n/swapfile none swap sw 0 0 # armguard-swap\n";
