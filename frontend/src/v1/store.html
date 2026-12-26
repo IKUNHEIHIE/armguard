@@ -18,12 +18,6 @@
           <div><h2>{{names[k]}}</h2><small>{{k==='web'?'网站管理':k==='docker'?'容器管理':k==='mariadb'?'推荐 · 原生数据库':'原生数据库'}}</small></div>
         </div>
         <p>{{description(s,k)}}</p>
-        @if(k==='web'&&!s.web&&status(s,k)!=='stopped'){
-          <mat-form-field appearance="outline" subscriptSizing="dynamic">
-            <mat-label>受保护的面板域名</mat-label>
-            <input matInput required placeholder="panel.example.com" [readonly]="!!s.panel" [(ngModel)]="domain">
-          </mat-form-field>
-        }
         <div class="title">
           <span class="status" [class.warn]="!s[k]">{{statusLabel[status(s,k)]}}</span>
           @if(s[k]){
@@ -31,7 +25,7 @@
           }@else if(status(s,k)==='stopped'){
             <button matButton="filled" [disabled]="busy()||s.running" (click)="service(k,'start')">启动 {{names[k]}}</button>
           }@else if(status(s,k)==='external'){<small>未接管</small>}@else{
-            <button matButton="filled" [disabled]="busy()||s.running||(k==='web'&&!domain.trim())" (click)="start(k)">{{actionTitle(k)}} {{names[k]}}</button>
+            <button matButton="filled" [disabled]="busy()||s.running" (click)="start(k)">{{actionTitle(k)}} {{names[k]}}</button>
           }
         </div>
       </mat-card>

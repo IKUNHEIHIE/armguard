@@ -40,7 +40,7 @@ ArmGuard · 管理命令（直接运行 sudo armguard 或 sudo ag 打开交互�
   disable-2fa                 关闭 admin 双因素认证 (2FA)
   unlock                      清除登录锁定限制
   disable-firewall            应急关闭系统防火墙
-  init web DOMAIN | docker | mariadb | pgsql   单独初始化模块
+  init web [DOMAIN] | docker | mariadb | pgsql   单独初始化模块
   vault FILE                  接入加密存储
   observe [1-168]             后台观察资源用量及健康状态，默认 24 小时
   report                      查看最近一次观察报告

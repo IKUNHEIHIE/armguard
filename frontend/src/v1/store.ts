@@ -86,7 +86,13 @@ export class Store implements OnInit,OnDestroy{
   names={web:'Nginx',mariadb:'MariaDB',pgsql:'PostgreSQL',docker:'Docker'}
   tips={mariadb:'从系统 APT 源安装，仅本机连接。无需 Docker，推荐个人网站使用。',pgsql:'从系统 APT 源安装，使用系统默认主版本。仅本机连接，无需 Docker。',web:'网站、反向代理与证书管理。安装系统 Nginx 和 Certbot，保留已有站点。',docker:'安装并启动 Docker、Compose 和管理服务。'}
   keys=Object.keys(this.names) as ModuleName[]
-  domain=location.hostname.includes('.')&&!/^[0-9.]+$/.test(location.hostname)?location.hostname:''
+  private get panelDomain(){
+    const host=location.hostname.toLowerCase().replace(/\.$/,'')
+    const labels=host.split('.')
+    const valid=host.length<=200 && labels.length>1 && /[a-z]/.test(labels[labels.length-1])
+      && labels.every(label=>/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label))
+    return valid?host:''
+  }
   private timer?:ReturnType<typeof setTimeout>
   successful(last:string){return / (done|checked|updated)$/.test(last)}
   describe(last:string){
@@ -201,13 +207,13 @@ export class Store implements OnInit,OnDestroy{
   }
   async start(name:ModuleName){
    if(this.busy()||this.state()?.running||this.state()?.[name])return
-   const target=this.domain.trim().toLowerCase()
-   const detail=name==='web'?' 保护域名 '+target+'。':''
+   const target=name==='web'?(this.state()?.panel??this.panelDomain):''
+   const detail=target?' 自动保护面板域名 '+target+'。':''
    if(!await this.dialogs.confirm(this.tips[name]+detail,this.actionTitle(name)+' '+this.names[name]+'？',false))return
    if(this.disposed||this.busy()||this.state()?.running||this.state()?.[name])return
    this.busy.set(true);this.error.set('');this.notice.set('')
    try{
-    const job=await this.api<{task_id?:number}>('/admin','POST',{op:'initialize',name,target:name==='web'?target:''})
+    const job=await this.api<{task_id?:number}>('/admin','POST',{op:'initialize',name,target})
     this.track(name,job.task_id)
    }catch(e){this.error.set(e instanceof Error?e.message:'安装未启动');return}
    finally{this.busy.set(false)}
@@ -248,7 +254,6 @@ export class Store implements OnInit,OnDestroy{
           if(s[name])await this.readDetails(name)
         }
       }
-      if(s.panel)this.domain=s.panel
     }).finally(()=>{
       if(!this.disposed&&this.state()?.running){
         clearTimeout(this.timer)

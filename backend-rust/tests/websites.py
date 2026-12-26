@@ -78,9 +78,15 @@ try:
     api("auth/logout",{})
     token=admin
     info=api("websites")
-    assert info["nginx"] and info["timer"] and info["certificate"]["expires"]
+    assert info["nginx"] and info["timer"]
     assert not any(s["domain"]==domain for s in info["list"]), "requires unused domain"
-    api("websites",dict(action="create",domain=info["panel"],html="protected"),403)
+    if info["certificate"]:
+        assert info["certificate"]["expires"]
+    for panel in info["panels"]:
+        api("websites",dict(action="create",domain=panel["domain"],html="protected"),403)
+        change("create",aliases=[panel["domain"]],html="protected",status=403)
+    if not info["panels"]:
+        assert not info["panel"] and info["certificate"] is None
     change("create",port=18091,status=400)
     change("create",upstream="http://127.0.0.1:18089",status=400)
     change("create",upstream="ftp://localhost:3000",status=400)

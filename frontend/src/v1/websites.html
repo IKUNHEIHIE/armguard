@@ -62,11 +62,11 @@
         @if(search){<ag-empty scene="search" heading="没有匹配的域名" action="清除筛选" (proceed)="search=''"/>}
         @else if(data.nginx){<ag-empty scene="web" heading="暂无托管网站" hint="新建网站后即可申请证书。"/>}
       }}
-      <p>面板域名 {{data.panel}} 受保护。已签发证书的网站可停用，保留域名验证路径以供续期。</p>
+      <p>@if(panelDomains.length){面板域名 {{panelDomains.join('、')}} 受保护。}已签发证书的网站可停用，保留域名验证路径以供续期。</p>
     }@else{
       @for(host of certificates;track host.domain){
         <div class="entry">
-          <div><b>{{host.domain}}</b><small>{{host.domain===data.panel?'面板 · 受保护':'托管网站'}}</small>
+          <div><b>{{host.domain}}</b><small>{{panelDomains.includes(host.domain)?'面板 · 受保护':'托管网站'}}</small>
             @if(host.certificate;as cert){<details><summary>证书详情</summary>
               @if(cert.xray?.length){<p>关联 Xray 节点 · {{cert.xray?.join('、')}}</p>}
               <small>{{cert.issuer}}</small><small>序列号 {{cert.serial}}</small>

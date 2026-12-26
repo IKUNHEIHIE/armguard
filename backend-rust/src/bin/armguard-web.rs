@@ -46,6 +46,25 @@ struct Policy {
     #[serde(default)]
     ports: Vec<u16>,
 }
+
+impl Policy {
+    fn protected_domains(&self, entry: Option<String>) -> Result<Vec<String>> {
+        let mut domains = Vec::new();
+        if !self.panel.is_empty() {
+            if !domain_valid(&self.panel) {
+                return Err(IO);
+            }
+            domains.push(self.panel.clone());
+        }
+        if let Some(domain) = entry {
+            if domain != self.panel {
+                domains.push(domain);
+            }
+        }
+        Ok(domains)
+    }
+}
+
 #[derive(Serialize, Deserialize, Clone)]
 struct Site {
     domain: String,
@@ -498,6 +517,11 @@ fn certificate(domain: &str) -> Value {
         "renewal":Path::new(&format!("/etc/letsencrypt/renewal/{domain}.conf")).is_file()})
 }
 fn inventory(policy: &Policy) -> Result<Value> {
+    let domains = policy.protected_domains(panel_access::reserved()?)?;
+    let panels: Vec<_> = domains
+        .iter()
+        .map(|domain| json!({"domain":domain,"certificate":certificate(domain)}))
+        .collect();
     let mut list = vec![];
     for entry in fs::read_dir(DIR).map_err(failure)? {
         let name = entry.map_err(failure)?.file_name();
@@ -513,7 +537,9 @@ fn inventory(policy: &Policy) -> Result<Value> {
     }
     list.sort_by(|a, b| a["domain"].as_str().cmp(&b["domain"].as_str()));
     Ok(
-        json!({"list":list,"panel":policy.panel,"certificate":certificate(&policy.panel),
+        json!({"list":list,"panels":panels,
+        "panel":domains.first().map_or("", String::as_str),
+        "certificate":panels.first().map(|p| &p["certificate"]),
         "ports":policy.ports,"timer":run("/usr/bin/systemctl",&["is-active","--quiet","certbot.timer"]),
         "nginx":admin::ready("web")}),
     )
@@ -549,21 +575,20 @@ fn certbot(action: &str, domain: &str, aliases: &[String]) -> Result<()> {
     Ok(())
 }
 
-fn unique(site: &Site, policy: &Policy) -> Result<()> {
+fn unique(site: &Site, panels: &[String]) -> Result<()> {
     let hosts = std::iter::once(&site.domain)
         .chain(&site.aliases)
         .collect::<Vec<_>>();
-    let extra_panel = panel_access::reserved()?;
     let conflict = (409, "域名冲突");
     for name in &hosts {
-        if **name == policy.panel || extra_panel.as_ref() == Some(*name) {
+        if panels.contains(name) {
             return Err((403, "面板域名受保护"));
         }
         if **name != site.domain && issued(name) {
             return Err(conflict);
         }
         if let Some(target) = site.target()? {
-            target.check_site(name, &policy.panel)?
+            target.check_site(name, panels)?
         }
     }
     for ent in fs::read_dir(DIR).map_err(failure)? {
@@ -602,9 +627,6 @@ fn execute(req: Request, archive: &mut Option<fs::File>) -> Result<Value> {
     }
     let policy: Policy =
         serde_json::from_slice(&fs::read(POLICY).map_err(failure)?).map_err(|_| IO)?;
-    if !domain_valid(&policy.panel) {
-        return Err(IO);
-    }
     if req.action == "list" {
         return inventory(&policy);
     }
@@ -612,7 +634,8 @@ fn execute(req: Request, archive: &mut Option<fs::File>) -> Result<Value> {
     let lock = fs::File::open(POLICY).map_err(failure)?;
     rustix::fs::flock(&lock, rustix::fs::FlockOperation::NonBlockingLockExclusive)
         .map_err(|_| (409, "另一个网站或证书操作正在进行"))?;
-    if domain == &policy.panel {
+    let panels = policy.protected_domains(panel_access::reserved()?)?;
+    if panels.contains(domain) {
         if !matches!(req.action.as_str(), "test" | "renew") {
             return Err((403, "面板域名受保护"));
         }
@@ -718,7 +741,7 @@ fn execute(req: Request, archive: &mut Option<fs::File>) -> Result<Value> {
                 if req.html.is_some() || assets.is_some() {
                     return Err(BAD);
                 }
-                target.check_site(domain, &policy.panel)?;
+                target.check_site(domain, &panels)?;
                 if next.upstream.is_some() {
                     next.upstream = Some(target.url());
                 }
@@ -734,7 +757,7 @@ fn execute(req: Request, archive: &mut Option<fs::File>) -> Result<Value> {
             if req.rules.is_some() {
                 next.rules = req.rules
             }
-            unique(&next, &policy)?;
+            unique(&next, &panels)?;
         }
         "rules" => {
             next.rules = Some(req.rules.ok_or(BAD)?);
@@ -769,7 +792,7 @@ fn execute(req: Request, archive: &mut Option<fs::File>) -> Result<Value> {
     }
     if next.enabled {
         if let Some(target) = next.target()? {
-            target.check_site(domain, &policy.panel)?;
+            target.check_site(domain, &panels)?;
         }
     }
     if next.revision_content() && !next.bundle && html.is_none() {
@@ -1007,6 +1030,21 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn optional_panel_and_additional_entry_are_reserved_once() {
+        let mut policy: Policy = serde_json::from_str(r#"{"panel":""}"#).unwrap();
+        assert!(policy.protected_domains(None).unwrap().is_empty());
+        let entry = Some("login.example.org".to_owned());
+        assert_eq!(policy.protected_domains(entry.clone()).unwrap(), ["login.example.org"]);
+        policy.panel = "login.example.org".into();
+        assert_eq!(policy.protected_domains(entry.clone()).unwrap(), ["login.example.org"]);
+        policy.panel = "panel.example.org".into();
+        let panels = policy.protected_domains(entry).unwrap();
+        assert_eq!(panels, ["panel.example.org", "login.example.org"]);
+        assert_eq!(policy.protected_domains(None).unwrap(), ["panel.example.org"]);
+        policy.panel = "invalid".into();
+        assert!(policy.protected_domains(None).is_err());
+    }
     #[test]
     fn log_tail_is_bounded_and_skips_partial_lines() {
         let input =

@@ -20,6 +20,7 @@ interface Site extends Host { aliases?:string[]; root?:string; remark?:string; b
 interface Inventory {
   list:Site[]
   panel:string
+  panels?:Host[]
   certificate:Certificate|null
   timer:boolean
   nginx:boolean
@@ -100,10 +101,15 @@ export class Websites implements OnInit,OnDestroy {
   created=signal<Site|null>(null)
   @Output() backups=new EventEmitter<void>()
   get visible(){return this.info()?.list.filter(s=>[s.domain,s.remark,...s.aliases??[]].some(v=>v?.toLowerCase().includes(this.search.trim().toLowerCase())))??[]}
+  get panelHosts():Host[]{
+    const i=this.info()
+    return i?.panels??(i?.panel?[{domain:i.panel,certificate:i.certificate}]:[])
+  }
+  get panelDomains(){return this.panelHosts.map(host=>host.domain)}
   get certificates():Host[]{
     const i=this.info()
     if(!i)return []
-    return [{domain:i.panel,certificate:i.certificate},...i.list]
+    return [...this.panelHosts,...i.list]
       .filter(s=>s.domain.includes(this.search.trim().toLowerCase()))
   }
   days(c:Certificate){return c.expires?Math.ceil((c.expires*1000-Date.now())/86400000):0}
@@ -205,7 +211,8 @@ export class Websites implements OnInit,OnDestroy {
       if(!domain||names.length>20||names.some(n=>n.length>200||!/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(n)))throw Error('请逐行填写有效域名，最多 20 个，不含协议、端口或路径')
       if(new Set(names).size!==names.length)throw Error('域名重复，请每个域名只填一次')
       if(d.site&&domain!==d.site.domain)throw Error('首行是主域名，不能修改。请在下方添加其他域名。')
-      if(names.includes(this.info()?.panel||''))throw Error('面板域名不能用于其他网站')
+      const protectedName=this.panelDomains.find(name=>names.includes(name))
+      if(protectedName)throw Error(protectedName+' 已用于面板，请换一个网站域名')
       const proxy=d.type==='proxy'
       const upstream=d.upstream.trim()
       if(proxy&&!upstream)throw Error('请填写代理目标地址')

@@ -124,8 +124,8 @@ impl Target {
         format!("{}://{}{}", self.scheme(), self.authority(), self.prefix)
     }
 
-    pub fn check_site(&self, domain: &str, panel: &str) -> Result<()> {
-        if self.host == panel || (self.host == domain && matches!(self.port, 80 | 443)) {
+    pub fn check_site(&self, domain: &str, panels: &[String]) -> Result<()> {
+        if panels.contains(&self.host) || (self.host == domain && matches!(self.port, 80 | 443)) {
             return Err(PROTECTED);
         }
         Ok(())
@@ -254,7 +254,7 @@ mod tests {
         }
         assert!(Target::parse("https://app.example")
             .unwrap()
-            .check_site("app.example", "panel.example")
+            .check_site("app.example", &[])
             .is_err());
     }
 }

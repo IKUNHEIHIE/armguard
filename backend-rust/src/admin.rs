@@ -359,8 +359,8 @@ pub fn handle(r: Admin) -> Result<Value> {
             return Err(BAD);
         }
         let panel = if r.name == "web" {
-            if !domain_valid(&r.target) {
-                return Err((400, "请填写需要保护的面板域名"));
+            if !r.target.is_empty() && !domain_valid(&r.target) {
+                return Err((400, "面板域名格式无效"));
             }
             r.target.as_str()
         } else {

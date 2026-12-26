@@ -14,7 +14,7 @@
 
 | 命令 | 效果 |
 | --- | --- |
-| `armguard init web panel.example.org` | 请将示例替换为受保护的面板域名。安装 Nginx、Certbot 和网站服务，启动 HTTP，保留已有网站策略。不会解析 DNS 或自动签发证书，首次签发前需准备 Certbot 账户 |
+| `armguard init web` | 可选用 `armguard init web panel.example.org` 在首次初始化时指定受保护的面板域名。安装 Nginx、Certbot 和网站服务，启动 HTTP，保留已有网站策略。不会解析 DNS 或自动签发证书，首次签发前需准备 Certbot 账户 |
 | `armguard init docker` | 启用 Docker、Compose、管理服务与容器清单采集。已有第三方 Docker 缺少 Compose 时，先从同一渠道安装 Compose v2 |
 | `armguard init mariadb` | 默认推荐，通过 APT 安装 MariaDB 服务和客户端，使用本机 3306 端口 |
 | `armguard init pgsql` | 通过 APT 安装 PostgreSQL 16 或以上版本及客户端，使用本机 5432 端口 |

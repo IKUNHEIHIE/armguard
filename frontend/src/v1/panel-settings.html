@@ -18,7 +18,7 @@
         <div class="title"><h2>当前访问</h2><button matButton="text" (click)="load()" [disabled]="busy()">刷新</button></div>
         <b class="target">{{current}}</b>
         @if(info();as s){
-          <p>受保护的面板域名</p><b>{{s.panel||'尚未配置'}}</b>
+          <p>受保护的面板域名</p><b>{{s.panel||s.entry?.domain||'尚未配置'}}@if(s.panel&&s.entry&&s.entry.domain!==s.panel){、{{s.entry.domain}}}</b>
           <p>本机面板端口 {{s.port||'未启用'}} · 终端端口 {{s.terminal||'未启用'}}</p>
           @if(s.entry;as e){<p>附加入口</p><a class="target" [href]="url(e)" rel="noopener noreferrer" target="_blank">{{url(e)}} ↗</a>}
         }

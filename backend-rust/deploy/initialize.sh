@@ -63,17 +63,21 @@ elif [[ $kind == web ]];then
     phase=domain
     domain=${2:-}
     if [[ ! -f /etc/armguard-v1/web.json ]];then
+        install -d -m0750 /etc/armguard-v1
         python3 -I - "$domain" <<'PY'
-import re,sys
-domain=sys.argv[1]
+import json,os,re,sys,tempfile
+domain=sys.argv[1].lower().removesuffix(".")
 labels=domain.split('.')
-if (len(domain)>200 or len(labels)<2 or not re.search('[a-z]',labels[-1])
+if domain and (len(domain)>200 or len(labels)<2 or not re.search('[a-z]',labels[-1])
     or not all(re.fullmatch('[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?',x) for x in labels)):
     sys.exit('Invalid panel domain')
+directory='/etc/armguard-v1'
+with tempfile.NamedTemporaryFile(mode='w', dir=directory) as tmp:
+    json.dump({'panel':domain},tmp)
+    tmp.flush()
+    os.fchmod(tmp.fileno(),0o640)
+    os.link(tmp.name,directory+'/web.json')
 PY
-        install -d -m0750 /etc/armguard-v1
-        printf '{"panel":"%s"}\n' "$domain" > /etc/armguard-v1/web.json
-        chmod 0640 /etc/armguard-v1/web.json
     fi
     if [[ ! -x /usr/sbin/nginx || ! -x /usr/bin/certbot || ! -x /usr/bin/openssl ]];then
         packages nginx certbot openssl
