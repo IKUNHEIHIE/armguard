@@ -3,12 +3,12 @@ import {FormsModule} from '@angular/forms'
 import {MatButtonModule} from '@angular/material/button'
 import {MatCardModule} from '@angular/material/card'
 import {MatFormFieldModule} from '@angular/material/form-field'
-import {MatInputModule} from '@angular/material/input'
 import {MatMenuModule} from '@angular/material/menu'
 import {MatCheckboxModule} from '@angular/material/checkbox'
 import {MatSelectModule} from '@angular/material/select'
 import {Feedback} from '../feedback'
-import {Dialogs,PanelDialog} from '../dialogs'
+import {Dialogs,PanelDialog,DialogIcon} from '../dialogs'
+import {XrayIcon} from './icon'
 
 interface Service {reason?:string;unit:string;active:boolean;managed:boolean;supported:boolean;version:string;count:number}
 interface Inventory {enabled:boolean;instances:Service[];arch:string;external:boolean;more:boolean}
@@ -32,7 +32,7 @@ function empty(){
 
 @Component({
  selector:'ag-xray',standalone:true,templateUrl:'./manager.html',styleUrl:'./manager.scss',
- imports:[FormsModule,MatCardModule,MatButtonModule,MatMenuModule,MatCheckboxModule,MatInputModule,MatSelectModule,MatFormFieldModule,PanelDialog,Feedback]
+ imports:[FormsModule,MatCardModule,MatButtonModule,MatMenuModule,MatCheckboxModule,MatSelectModule,MatFormFieldModule,PanelDialog,Feedback,DialogIcon,XrayIcon]
 })
 export class XrayManager implements OnInit {
  @Input({required:true}) api!:Api
@@ -45,8 +45,40 @@ export class XrayManager implements OnInit {
  error=signal('')
  notice=signal('')
  modal=signal<'edit'|'share'|'devices'|''>('')
- tabs=['节点管理','内核管理','高级设置']
+ readonly tabs=[
+  {label:'节点管理',icon:'nodes'},
+  {label:'内核管理',icon:'core'},
+  {label:'服务设置',icon:'tune'}
+ ] as const
  tab=0
+ query=''
+ filter='all'
+ releaseLoaded=false
+ readingVersions=false
+ probing=false
+ picking:'link'|'qr'|null=null
+ get rows(){
+   const nodes=this.current()?.nodes??[],term=this.query.trim().toLowerCase()
+   return nodes.filter(n=>(this.filter==='all'||(this.filter==='off')===n.disabled)&&
+     (!term||[n.name,n.protocol,n.host,n.security,n.port,n.publicPort].some(v=>String(v??'').toLowerCase().includes(term))))
+ }
+ clearFilters(){this.query='';this.filter='all'}
+ endpointText(n:Row){
+   if(!n.host)return '未设置公网地址'
+   const host=n.host.includes(':')&&!n.host.startsWith('[')?'['+n.host+']':n.host
+   return host+':'+(n.publicPort||n.port)
+ }
+ get arch(){
+   const cpu=this.inventory()?.arch
+   return cpu==='x86_64'?'AMD64':cpu==='aarch64'?'ARM64':cpu
+ }
+ installed(version:string){
+   return !!this.current()&&version.replace(/^v/,'')===this.current()?.version.replace(/^v/,'')
+ }
+ get intent(){
+   if(!this.current())return '安装 Xray'
+   return this.installed(this.version)?'重新安装':'切换版本'
+ }
  versions:Release[]=[]
  page=1
  more=false
@@ -91,16 +123,24 @@ export class XrayManager implements OnInit {
  }
  refresh(){return this.task(async()=>{
   await this.scan()
-  if(this.open())await this.focus(this.current()?.unit)
+  if(this.open())await this.focus(this.current()?.unit,true)
  })}
- private async focus(unit?:string){
+ private async focus(unit?:string,refresh=false){
   const list=this.inventory()?.instances??[]
-  const pick=list.find(x=>x.unit===unit)??(list.length===1?list[0]:undefined)
-  this.current.set(null);this.logs=[];this.tab=0
+  const pick=list.find(x=>x.unit===unit&&x.supported)??list.find(x=>x.supported&&x.managed)??list.find(x=>x.supported)
+  const keep=refresh&&pick?.unit===unit&&pick?.managed
+  if(!keep){
+    this.clearFilters();this.tab=0;this.logs=[];this.current.set(null)
+    this.versions=[];this.releaseLoaded=false;this.preview=false
+  }
   if(pick?.supported){
     const i=await this.api<Instance>('/admin','POST',{op:'xray',name:'inspect',target:pick.unit})
-    this.current.set(i);this.slot=i.restore[0]||''
-  }else if(!list.length&&!this.inventory()?.external){this.tab=1;await this.fetch(1)}
+    this.current.set(i);this.slot=keep&&i.restore.includes(this.slot)?this.slot:i.restore[0]||''
+    if(!i.managed)this.tab=0
+  }else if(!list.length&&!this.inventory()?.external){
+    this.tab=1
+    if(!this.releaseLoaded||refresh)await this.fetch(1)
+  }
  }
  enter(){return this.task(async()=>{
   await this.scan(!this.inventory()?.enabled)
@@ -108,20 +148,30 @@ export class XrayManager implements OnInit {
   await this.focus()
  })}
  leave(){
-  this.current.set(null);this.open.set(false);this.expanded.emit(false);this.notice.set('');void this.refresh()
+  this.current.set(null);this.open.set(false);this.expanded.emit(false);this.notice.set('')
+  this.versions=[];this.releaseLoaded=false;this.preview=false;void this.refresh()
  }
  choose(unit:string){void this.task(()=>this.focus(unit))}
+ switchTab(index:number){
+   if(this.busy())return
+   this.error.set('');this.notice.set('');this.tab=index
+   if(index===1&&!this.releaseLoaded)void this.check()
+ }
  private async fetch(page:number){
-   const r=await this.call<{versions:Release[];more:boolean}>('releases',{page})
-   this.versions=r.versions;this.more=r.more;this.page=page;this.pickVersion()
+   this.readingVersions=true
+   try{
+     const r=await this.call<{versions:Release[];more:boolean}>('releases',{page})
+     this.versions=r.versions;this.more=r.more;this.page=page;this.pickVersion()
+     this.releaseLoaded=true
+   }finally{this.readingVersions=false}
  }
  get choices(){return this.versions.filter(v=>!v.preview||this.preview)}
  pickVersion(){this.version=this.choices[0]?.version||''}
  check(page=1){return this.task(()=>this.fetch(page))}
  async install(){
-   if(!this.version)return
+   if(!this.version||this.current()?.pinned||this.busy())return
    const msg=this.current()?'将保留原内核和配置快照，通过专属 systemd 配置切换版本。运行中的连接会短暂中断。':'将安装官方 Linux 内核和独立服务。创建首个节点前不会启动。'
-   if(!await this.dialogs.confirm(msg,'安装 '+this.version+'？',!!this.current()))return
+   if(!await this.dialogs.confirm(msg,this.intent+' '+this.version+'？',!!this.current()))return
    await this.run('install',{version:this.version,preview:this.preview,migrate:true},'已安装 '+this.version)
  }
  async run(action:string,data:Payload={},message='设置已保存',confirm=''){
@@ -131,8 +181,13 @@ export class XrayManager implements OnInit {
     this.current.set(result.unit?result:null)
     await this.scan()
     if(!result.unit)await this.focus()
-    else {this.slot=result.restore[0]||'';if(['adopt','install'].includes(action))this.tab=0}
+    else {
+      this.slot=result.restore[0]||''
+      if(action==='install'&&!result.nodes.length)this.tab=0
+    }
     if(this.selected)this.selected=result.nodes?.find(n=>n.id===this.selected?.id)
+    if(action==='device')this.deviceName=''
+    if(action==='detach'||action==='adopt'){this.tab=0;this.clearFilters()}
     this.notice.set(message)
   })
  }
@@ -140,7 +195,7 @@ export class XrayManager implements OnInit {
  close(){
   this.modal.set('');this.error.set('');this.notice.set('')
   this.raw=this.link=this.qr=this.privateKey=this.pem=this.deviceName=''
-  this.draft=empty();this.original=empty();this.initialJson={};this.selected=undefined;this.certs=[];this.address=''
+  this.draft=empty();this.original=empty();this.initialJson={};this.selected=undefined;this.certs=[];this.address='';this.picking=null
  }
  get endpoint(){
    const h=location.hostname.replace(/^\[|\]$/g,'')
@@ -151,7 +206,7 @@ export class XrayManager implements OnInit {
   await this.task(async()=>{
    const i=this.current()!
    this.selected=row;this.targets=[];this.certs=[];this.custom=false;this.onlyRaw=false;this.raw=''
-   this.certMode='existing';this.agree=false
+   this.certMode='existing';this.agree=false;this.candidates='';this.certbot=this.webroot=false
    this.creating=!row||clone
    const d=this.draft={...empty(),port:i.port,host:this.endpoint,name:'节点 '+(i.nodes.length+1)}
    if(row){
@@ -173,14 +228,20 @@ export class XrayManager implements OnInit {
   })
  }
  async detect(remember=false){
-   const r=await this.call<{names:string[];results:Target[]}>('probe',{names:this.candidates.split(/[\s,]+/).filter(Boolean),remember,port:this.draft.port})
-   this.candidates=r.names.join('\n');this.targets=r.results
-   if(r.results.length)this.target(r.results[0].name)
-   else this.notice.set('未找到合适的目标。可填写自有或获准使用的域名后重新检测，或手动指定。')
+   this.probing=true
+   const dest=this.draft.dest
+   try{
+     const names=remember?this.candidates.split(/[\s,]+/).filter(Boolean):[]
+     const r=await this.call<{names:string[];results:Target[]}>('probe',{names,remember,port:this.draft.port})
+     this.candidates=r.names.join('\n');this.targets=r.results
+     if(r.results.length&&dest===this.draft.dest)this.target(r.results[0].name)
+     else if(!r.results.length&&(remember||dest))this.notice.set('没有匹配的候选域名，可手动填写目标。')
+   }finally{this.probing=false}
  }
- probe(){return this.task(()=>this.detect(true))}
+ probe(remember=false){return this.task(()=>this.detect(remember))}
  target(name:string){this.draft.dest=this.draft.sni=name;this.draft.destPort=443}
  protocol(value:string){
+   if(this.draft.security===value)return
    this.draft.security=value;this.notice.set('');this.error.set('')
    this.draft.sni=value==='tls'?(this.original.security==='tls'&&this.original.sni||this.draft.host||(location.hostname.includes('.')&&location.hostname!=='127.0.0.1'?location.hostname:'')):this.draft.dest
    if(value==='tls'&&this.draft.sni)void this.certAction('certs')
@@ -210,6 +271,11 @@ export class XrayManager implements OnInit {
  certAction(action:string){return this.task(()=>this.loadCerts(action))}
  async save(){
   const d=this.draft
+  if(!d.name.trim()||!d.host.trim()){this.error.set('请填写节点名称和客户端连接地址');return}
+  if((!this.custom||d.clone)&&(!d.port||!Number.isInteger(d.port)||d.port<1||d.port>65535)){
+    this.error.set('监听端口需要填写 1 至 65535 的整数');return
+  }
+  if(!this.custom&&d.security==='reality'&&!d.dest.trim()){this.error.set('请填写目标域名，或从候选域名中自动选择');return}
   if(!this.custom&&d.security==='tls'&&this.certMode!=='existing'){this.error.set('请先完成证书操作或选择已有证书');return}
   if(!this.custom&&d.security==='tls'&&!d.cert&&(!d.id||this.selected?.cert||this.selected?.security!=='tls')){
     this.error.set('请先选择或生成匹配证书');return
@@ -234,11 +300,17 @@ export class XrayManager implements OnInit {
    if(inbound)payload.inbound=inbound
    if(d.alpn||this.original.alpn)payload.alpn=d.alpn.split(',').map(v=>v.trim()).filter(Boolean)
    const result=await this.call<Instance>('save',payload)
-   this.current.set(result);this.slot=result.restore[0];this.close()
-   this.notice.set('节点已保存，可直接复制链接。外网连通性请使用客户端验证。')
+   this.current.set(result);this.slot=result.restore[0]||'';this.clearFilters();this.close()
+   this.notice.set('节点已保存。请用客户端验证外网连接。')
   })
  }
- devicePanel(n:Row){this.selected=n;this.modal.set('devices');this.notice.set('');this.error.set('')}
+ devicePanel(n:Row,pick:'link'|'qr'|null=null){
+  this.selected=n;this.picking=pick;this.modal.set('devices');this.notice.set('');this.error.set('')
+ }
+ shareNode(n:Row,qr=false){
+  if(n.devices.length>1)this.devicePanel(n,qr?'qr':'link')
+  else void this.share(n,0,qr)
+ }
  device(operation:string,k=0){
   const name=this.selected!.id
   void this.run('device',{id:name,operation,device:k,label:this.deviceName},'设备凭据已更新',operation==='add'?'新增设备将重启当前实例。':'原链接会立即失效，当前实例将重启。')
@@ -248,7 +320,7 @@ export class XrayManager implements OnInit {
   if(!manual)this.address=n.host||this.endpoint
   return this.task(async()=>{
    this.link='';this.qr=''
-   if(!this.address){this.modal.set('share');return}
+   if(!this.address.trim()){this.picking=qr?'qr':'link';this.modal.set('share');return}
    const {link}=await this.call<{link:string}>('share',{id:n.id,device,host:this.address})
    if(!qr){
     try{await navigator.clipboard.writeText(link);this.close();this.notice.set('已复制节点链接，请妥善保管');return}catch{}
@@ -261,5 +333,14 @@ export class XrayManager implements OnInit {
    }
   })
  }
- date(value:string|number){return new Date(value).toLocaleString()}
+ async copyVisible(){
+  try{
+   await navigator.clipboard.writeText(this.link)
+   this.notice.set('链接已复制')
+  }catch{this.notice.set('浏览器未允许自动复制，请选中下方链接手动复制。')}
+ }
+ date(value:string|number,short=false){
+  const date=new Date(value)
+  return short?date.toLocaleDateString():date.toLocaleString()
+ }
 }

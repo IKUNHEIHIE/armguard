@@ -1,7 +1,7 @@
 @if(!open()){
  <h2>扩展插件</h2>
- <mat-card appearance="outlined" class="dashboard-card banner">
-   <div class="line"><span class="mark" aria-hidden="true">X</span><div><h2>Xray 管理</h2>
+ <mat-card appearance="outlined" class="dashboard-card store-tile">
+   <div class="row"><span class="mark" aria-hidden="true">X</span><div><h2>Xray 管理</h2>
     @if(inventory();as inv){
      @if(inv.instances.length===1){
       @let a=inv.instances[0];
@@ -9,161 +9,276 @@
      }@else{<small>{{inv.enabled?'本机实例与节点':'原生安装 · 按需启用'}}</small>}
     }
    </div></div>
-   <p>管理本机 Xray 版本、节点与证书，复制设备链接。</p>
+   <p>管理本机内核、节点和证书，分享节点链接。</p>
    <button matButton="outlined" [disabled]="busy()" (click)="enter()">{{inventory()?.enabled?'管理':'安装插件'}}</button>
  </mat-card>
-}@else{
- <div class="title"><div class="line"><button matButton="outlined" [disabled]="busy()" (click)="leave()">← 应用商店</button><h1>Xray 管理</h1></div>
- <button matButton="text" [disabled]="busy()" (click)="refresh()">重新检测</button></div>
-}
-@if(!modal()){<ag-feedback [busy]="busy()" [error]="error()" [notice]="notice()" label="正在处理 Xray"/>}
-@if(open()&&inventory();as inv){
- @if(inv.external){<p class="alert">检测到独立内核、容器或其他管理器。请检查安装来源与服务配置，避免重复安装。外部实例保持只读。建议先在原管理器导出配置和密钥，核对配置来源，迁移到独立的 xray.service 后再检测。</p>}
- @if(inv.more){<p>仅展示前 32 个服务实例。</p>}
- @if(inv.instances.length>1){
-  <p>选择要管理的实例，各实例独立保存。</p><div class="line">@for(a of inv.instances;track a.unit){
-   <button matButton="outlined" (click)="choose(a.unit)" [attr.aria-pressed]="current()?.unit===a.unit" [disabled]="busy()||!a.supported">{{a.unit}} · {{a.supported?(a.active?'运行中':'已停止'):'只读'}}</button>
-  }</div>
- }
- @for(a of inv.instances;track a.unit){
-  @if(!a.supported){<p class="alert">{{a.unit}} · {{a.reason||"暂时无法接管，请核对服务用户和配置权限。"}}。请保留原服务并先备份，停止其他管理器写入配置后再重新检测。</p>}
- }
- @if(current();as i){
-  <mat-card class="dashboard-card banner" appearance="outlined">
-   <div class="line"><span class="mark">X</span><div><h2>{{i.unit}}</h2><small>{{i.version}} · {{inv.arch}} · {{i.user}} @if(i.managed){ · {{i.checked?'配置已校验':'配置待校验'}}}</small></div>
-    <span class="status" [class.warn]="!i.active">{{i.active?'运行中':'已停止'}}</span></div>
-   @if(i.managed){
-    <div class="line">
-     @if(i.active){
-      <button matButton="outlined" (click)="run('restart',{},'重启成功','所有节点会短暂断线。')" [disabled]="busy()">重启</button>
-      <button matButton="text" class="danger" (click)="run('stop',{},'服务已停止','所有节点将停止提供服务。')" [disabled]="busy()">停止</button>
-     }@else{<button matButton="filled" (click)="run('start',{},'服务已启动')" [disabled]="busy()||!i.nodes.length">启动</button>}
-    </div>
-   }@else{<button matButton="filled" (click)="run('adopt',{},'已接管并保存原始快照')" [disabled]="busy()">接管现有服务</button>}
-  </mat-card>
-  @if(i.renewError){<p class="alert">证书部署失败。请检查「高级设置」中的证书同步。</p>}
-  @if(!i.managed){
-   <p>发现已有服务和 {{i.nodes.length}} 个节点。接管将校验配置并保存快照，保留原内核、路由、凭据和服务状态。</p>
-   <p class="path">{{i.binary}} · {{i.files.join(' · ')}}</p>
-  }@else{
-   <nav aria-label="Xray 管理项">@for(t of tabs;track t;let k=$index){
-    <button matButton="text" [attr.aria-pressed]="tab===k" (click)="tab=k" [disabled]="busy()">{{t}}</button>
-   }</nav>
+ <ag-feedback [busy]="busy()" [error]="error()" label="正在检测 Xray"/>
+}@else if(inventory();as inv){
+ @let i=current();
+ <div class="xr-page">
+  <div class="page-head">
+   <div class="row heading">
+    <button matButton="outlined" class="square back" aria-label="返回应用商店" title="返回应用商店" [disabled]="busy()" (click)="leave()"><xr-icon name="back"/></button>
+    <h1>Xray 管理</h1>
+    @if(i){<span class="status" [class.quiet]="!i.active">{{i.active?'运行中':'已停止'}}</span>}
+   </div>
+   <div class="row head-actions">
+    <button matButton="text" class="refresh" aria-label="重新检测" title="重新检测" [disabled]="busy()" (click)="refresh()"><xr-icon name="refresh"/><span>刷新</span></button>
+    @if(i?.managed){
+     @if(!i?.active&&i?.nodes?.length){<button matButton="outlined" [disabled]="busy()" (click)="run('start',{},'服务已启动')">启动服务</button>}
+     @if(i?.active){
+      <button matButton="outlined" class="service" aria-label="服务操作" [disabled]="busy()" [matMenuTriggerFor]="serviceMenu">服务<span>操作</span><xr-icon name="down"/></button>
+      <mat-menu #serviceMenu="matMenu">
+       <button mat-menu-item (click)="run('restart',{},'重启成功','重启当前服务会让所有节点短暂断线，确定继续？')">重启服务</button>
+       <button mat-menu-item class="danger" (click)="run('stop',{},'服务已停止','停止后，当前服务的所有节点都将断开连接。')">停止服务</button>
+      </mat-menu>
+     }
+    }
+   </div>
+  </div>
+  @if(inv.instances.length||i){
+   <div class="context">
+    @if(inv.instances.length>1){
+     <select aria-label="切换服务实例" [ngModel]="i?.unit||''" [disabled]="busy()" (ngModelChange)="choose($event)">
+      @if(!i){<option value="" disabled>选择实例</option>}
+      @for(a of inv.instances;track a.unit){
+       <option [value]="a.unit" [disabled]="!a.supported">{{a.unit}} · {{a.supported?(a.managed?'已接管':'待接管'):'只读'}}</option>
+      }
+     </select>
+    }@else if(i){<span>{{i.unit}}</span>}
+    @if(i){
+     <span>内核 {{i.version}}</span>
+     @if(i.managed){<span [class.attention]="!i.checked">{{i.checked?'配置已校验':'配置待校验'}}</span>}
+    }
+   </div>
   }
-  @if(tab===0){
-   <div class="title"><h2>本机节点 · {{i.nodes.length}}</h2>
-   @if(i.managed){<button matButton="filled" [disabled]="busy()" (click)="edit()">＋ 新建节点</button>}</div>
-   @if(i.nodes.length&&i.managed){<p class="hint">本机服务状态仅供参考，外网未验证。请检查系统防火墙、云安全组和端口映射。</p>}
-   @for(n of i.nodes;track $index){
-    <section class="item">
-     <div class="line"><span class="dot" [class.muted]="n.disabled||!i.active||n.bound===false"></span><div>
-     <b>{{n.name}}</b><small>{{(n.protocol||"自定义").toUpperCase()}} · {{(n.security||n.network||'自定义').toUpperCase()}} · {{n.disabled?'已停用':!i.active?'服务停止':n.bound===true?'监听正常':n.bound===false?'未检测到监听':'已启用'}}</small></div></div>
-     <div><b>{{n.host||'未设置公网地址'}} · {{n.publicPort||n.port}}</b><small>监听 {{n.port}} @if(n.expiry){ · 证书到期 {{date(n.expiry)}} }</small></div>
-     @if(i.managed){
-      <div class="line">
-       @if(n.protocol==='vless'){
-        <button matButton="text" [disabled]="busy()||n.disabled" (click)="n.devices.length>1?devicePanel(n):share(n)">复制链接</button>
+  @if(!modal()){<ag-feedback [busy]="busy()" [error]="error()" [notice]="notice()" [label]="readingVersions?'正在读取官方版本':'正在处理 Xray'"/>}
+  @if(inv.external){<p class="tip">检测到独立内核或其他管理器。为避免重复安装，请先备份并移交配置，再以独立的 xray.service 运行，完成后点击刷新。</p>}
+  @if(inv.more){<p>仅展示前 32 个服务实例。</p>}
+  @for(a of inv.instances;track a.unit){
+   @if(!a.supported){<details class="tip"><summary>{{a.unit}} · 只读</summary>{{a.reason||'请核对服务用户和配置权限。'}} 请先保留原配置，确认没有其他管理器写入后再检测。</details>}
+  }
+  @if(i){
+   @if(!i.managed){
+    <section class="surface adopt">
+     <div class="row"><div class="badge"><xr-icon name="nodes"/></div><div>
+      <h2>发现已有 Xray 服务</h2><p>已读取 {{i.nodes.length}} 个节点。接管时会校验并备份配置，保留当前运行状态和连接凭据。</p>
+     </div></div>
+     <button matButton="filled" [disabled]="busy()" (click)="run('adopt',{},'已接管服务并保存原始快照')">接管现有服务</button>
+     <details><summary>查看内核与配置路径</summary><small>{{i.binary}}</small>@for(f of i.files;track f){<small>{{f}}</small>}</details>
+    </section>
+   }@else{
+    @if(i.renewError){<p class="alert">证书部署失败，请在服务设置中同步证书。<button matButton="text" (click)="switchTab(2)">查看设置</button></p>}
+    <div class="tabs" role="group" aria-label="Xray 管理项">
+     @for(t of tabs;track t.label;let k=$index){
+      <button matButton="text" [attr.aria-current]="tab===k?'page':null" (click)="switchTab(k)" [disabled]="busy()"><xr-icon [name]="t.icon"/>{{t.label}}</button>
+     }
+    </div>
+   }
+   @if(tab===0){
+    <section class="surface node-panel">
+     @if(i.nodes.length){
+      <div class="node-bar">
+       <h2>{{i.managed?'节点列表':'节点预览'}} <span class="count">{{i.nodes.length}}</span></h2>
+       <div class="search-group">
+        <label class="search"><xr-icon name="search"/><input type="search" aria-label="搜索节点" placeholder="搜索节点" title="按名称、协议、地址或端口搜索" [(ngModel)]="query"></label>
+        <select [(ngModel)]="filter" aria-label="筛选节点状态"><option value="all">全部状态</option><option value="on">已启用</option><option value="off">已停用</option></select>
+       </div>
+       @if(i.managed){<button matButton="filled" class="new" [disabled]="busy()" (click)="edit()"><xr-icon name="add"/>新建节点</button>}
+      </div>
+      <div class="node-grid" [class.readonly]="!i.managed">
+       <div class="node-row columns" aria-hidden="true"><span>节点 / 协议</span><span>连接地址</span><span>本机状态</span>@if(i.managed){<span>操作</span>}</div>
+       @for(n of rows;track n.id){
+        <section class="node-row" [attr.aria-label]="n.name">
+         <div class="node-name row">
+          <span class="badge" [class.reality]="n.security==='reality'" [class.tls]="n.security==='tls'"><xr-icon [name]="n.security==='tls'?'tls':n.security==='reality'?'reality':'nodes'"/></span>
+          <div><strong>{{n.name}}</strong><small>{{(n.protocol||'自定义').toUpperCase()}}@if(n.security&&n.security!=='none'){ · {{n.security.toUpperCase()}}}@if(n.network&&n.network!=='raw'&&n.network!=='tcp'){ · {{n.network.toUpperCase()}}}</small></div>
+         </div>
+         <div class="endpoint"><bdi>{{endpointText(n)}}</bdi>
+          <small>监听 {{n.port}}@if(n.expiry){ · 证书到期 {{date(n.expiry,true)}}}</small>
+         </div>
+         <div class="condition">
+          <span class="status" [class.quiet]="n.disabled||!i.active||n.bound===null" [class.warn]="!n.disabled&&i.active&&n.bound===false">{{n.disabled?'已停用':!i.active?'服务停止':n.bound===true?'监听正常':n.bound===false?'未监听':'已启用'}}</span>
+         </div>
+         @if(i.managed){
+          <div class="node-tools row">
+           @if(n.protocol==='vless'){
+            <button matButton="text" class="copy" [disabled]="busy()||n.disabled" (click)="shareNode(n)"><xr-icon name="link"/>复制链接</button>
+            <button matButton="text" class="square" aria-label="二维码" title="二维码" [disabled]="busy()||n.disabled" (click)="shareNode(n,true)"><xr-icon name="qr"/></button>
+           }
+           <button matButton="text" class="square" title="编辑节点" aria-label="编辑" [disabled]="busy()" (click)="edit(n)"><xr-icon name="edit"/></button>
+           <button matButton="text" class="square" title="更多操作" [disabled]="busy()" [matMenuTriggerFor]="moreMenu" [attr.aria-label]="n.name+' 更多操作'"><xr-icon name="more"/></button>
+           <mat-menu #moreMenu="matMenu">
+            @if(n.protocol==='vless'){
+             <button mat-menu-item (click)="devicePanel(n)">设备管理 · {{n.devices.length}}</button>
+             <button mat-menu-item (click)="edit(n,true)">克隆节点</button>
+            }
+            <button mat-menu-item (click)="run('toggle',{id:n.id},'节点状态已更新','更改「'+n.name+'」的状态将重载当前服务，其他节点可能短暂断线。')">{{n.disabled?'启用节点':'停用节点'}}</button>
+            <button mat-menu-item class="danger" (click)="run('delete',{id:n.id},'已删除节点','删除「'+n.name+'」及其设备凭据？当前服务可能短暂断线。')">删除节点</button>
+           </mat-menu>
+          </div>
+         }
+        </section>
+       }@empty{
+        <div class="empty"><h2>没有匹配的节点</h2><button matButton="text" (click)="clearFilters()">清除筛选</button></div>
        }
-       <button matButton="text" [disabled]="busy()" (click)="edit(n)">编辑</button>
-       <button matButton="outlined" [disabled]="busy()" [matMenuTriggerFor]="moreMenu" [attr.aria-label]="n.name+' 更多操作'">更多</button>
-       <mat-menu #moreMenu="matMenu">
-        @if(n.protocol==='vless'){
-         <button mat-menu-item (click)="devicePanel(n)">设备管理 · {{n.devices.length}}</button>
-         <button mat-menu-item [disabled]="n.disabled" (click)="n.devices.length>1?devicePanel(n):share(n,0,true)">二维码</button>
-         <button mat-menu-item (click)="edit(n,true)">克隆节点</button>
-        }
-        <button mat-menu-item (click)="run('toggle',{id:n.id},'节点状态已更新','切换节点状态会重新加载当前实例。')">{{n.disabled?'启用':'停用'}}</button>
-        <button mat-menu-item class="danger" (click)="run('delete',{id:n.id},'已删除节点','删除「'+n.name+'」及其设备凭据？实例可能短暂断线。')">删除节点</button>
-       </mat-menu>
+      </div>
+      <div class="footnote"><xr-icon name="info"/>监听状态仅反映本机，外网连接请用客户端验证。</div>
+     }@else{
+      <div class="empty">
+       <svg viewBox="0 0 160 88" width="160" height="88" aria-hidden="true">
+        <ellipse cx="80" cy="45" rx="71" ry="39" fill="var(--soft)"/>
+        <path d="M29 57 78 26l50 31M80 28v40" fill="none" stroke="var(--accent)" stroke-width="2.5" stroke-dasharray="5 4"/>
+        <rect x="61" y="7" width="38" height="38" rx="12" fill="#3478ed"/>
+        <path d="M71 20h18m-18 6h18m-18 6h9" stroke="white" stroke-width="3" stroke-linecap="round"/>
+        <circle cx="29" cy="57" r="10" fill="#19a979"/><circle cx="80" cy="68" r="10" fill="#f9ab00"/><circle cx="128" cy="57" r="10" fill="#9466ed"/>
+       </svg>
+       <h2>{{i.managed?'创建第一个节点':'此服务暂无节点'}}</h2>
+       <p>{{i.managed?'选择 REALITY 或 TLS，保存后自动启动服务。':'接管后即可在这里创建节点。'}}</p>
+       @if(i.managed){<button matButton="filled" [disabled]="busy()" (click)="edit()"><xr-icon name="add"/>新建节点</button>}
       </div>
      }
     </section>
-   }@empty{<section class="empty"><h2>还没有节点</h2><p>选择 REALITY 或 TLS 模板，保存首个节点后将自动启动服务。</p></section>}
-  }
-  @if(tab===2&&i.managed){
-   <section class="item"><div><b>开机启动</b><small>{{i.boot?'已开启':'已关闭'}}</small></div>
-    <button matButton="outlined" [disabled]="busy()" (click)="run('boot',{on:!i.boot})">{{i.boot?'关闭':'开启'}}</button></section>
-   <section class="item"><div><b>配置与证书</b>@for(f of i.files;track f){<small>{{f}}</small>}</div>
-   <button matButton="outlined" [disabled]="busy()" (click)="run('validate',{},'当前配置已通过内核校验')">校验配置</button>
-   <button matButton="outlined" [disabled]="busy()" (click)="run('sync',{},'证书已同步','证书变化时会重启当前实例。')">同步证书</button></section>
-   <section class="item"><div><b>配置与内核回退</b><small>手动备份会覆盖上一份手动快照。</small></div>
-    <div class="line"><button matButton="text" [disabled]="busy()" (click)="run('backup',{},'快照已保存')">立即备份</button>
-    <select aria-label="恢复快照" [(ngModel)]="slot">@for(x of i.restore;track x){<option [value]="x">{{labels[x]}}</option>}</select>
-    <button matButton="outlined" [disabled]="busy()||!slot" (click)="run('restore',{slot},'已恢复快照','覆盖当前配置与内核选择？恢复后部分链接可能失效。')">恢复</button></div>
-   </section>
-   <section class="item"><b>最近 60 条服务事件 · 已脱敏</b><button matButton="text" [disabled]="busy()" (click)="history()">读取日志</button></section>
-   @if(logs.length){<div class="log">@for(l of logs;track $index){<p>{{date(l.time)}} · {{l.message}}</p>}</div>}
-   <section class="item"><b>解除管理</b>
-    <div class="line">
-     <button matButton="outlined" [disabled]="busy()" (click)="run('detach',{},'已解除接管','服务和配置将保留，插件将停止管理证书同步。')">解除接管</button>
-     @if(i.owned){
-      <button matButton="text" class="danger" [disabled]="busy()||i.active" (click)="run('uninstall',{confirm:i.unit},'已卸载','移除面板安装的内核和服务，保留配置文件。')">卸载内核</button>
-      <button matButton="text" class="danger" [disabled]="busy()||i.active" (click)="run('purge',{confirm:i.unit},'已清除','移除内核、实例配置与备份，无法撤销。')">卸载并清除</button>
-     }
-    </div>
-   </section>
-   @if(i.active&&i.owned){<small>如需卸载，请先停止服务。</small>}
-  }
- }
- @if(tab===1&&(!inv.instances.length&&!inv.external||current()?.managed)){
-  <section class="panel">
-   <div class="title"><h2>官方内核 · Linux {{inv.arch}}</h2><button matButton="outlined" [disabled]="busy()" (click)="check()">检查更新</button></div>
-   @if(current();as i){
-    <p class="path">{{i.binary}}</p>
-    @if(i.previousBinary){<p class="path">上次内核 · {{i.previousBinary}} <button matButton="text" [disabled]="busy()||i.pinned" (click)="run('restore',{slot:'version'},'已恢复上次内核与配置','恢复上次内核与配套配置？所有节点可能短暂断线。')">回退</button></p>}
-    <div class="line"><button matButton="text" [disabled]="busy()" (click)="run('pin',{on:!i.pinned})">{{i.pinned?'解除版本锁定':'锁定当前版本'}}</button>
-     @if(i.external){<small>切换后由 ArmGuard 管理内核版本，原文件仍保留。</small>}</div>
-   }@else{<p>未发现现有安装。选择官方版本后即可安装，无需 Docker。</p>}
-   <p>来源为 <a href="https://github.com/XTLS/Xray-core/releases" target="_blank" rel="noopener noreferrer">XTLS/Xray-core</a>，安装前校验官方摘要。</p>
-   @if(versions.length){
-    <mat-checkbox [(ngModel)]="preview" (ngModelChange)="pickVersion()">显示预发布版本</mat-checkbox>
-    <div class="line">
-     <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>可用版本</mat-label>
-      <mat-select [(ngModel)]="version">@for(r of choices;track r.version){<mat-option [value]="r.version">{{r.version}} · {{r.date.slice(0,10)}} {{r.preview?'预发布':''}}</mat-option>}</mat-select>
-     </mat-form-field>
-     <button matButton="filled" [disabled]="busy()||!version||current()?.pinned" (click)="install()">{{current()?'切换版本':'安装 Xray'}}</button>
-    </div>
-    <div class="line"><button matButton="text" (click)="check(page-1)" [disabled]="busy()||page<=1">上一页</button>
-     第 {{page}} 页<button matButton="text" (click)="check(page+1)" [disabled]="busy()||!more">更早版本</button></div>
    }
-  </section>
- }
-}
-
-@if(modal();as mode){
- <ng-template [agDialog]="mode==='edit'?'节点设置':mode==='devices'?'设备管理':'分享节点'" width="670px" [pending]="busy()" (dismissed)="close()">
-  <article class="editor">
-   <h2>{{mode==='edit'?(creating?'新建节点':'编辑节点'):mode==='devices'?'设备管理':'分享节点'}}</h2>
-   <ag-feedback [busy]="busy()" [error]="error()" [notice]="notice()" label="正在处理"/>
-   @if(mode==='edit'){
-    <fieldset [disabled]="busy()">
-     <small>请填写可直连本机的公网 IP 或域名，避免使用经过 CDN 的面板地址。</small>
-     <div class="grid">
-      <label>节点名称<input [(ngModel)]="draft.name" maxlength="64"></label>
-      <label>客户端连接地址<input [(ngModel)]="draft.host" placeholder="服务器公网域名或 IP"></label>
-      <label>监听端口<input type="number" [(ngModel)]="draft.port" [readOnly]="custom&&!draft.clone" min="1" max="65535"></label>
-      <label>公网映射端口<input type="number" [(ngModel)]="draft.publicPort" placeholder="默认同监听端口"></label>
+   @if(tab===2&&i.managed){
+    <section class="surface preferences">
+     <div class="setting">
+      <div><h2>开机启动</h2><small>服务器重启时{{i.boot?'自动启动':'不会自动启动'}}此实例。</small></div>
+      <button matButton="outlined" [disabled]="busy()" (click)="run('boot',{on:!i.boot})">{{i.boot?'关闭开机启动':'开启开机启动'}}</button>
      </div>
-     @if(!onlyRaw){<mat-checkbox [(ngModel)]="custom">直接编辑入站 JSON</mat-checkbox>}
+     <div class="setting">
+      <div><h2>配置与证书</h2><small>运行用户 {{i.user}}</small>@for(f of i.files;track f){<small>{{f}}</small>}</div>
+      <div class="row"><button matButton="text" [disabled]="busy()" (click)="run('validate',{},'当前配置已通过内核校验')">校验配置</button>
+      <button matButton="outlined" [disabled]="busy()" (click)="run('sync',{},'证书已同步','证书发生变化时会重启当前服务。')">同步证书</button></div>
+     </div>
+     <div class="setting">
+      <div><h2>备份与恢复</h2><small>手动备份会覆盖上一份手动快照。</small></div>
+      <div class="row"><button matButton="text" [disabled]="busy()" (click)="run('backup',{},'快照已保存')">立即备份</button>
+      @if(i.restore.length){
+       <select aria-label="恢复快照" [(ngModel)]="slot">@for(x of i.restore;track x){<option [value]="x">{{labels[x]}}</option>}</select>
+       <button matButton="outlined" [disabled]="busy()||!slot" (click)="run('restore',{slot},'已恢复快照','恢复「'+labels[slot]+'」的配置和内核？部分链接可能失效。')">恢复</button>
+      }</div>
+     </div>
+     <div class="setting">
+      <div><h2>服务日志</h2><small>最近 60 条事件，已隐藏敏感信息。</small></div>
+      <button matButton="outlined" [disabled]="busy()" (click)="history()">{{logs.length?'刷新日志':'读取日志'}}</button>
+     </div>
+     @if(logs.length){<div class="log">@for(l of logs;track $index){<p>{{date(l.time)}} · {{l.message}}</p>}</div>}
+    </section>
+    <details class="surface removal">
+     <summary>解除接管{{i.owned?'与卸载':''}}</summary>
+     <p>解除接管会保留服务与配置，停止由面板同步证书。@if(i.active&&i.owned){卸载前请先停止服务。}</p>
+     <div class="row">
+      <button matButton="outlined" [disabled]="busy()" (click)="run('detach',{},'已解除接管','保留服务和配置，停止由面板同步证书。确定解除接管？')">解除接管</button>
+      @if(i.owned){
+       <button matButton="text" class="danger" [disabled]="busy()||i.active" (click)="run('uninstall',{confirm:i.unit},'已卸载','移除面板安装的内核和服务，保留配置文件。')">卸载内核</button>
+       <button matButton="text" class="danger" [disabled]="busy()||i.active" (click)="run('purge',{confirm:i.unit},'已清除','移除内核、实例配置与备份，无法撤销。')">卸载并清除</button>
+      }
+     </div>
+    </details>
+   }
+  }
+  @if(tab===1&&(!inv.instances.length&&!inv.external||i?.managed)){
+   <section class="surface versions">
+    <div class="setting">
+     <div class="row"><div class="badge"><xr-icon name="core"/></div>
+      <div><h2>{{i?'当前内核 '+i.version:'安装 Xray 内核'}}</h2>
+       <small>Linux · {{arch}} · <a href="https://github.com/XTLS/Xray-core/releases" target="_blank" rel="noopener noreferrer">XTLS/Xray-core 官方发布 ↗</a></small>
+      </div>
+     </div>
+     <button matButton="outlined" [disabled]="busy()" (click)="check()"><xr-icon name="refresh"/>{{readingVersions?'正在读取版本':'检查更新'}}</button>
+    </div>
+    <div class="version-picker">
+     @if(!i){<p>未检测到现有安装。选择内核版本，安装后创建第一个节点即可启动。</p>}
+     @if(i?.pinned){<p class="tip">内核版本已锁定，请先解除锁定再切换版本。</p>}
+     @if(releaseLoaded){
+      <div class="row choice">
+       @if(choices.length){
+        <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>可用版本</mat-label>
+         <mat-select [(ngModel)]="version" [disabled]="busy()">@for(r of choices;track r.version){<mat-option [value]="r.version">{{r.version}} · {{r.date.slice(0,10)}} {{r.preview?'预发布':''}}{{installed(r.version)?' 当前版本':''}}</mat-option>}</mat-select>
+        </mat-form-field>
+        @if(installed(version)){
+         <button matButton="text" [disabled]="busy()||i?.pinned" (click)="install()">重新安装</button>
+        }@else{
+         <button matButton="filled" [disabled]="busy()||!version||i?.pinned" (click)="install()">{{intent}}</button>
+        }
+       }@else{<p>本页没有匹配版本，请切换页码或显示预发布版本。</p>}
+      </div>
+      <div class="paging">
+       <mat-checkbox [(ngModel)]="preview" (ngModelChange)="pickVersion()" [disabled]="busy()">显示预发布版本</mat-checkbox>
+       <div class="row"><button matButton="text" (click)="check(page-1)" [disabled]="busy()||page<=1">上一页</button>
+        <small>第 {{page}} 页</small><button matButton="text" (click)="check(page+1)" [disabled]="busy()||!more||page>=100">更早版本</button></div>
+      </div>
+      <small>安装前自动校验官方摘要。@if(i?.external){切换后由面板管理内核版本，原文件仍保留。}</small>
+     }@else if(!readingVersions){<p>暂未获取版本列表，点击「检查更新」重试。</p>}
+    </div>
+    @if(i){
+     <div class="setting"><div><h2>版本锁定</h2><small>{{i.binary}}</small></div>
+      <button matButton="outlined" [disabled]="busy()" (click)="run('pin',{on:!i.pinned})">{{i.pinned?'解除版本锁定':'锁定当前版本'}}</button>
+     </div>
+     @if(i.previousBinary){
+      <div class="setting"><div><h2>上次使用的内核</h2><small>{{i.previousBinary}}</small></div>
+       <button matButton="outlined" [disabled]="busy()||i.pinned" (click)="run('restore',{slot:'version'},'已恢复上次内核与配置','恢复上次内核与配套配置？所有节点可能短暂断线。')">回退内核</button>
+      </div>
+     }
+    }
+   </section>
+  }
+ </div>
+}
+@if(modal();as mode){
+ @let title=mode==='edit'?(draft.clone?'克隆节点':creating?'新建节点':'编辑节点'):mode==='devices'?(picking?'选择设备':'设备管理'):'分享节点';
+ <ng-template [agDialog]="title" [width]="mode==='edit'?'690px':'540px'" [pending]="busy()" (dismissed)="close()">
+  <article class="editor">
+   <h2><ag-dialog-icon [kind]="mode==='edit'?'website':mode==='devices'?'box':'security'"/>{{title}}
+    <button matButton="text" class="square" aria-label="关闭对话框" [disabled]="busy()" (click)="close()"><xr-icon name="close"/></button>
+   </h2>
+   @if(mode==='edit'){
+    <fieldset [disabled]="busy()&&!probing">
+     @if(!onlyRaw){
+      <div class="templates" aria-label="协议模板">
+       <button [disabled]="busy()" [attr.aria-pressed]="!custom&&draft.security==='reality'" (click)="custom=false;protocol('reality')">
+        <xr-icon name="reality"/><span>VLESS + REALITY<small>使用目标站点，无需证书</small></span>
+       </button>
+       <button [disabled]="busy()" [attr.aria-pressed]="!custom&&draft.security==='tls'" (click)="custom=false;protocol('tls')">
+        <xr-icon name="tls"/><span>VLESS + TLS<small>使用域名与证书</small></span>
+       </button>
+      </div>
+     }
+     <div class="group">
+      <div class="pair">
+       <label>节点名称<input [(ngModel)]="draft.name" maxlength="64" placeholder="例如，个人电脑"></label>
+       @if(!custom||draft.clone){<label>监听端口<input type="number" [(ngModel)]="draft.port" min="1" max="65535" placeholder="1 – 65535"></label>}
+      </div>
+      <label>客户端连接地址<input [(ngModel)]="draft.host" placeholder="服务器公网域名或 IP"></label>
+      <small>请填写客户端能直连的地址，避免使用经过 CDN 的域名。</small>
+     </div>
      @if(custom){
       <label>分享链接中的 TLS 服务器名称<input [(ngModel)]="draft.sni" placeholder="留空时使用入站服务器名或连接地址"></label>
       <p>输入单个入站对象。端口以 JSON 为准，克隆时使用上方新端口。保留 __KEEP_SECRET__ 可沿用原密钥。</p>
-      <textarea aria-label="高级入站 JSON" class="code" rows="14" spellcheck="false" autocomplete="off" [(ngModel)]="raw" placeholder='{"tag":"in-1","protocol":"vless","port":443,...}'></textarea>
+      <textarea aria-label="高级入站 JSON" class="code" rows="12" spellcheck="false" autocomplete="off" [(ngModel)]="raw" placeholder='{"tag":"in-1","protocol":"vless","port":443,...}'></textarea>
      }@else{
-      <nav aria-label="协议模板">
-       <button matButton="text" [attr.aria-pressed]="draft.security==='reality'" (click)="protocol('reality')">VLESS + REALITY</button>
-       <button matButton="text" [attr.aria-pressed]="draft.security==='tls'" (click)="protocol('tls')">VLESS + TLS</button>
-      </nav>
+      <div class="group">
       @if(draft.security==='reality'){
-       <div class="line"><label>目标域名<input [(ngModel)]="draft.dest" (ngModelChange)="draft.sni=$event" placeholder="授权的 HTTPS 站点"></label>
-        <button matButton="outlined" (click)="probe()">重新检测</button></div>
-       @for(t of targets;track t.name){<button matButton="text" (click)="target(t.name)">{{t.name}} · {{t.ms}} ms · TLS 1.3 / H2</button>}
-       <details [open]="!targets.length&&!draft.dest"><summary>自动选择候选域名</summary>
-        <p>优先检查已保存的候选、本机托管网站和当前实例已有的目标。仅填写允许使用的域名，每行一个，最多四个。点击重新检测保存并比较握手耗时。</p>
-        <textarea rows="3" aria-label="候选域名" [(ngModel)]="candidates"></textarea></details>
-       <small>验证未通过的连接可能转发到目标站点，请留意额外流量。</small>
+       <div class="input-action">
+        <label>目标域名<input [(ngModel)]="draft.dest" (ngModelChange)="draft.sni=$event" placeholder="授权的 HTTPS 站点"></label>
+        <button matButton="outlined" [disabled]="busy()" (click)="probe()">{{probing?'检测中…':'自动选择'}}</button>
+       </div>
+       @if(probing){<small>正在检查候选站点，可先填写连接信息。</small>}
+       @else if(targets.length){
+        <div class="targets row">@for(t of targets;track t.name){
+         <button matButton="text" [attr.aria-pressed]="draft.dest===t.name" (click)="target(t.name)">
+          @if(draft.dest===t.name){<xr-icon name="check"/>}{{t.name}} · {{t.ms}} ms
+         </button>
+        }</div>
+       }@else{<small>请填写自有或获准使用的 HTTPS 域名，也可在下方添加候选域名。</small>}
+       <details><summary>自动选择候选域名</summary>
+        <p>每行一个，最多四个。系统还会检查已托管的网站和已有目标，按 TLS 1.3、H2 和握手耗时筛选。未通过验证的连接可能转发到目标站点。</p>
+        <textarea [disabled]="busy()" rows="3" aria-label="候选域名" [(ngModel)]="candidates"></textarea>
+        <button matButton="outlined" [disabled]="busy()" (click)="probe(true)">保存并检测</button>
+       </details>
       }@else{
-       <div class="line"><label>证书域名或 IP<input [(ngModel)]="draft.sni" (ngModelChange)="draft.cert='';certs=[]"></label>
+       <div class="input-action"><label>证书域名或 IP<input [(ngModel)]="draft.sni" (ngModelChange)="draft.cert='';certs=[];webroot=false"></label>
         <button matButton="outlined" [disabled]="!draft.sni" (click)="certAction('certs')">匹配证书</button></div>
        <label>证书来源<select [(ngModel)]="certMode">
         <option value="existing">已有证书</option><option value="issue">申请证书</option><option value="self">生成自签证书</option><option value="import">导入 PEM</option>
@@ -187,7 +302,11 @@
         <button matButton="outlined" [disabled]="!draft.sni||certMode==='issue'&&!agree" (click)="certAction(certMode)">{{certMode==='issue'?'申请证书':certMode==='import'?'导入证书':'生成自签证书'}}</button>
        }
       }
-      <details><summary>高级参数</summary>
+      </div>
+     }
+     <details class="advanced"><summary>高级参数</summary>
+      <label>公网映射端口<input type="number" min="1" max="65535" [(ngModel)]="draft.publicPort" placeholder="默认同监听端口"></label>
+      @if(!custom){
        <div class="grid">
         <label>监听地址<input [(ngModel)]="draft.listen"></label>
         <label>首个设备 UUID<input [(ngModel)]="draft.uuid" placeholder="留空自动生成" [readOnly]="draft.clone"></label>
@@ -199,32 +318,47 @@
         }@else{<label>ALPN<input [(ngModel)]="draft.alpn" placeholder="h2,http/1.1"></label>}
        </div>
        <mat-checkbox [(ngModel)]="draft.vision">启用 Vision</mat-checkbox>
-      </details>
-     }
+      }
+
+      @if(!onlyRaw){<mat-checkbox [disabled]="busy()" [(ngModel)]="custom">直接编辑入站 JSON</mat-checkbox>}
+     </details>
     </fieldset>
    }@else if(mode==='devices'&&selected){
+    <p>{{selected.name}} · {{picking?'每台设备使用独立链接，请选择要分享的设备。':'每台设备使用独立凭据，可单独重置或撤销。'}}</p>
     @for(label of selected.devices;track $index;let k=$index){
-     <div class="item"><b>{{label}}</b><div class="line">
-      <button matButton="text" [disabled]="busy()||selected.disabled" (click)="share(selected,k)">复制链接</button>
-      <button matButton="text" [disabled]="busy()||selected.disabled" (click)="share(selected,k,true)">二维码</button>
-      <button matButton="text" [disabled]="busy()" (click)="device('reset',k)">重置</button>
-      <button matButton="text" class="danger" [disabled]="busy()||selected.devices.length<2" (click)="device('remove',k)">撤销</button>
-     </div></div>
+     <div class="device">
+      <strong><xr-icon name="device"/>{{label}}</strong>
+      <div class="row">
+       @if(picking!=='qr'){<button matButton="text" [disabled]="busy()||selected.disabled" (click)="share(selected,k)">复制链接</button>}
+       @if(picking!=='link'){<button matButton="text" [disabled]="busy()||selected.disabled" (click)="share(selected,k,true)">二维码</button>}
+       @if(!picking){
+        <button matButton="text" [disabled]="busy()" (click)="device('reset',k)">重置</button>
+        <button matButton="text" class="danger" [disabled]="busy()||selected.devices.length<2" (click)="device('remove',k)">撤销</button>
+       }
+      </div>
+     </div>
     }
-    <div class="line"><input [(ngModel)]="deviceName" placeholder="设备名称" aria-label="设备名称"><button matButton="outlined" [disabled]="busy()||!deviceName.trim()" (click)="device('add')">添加设备</button></div>
+    @if(!picking){<div class="input-action"><label>设备名称<input [(ngModel)]="deviceName" placeholder="例如，手机"></label><button matButton="outlined" [disabled]="busy()||!deviceName.trim()" (click)="device('add')">添加设备</button></div>}
    }@else if(mode==='share'&&selected){
-    <p>链接与二维码包含访问凭据，请妥善保管。</p>
+    <strong>{{selected.name}} · {{selected.devices[client]}}</strong>
     @if(link){
      @if(qr){<img [src]="qr" alt="节点二维码" width="280" height="280">}
-     <textarea aria-label="节点链接" readonly rows="5" (click)="box.select()" #box [value]="link"></textarea>
+     <p>链接与二维码包含访问凭据，请妥善保管。</p>
+     <textarea aria-label="节点链接" readonly rows="4" (click)="box.select()" #box [value]="link"></textarea>
     }@else{
-     <label>请输入客户端可连接的入口<input [(ngModel)]="address"></label>
-     <div class="line"><button matButton="filled" [disabled]="!address||busy()" (click)="share(selected,client,false,true)">复制链接</button>
-     <button matButton="outlined" [disabled]="!address||busy()" (click)="share(selected,client,true,true)">生成二维码</button></div>
+     <label>客户端连接地址<input [(ngModel)]="address" placeholder="服务器公网域名或 IP"></label>
+     <small>仅用于本次分享。要保存该地址，请编辑节点。</small>
     }
    }
-   <footer><button matButton="text" [disabled]="busy()" (click)="close()">{{mode==='edit'?'取消':'关闭'}}</button>
-   @if(mode==='edit'){<button matButton="filled" [disabled]="busy()||!draft.name.trim()||!draft.host" (click)="save()">{{creating?'创建并启动':'保存配置'}}</button>}</footer>
+   <footer class="controls">
+    <ag-feedback [busy]="busy()" [error]="error()" [notice]="notice()" label="正在处理"/>
+    <button matButton="text" [disabled]="busy()" (click)="close()">{{mode==='edit'?'取消':'关闭'}}</button>
+    @if(mode==='edit'){<button matButton="filled" [disabled]="busy()" (click)="save()">{{draft.clone?'克隆并启动':creating?'创建并启动':'保存配置'}}</button>}
+    @if(mode==='share'&&selected){
+     @if(link){<button matButton="filled" (click)="copyVisible()">复制链接</button>}
+     @else{<button matButton="filled" [disabled]="!address.trim()||busy()" (click)="share(selected,client,picking==='qr',true)">{{picking==='qr'?'生成二维码':'复制链接'}}</button>}
+    }
+   </footer>
   </article>
  </ng-template>
 }
