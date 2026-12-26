@@ -11,8 +11,7 @@
     </mat-form-field>
   </div>
  }
- @if(notice()){<p class="notice" role="status">{{notice()}}</p>}
- @if(error()&&!editing()){<p class="alert" role="alert">{{error()}}</p>}
+ <ag-feedback [busy]="busy()" [error]="editing()?'':error()" [notice]="notice()" label="处理备份计划"/>
  @for(p of visible;track p.id){
   <div class="plan">
    <div><b>{{p.name||'面板数据库'}}</b><small>{{engines[p.engine]}} · #{{p.id}} · {{p.offsite?'本地 + 加密异地':'仅本地'}}</small>

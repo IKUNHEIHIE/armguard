@@ -1,4 +1,4 @@
-import {Component,Input,OnInit,computed,inject,signal} from '@angular/core'
+import {Component,Input,OnInit,ViewChild,computed,inject,signal} from '@angular/core'
 import {FormsModule} from '@angular/forms'
 import {MatButtonModule} from '@angular/material/button'
 import {MatCheckboxModule} from '@angular/material/checkbox'
@@ -44,6 +44,8 @@ interface ForwardForm{
 export class HostSecurity implements OnInit{
   @Input({required:true}) api!:<T>(path:string,method?:string,body?:unknown)=>Promise<T>
   private dialogs=inject(Dialogs)
+  @ViewChild(SshSettings) sshSettings?:SshSettings
+  get switchingDisabled(){return this.busy()||!!this.sshSettings?.busy()}
 
   private readonly state=new OperationState()
   readonly busy=this.state.busy
@@ -90,7 +92,7 @@ export class HostSecurity implements OnInit{
   ngOnInit(){void this.loadFirewall()}
 
   switchSection(next:'firewall'|'ssh'){
-    if(this.busy() || this.section()===next)return
+    if(this.switchingDisabled || this.section()===next)return
     this.section.set(next)
     this.error.set('')
     this.notice.set('')

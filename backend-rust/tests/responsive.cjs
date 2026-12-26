@@ -29,7 +29,7 @@ async function run(){
     await click('退出')
     assert.deepEqual(faults,[])
     assert.deepEqual(overflow,[])
-    console.log('PASS 14 pages at 320, 360, 768, 1024 and 1280 px, including drawer transitions')
+    console.log('PASS 13 pages at 320, 360, 768, 1024 and 1280 px, including drawer transitions')
   }finally{await browser.close()}
 }
 run().catch(e=>{console.error(e);process.exitCode=1})

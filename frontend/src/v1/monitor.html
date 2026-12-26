@@ -1,9 +1,7 @@
 <div class="title"><h1>监控与告警</h1><div class="inline toolbar">
   @for(h of [1,24,168];track h){<button matButton="outlined" [class.selected]="hours===h" [attr.aria-pressed]="hours===h" [disabled]="!!pending()||busy()" (click)="refresh(h,true)">{{h===1?'近 1 小时':h===24?'近 24 小时':'近 7 天'}}</button>}
 </div></div>
-@if(error()){<p class="alert" role="alert">{{error()}}</p>}
-@if(notice()){<p class="notice" role="status">{{notice()}}</p>}
-@if(pending()||(!data()&&!error())){<mat-progress-bar mode="indeterminate" aria-label="读取监控历史"/>}
+<ag-feedback [busy]="busy()||!!pending()||(!data()&&!error())" [error]="error()" [notice]="notice()" [label]="busy()?'正在保存告警规则':'读取监控历史'"/>
 @if(data();as d){
  @let g=graph();
  @let c=cursor();

@@ -1,3 +1,4 @@
+import {Feedback} from './feedback'
 import {DialogIcon} from './dialogs'
 import {EmptyState} from './empty-state'
 import {Backups} from './backups'
@@ -38,7 +39,7 @@ import {routes,paths,pageAt,type Tab} from './routes'
 import {HostFiles} from './host'
 import {HostSecurity} from './host-security'
 @Component({
-  selector:'ag-console', standalone:true, imports:[TaskCenter,DialogIcon,EmptyState,HostFiles,HostSecurity,Backups,Monitor,Notifications,PanelSettings,Store,FormsModule, DatePipe, TerminalView, Websites, Resources, MatCardModule, MatButtonModule, Schedules, MatToolbarModule, MatSidenavModule, MatFormFieldModule, MatInputModule, MatProgressBarModule, PanelDialog, Records],
+  selector:'ag-console', standalone:true, imports:[Feedback,TaskCenter,DialogIcon,EmptyState,HostFiles,HostSecurity,Backups,Monitor,Notifications,PanelSettings,Store,FormsModule, DatePipe, TerminalView, Websites, Resources, MatCardModule, MatButtonModule, Schedules, MatToolbarModule, MatSidenavModule, MatFormFieldModule, MatInputModule, MatProgressBarModule, PanelDialog, Records],
   templateUrl:'./console.html'
 })
 class Console implements OnDestroy {

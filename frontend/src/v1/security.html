@@ -293,7 +293,7 @@
             <input matInput required name="factorCode" inputmode="numeric" maxlength="6" autocomplete="one-time-code" [(ngModel)]="otp">
           </mat-form-field>
         }
-        @if(error()){<p class="alert">{{error()}}</p>}
+        @if(error()){<p class="alert" role="alert">{{error()}}</p>}
         <div class="controls">
           <button type="button" matButton="outlined" [disabled]="busy()" (click)="closeFactor()">取消</button>
           <button matButton="filled" [disabled]="busy()||(mode!=='confirm'&&!passphrase)||(mode!=='begin'&&otp.length!==6)">

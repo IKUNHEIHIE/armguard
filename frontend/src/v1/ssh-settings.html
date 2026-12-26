@@ -294,7 +294,7 @@
         <mat-label>白名单 IP / 网段 (ignoreip)</mat-label>
         <input matInput name="ignoreip" [(ngModel)]="cfg.ignoreip" placeholder="多个用空格分隔，例如 127.0.0.1/8 ::1 1.2.3.4">
       </mat-form-field>
-      @if(error()){<p class="alert">{{error()}}</p>}
+      @if(error()){<p class="alert" role="alert">{{error()}}</p>}
       <div class="controls">
         <button matButton="outlined" type="button" [disabled]="busy()" (click)="f2bConfigModal.set(null)">取消</button>
         <button matButton="filled" [disabled]="busy()">保存并重启 Fail2ban</button>
@@ -358,7 +358,7 @@
         <mat-label>添加新公钥（粘贴 ssh-ed25519 / ssh-rsa 一整行）</mat-label>
         <textarea matInput rows="3" [(ngModel)]="km.draft" placeholder="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAA... user@host"></textarea>
       </mat-form-field>
-      @if(error()){<p class="alert">{{error()}}</p>}
+      @if(error()){<p class="alert" role="alert">{{error()}}</p>}
       <div class="controls">
         <button matButton="outlined" (click)="accountKeysModal.set(null)">关闭</button>
         <button matButton="filled" [disabled]="busy()||!km.draft.trim()" (click)="addAccountKey()">添加公钥</button>
@@ -381,7 +381,7 @@
       </mat-form-field>
       @let st = passwordStrength(pm.password);
       <span class="strength-tag" [attr.data-level]="st.level">{{st.text}}</span>
-      @if(error()){<p class="alert">{{error()}}</p>}
+      @if(error()){<p class="alert" role="alert">{{error()}}</p>}
       <div class="controls">
         <button matButton="outlined" type="button" [disabled]="busy()" (click)="accountPwdModal.set(null)">取消</button>
         <button matButton="filled" [disabled]="busy()||pm.password.length<8">确认重置</button>

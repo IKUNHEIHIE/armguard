@@ -76,7 +76,7 @@
     <p>@if(c.remote){将校验异地文件。}只创建新目标，不覆盖已有数据。{{c.engine==='site'?'新站点初始为停用状态，需另行申请证书。':''}}</p>
     <mat-form-field appearance="outline"><mat-label>{{c.engine==='site'?'新域名':'新名称'}}</mat-label><input matInput required name="target" [(ngModel)]="target" autocomplete="off"></mat-form-field>
     @if(target&&!validTarget){<p class="alert">目标已存在或名称格式不符合要求。</p>}
-    @if(error()){<p class="alert">{{error()}}</p>}
+    @if(error()){<p class="alert" role="alert">{{error()}}</p>}
     <div class="controls"><button matButton="outlined" type="button" (click)="close()" [disabled]="busy()">取消</button><button matButton="filled" [disabled]="busy()||!validTarget">{{c.remote?'确认迁移':'确认恢复'}}</button></div>
    </form>
   }

@@ -45,8 +45,7 @@
 </mat-toolbar>
 @if(busy()&&user()){<mat-progress-bar mode="indeterminate" class="loading" aria-label="正在处理"/>}
 <main>
-@if(user()&&error()){<p class="alert" role="alert">{{error()}}</p>}
-@if(message()){<p class="notice" role="status">{{message()}}</p>}
+<ag-feedback [error]="user()?error():''" [notice]="message()"/>
 @if(!user()){
   <div class="signin">
     <div class="intro"><div class="brand"><img width="37" height="40" src="favicon.svg" alt="">ArmGuard</div>
@@ -239,7 +238,7 @@
         </section>
       }}
     }
-    @case('终端'){@defer (on immediate){<ag-terminal [token]="token"></ag-terminal>}@error{<p class="alert">页面加载失败，请刷新后重试。</p>}}
+    @case('终端'){@defer (on immediate){<ag-terminal [token]="token"></ag-terminal>}@error{<p class="alert" role="alert">页面加载失败，请刷新后重试。</p>}}
     @case('文件'){
       <div class="title file-title">
         <h1>文件管理</h1>
@@ -364,17 +363,17 @@
           @else{<mat-form-field appearance="outline"><mat-label>目标路径</mat-label><input matInput name="destination" [(ngModel)]="op.target" [required]="!op.paths||op.action!=='move'" autocomplete="off"></mat-form-field>
             @if(op.paths&&op.action==='move'){<p>输入已有目录的相对路径，留空移动到根目录。同名文件不会被覆盖。</p>}
             @else{<p>相对于工作区根目录。上级目录需已存在。{{op.paths?'ZIP 最多 1024 项，总大小上限 64 MiB。':''}}</p>}}
-          @if(error()){<p class="alert">{{error()}}</p>}
+          @if(error()){<p class="alert" role="alert">{{error()}}</p>}
           <div class="controls"><button matButton="outlined" type="button" [disabled]="busy()" (click)="dialog.set(null);error.set('')">取消</button>
           <button matButton="filled" [class.destructive]="op.action==='trash'" [disabled]="busy()||(op.action!=='trash'&&!(op.paths&&op.action==='move')&&!op.target)">确认</button></div>
         </form></ng-template>
       }
     }
     }
-    @case('网站'){@defer (on immediate){<ag-websites (backups)="openTasks('backups')" (files)="open('文件',null,$event)" (configure)="openStore('web')" [publishDirectory]="workspaceSource" [bindPort]="bindPort" [api]="webApi" [source]="revision&&!dirty?content:''"></ag-websites>}@error{<p class="alert">页面加载失败，请刷新后重试。</p>}}
-    @case('应用商店'){@defer (on immediate){<ag-store [focusModule]="moduleTarget" [api]="webApi"/>}@error{<p class="alert">页面加载失败，请刷新后重试。</p>}}
-    @case('Docker'){@defer (on immediate){<ag-resources (bindPort)="open('网站',$event)" (configure)="openStore('docker')" [api]="webApi" [docker]="true" [token]="token"></ag-resources>}@error{<p class="alert">页面加载失败，请刷新后重试。</p>}}
-    @case('数据库'){@defer (on immediate){<ag-resources (configure)="openStore($event)" [api]="webApi" [request]="hostRequest" [importPath]="workspaceSource"></ag-resources>}@error{<p class="alert">页面加载失败，请刷新后重试。</p>}}
+    @case('网站'){@defer (on immediate){<ag-websites (backups)="openTasks('backups')" (files)="open('文件',null,$event)" (configure)="openStore('web')" [publishDirectory]="workspaceSource" [bindPort]="bindPort" [api]="webApi" [source]="revision&&!dirty?content:''"></ag-websites>}@error{<p class="alert" role="alert">页面加载失败，请刷新后重试。</p>}}
+    @case('应用商店'){@defer (on immediate){<ag-store [focusModule]="moduleTarget" [api]="webApi"/>}@error{<p class="alert" role="alert">页面加载失败，请刷新后重试。</p>}}
+    @case('Docker'){@defer (on immediate){<ag-resources (bindPort)="open('网站',$event)" (configure)="openStore('docker')" [api]="webApi" [docker]="true" [token]="token"></ag-resources>}@error{<p class="alert" role="alert">页面加载失败，请刷新后重试。</p>}}
+    @case('数据库'){@defer (on immediate){<ag-resources (configure)="openStore($event)" [api]="webApi" [request]="hostRequest" [importPath]="workspaceSource"></ag-resources>}@error{<p class="alert" role="alert">页面加载失败，请刷新后重试。</p>}}
     @case('任务'){
       <div class="title">
         <h1>任务与备份</h1>
@@ -386,14 +385,14 @@
       @if(taskView==='backups'){@defer (on immediate){
         <ag-schedules #schedulesView [api]="webApi" [preset]="resourcePreset" (backups)="backupsView.applyPreset($event)"/>
         <ag-backups #backupsView [api]="webApi" [preset]="resourcePreset" (plan)="schedulesView.openFor($event)"/>
-      }@error{<p class="alert">备份与计划加载失败，请刷新后重试。</p>}}
+      }@error{<p class="alert" role="alert">备份与计划加载失败，请刷新后重试。</p>}}
       @else if(feed.failed()){<p class="alert">任务列表读取失败 <button matButton="text" (click)="feed.refresh()">重试</button></p>}
-      @else if(feed.loaded()){@defer (on immediate){<ag-records [api]="webApi" [jobs]="feed.rows()"/>}@error{<p class="alert">记录加载失败，请刷新后重试。</p>}}
+      @else if(feed.loaded()){@defer (on immediate){<ag-records [api]="webApi" [jobs]="feed.rows()"/>}@error{<p class="alert" role="alert">记录加载失败，请刷新后重试。</p>}}
       @else if(!offline()){<mat-progress-bar mode="indeterminate" aria-label="正在读取任务"/>}
     }
-    @case('安全设置'){@defer (on immediate){<ag-host-security [api]="webApi"/>}@error{<p class="alert">安全设置加载失败，请刷新后重试。</p>}}
-    @case('日志'){@defer (on immediate){<ag-records [api]="webApi" [audit]="true"/>}@error{<p class="alert">日志加载失败，请刷新后重试。</p>}}
-    @case('设置'){@defer (on immediate){<ag-panel-settings [api]="webApi"/>}@error{<p class="alert">页面加载失败，请刷新后重试。</p>}}
+    @case('安全设置'){@defer (on immediate){<ag-host-security [api]="webApi"/>}@error{<p class="alert" role="alert">安全设置加载失败，请刷新后重试。</p>}}
+    @case('日志'){@defer (on immediate){<ag-records [api]="webApi" [audit]="true"/>}@error{<p class="alert" role="alert">日志加载失败，请刷新后重试。</p>}}
+    @case('设置'){@defer (on immediate){<ag-panel-settings [api]="webApi"/>}@error{<p class="alert" role="alert">页面加载失败，请刷新后重试。</p>}}
     @case('账户'){
       <h1>账户</h1>
       <section class="account-grid">

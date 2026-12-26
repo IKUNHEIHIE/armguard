@@ -1,12 +1,12 @@
 <div class="title">
   <h1>安全设置</h1>
   <div class="switch" role="group" aria-label="安全设置分类">
-    <button matButton="text" [class.chosen]="section()==='firewall'" [attr.aria-pressed]="section()==='firewall'" [disabled]="busy()" (click)="switchSection('firewall')">系统防火墙</button>
-    <button matButton="text" [class.chosen]="section()==='ssh'" [attr.aria-pressed]="section()==='ssh'" [disabled]="busy()" (click)="switchSection('ssh')">SSH 管理</button>
+    <button matButton="text" [class.chosen]="section()==='firewall'" [attr.aria-pressed]="section()==='firewall'" [disabled]="switchingDisabled" (click)="switchSection('firewall')">系统防火墙</button>
+    <button matButton="text" [class.chosen]="section()==='ssh'" [attr.aria-pressed]="section()==='ssh'" [disabled]="switchingDisabled" (click)="switchSection('ssh')">SSH 管理</button>
   </div>
 </div>
 
-<ag-feedback [busy]="busy()" [error]="error()" [notice]="notice()" label="正在同步安全配置"></ag-feedback>
+<ag-feedback [busy]="busy()" [error]="ruleModal()||forwardModal()?'':error()" [notice]="notice()" label="正在同步安全配置"></ag-feedback>
 
 @if(section()==='firewall'){
   @if(fw();as f){
@@ -195,7 +195,7 @@
         <li>默认配置下防火墙无法管理 Docker 容器端口</li>
         <li>规则保存在独立 nftables 表中并自动持久化，不会清空容器网络规则</li>
       </ul>
-      @if(error()){<p class="alert">{{error()}}</p>}
+      @if(error()){<p class="alert" role="alert">{{error()}}</p>}
       <div class="controls">
         <button matButton="outlined" type="button" [disabled]="busy()" (click)="ruleModal.set(null)">取消</button>
         <button matButton="filled" [disabled]="busy()||!form.ports.trim()">确定</button>
@@ -240,7 +240,7 @@
         <li>如果目标 IP 不填写，默认则为本机端口转发！</li>
         <li>远程端口转发将自动启用 IPv4 转发并配置 NAT 伪装规则</li>
       </ul>
-      @if(error()){<p class="alert">{{error()}}</p>}
+      @if(error()){<p class="alert" role="alert">{{error()}}</p>}
       <div class="controls">
         <button matButton="outlined" type="button" [disabled]="busy()" (click)="forwardModal.set(null)">取消</button>
         <button matButton="filled" [disabled]="busy()||!form.src_port||!form.dst_port">确定</button>

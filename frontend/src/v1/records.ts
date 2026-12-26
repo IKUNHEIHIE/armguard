@@ -1,3 +1,4 @@
+import {Feedback} from './feedback'
 import {DialogIcon} from './dialogs'
 import {EmptyState} from './empty-state'
 import {Component,Input,OnInit,OnDestroy,signal} from '@angular/core'
@@ -11,7 +12,6 @@ import {MatSortModule} from '@angular/material/sort'
 import {PanelDialog} from './dialogs'
 import {panelPagination} from './pagination'
 import {MatPaginatorModule,PageEvent} from '@angular/material/paginator'
-import {MatProgressBarModule} from '@angular/material/progress-bar'
 
 import {Job,jobName,stages,kinds,categories,operations} from './job-feed'
 interface Log {id:number;action:string;target:string;status:string;username:string;created_at:string}
@@ -28,7 +28,7 @@ const labels:Record<string,string>={
 }
 @Component({
   selector:'ag-records',standalone:true,
-  imports:[DialogIcon,EmptyState,PanelDialog,MatTableModule,MatPaginatorModule,MatSortModule,MatButtonModule,MatFormFieldModule,MatInputModule,MatProgressBarModule,FormsModule,DatePipe],
+  imports:[Feedback,DialogIcon,EmptyState,PanelDialog,MatTableModule,MatPaginatorModule,MatSortModule,MatButtonModule,MatFormFieldModule,MatInputModule,FormsModule,DatePipe],
   providers:[panelPagination],
   templateUrl:'./records.html',styleUrl:'./records.scss'
 })

@@ -22,8 +22,7 @@
     </div>
   </div>
   @if(!audit){<p>最近 50 条任务自动刷新。面板备份包含账户和审计记录，不包含登录会话和工作区文件。</p>}
-  @if(busy()){<mat-progress-bar mode="indeterminate" aria-label="读取记录"/>}
-  @if(error()){<p role="alert" class="alert">{{error()}}</p>}
+  <ag-feedback [busy]="busy()" [error]="error()" label="读取记录"/>
   <table mat-table [dataSource]="rows()" [trackBy]="rowId" matSort matSortActive="time" matSortDirection="desc" matSortDisableClear
     (matSortChange)="ascending=$event.direction==='asc';search()" [attr.aria-label]="audit?'审计日志':'执行记录'">
     <ng-container matColumnDef="title">

@@ -373,7 +373,7 @@
     <p>{{copyMode?'读取当前快照，创建同引擎的新库。':'从所选版本恢复到同引擎新库。'}}不会覆盖已有库。{{engine==='sqlite'?'': '请单独设置应用账号与权限。'}}</p>
     @if(targetHint){<p class="alert">{{targetHint}}</p>}
     @if(engine!=='sqlite'){<mat-checkbox name="setupAccount" [(ngModel)]="setupAccount" [disabled]="busy()">完成后打开新库账号设置</mat-checkbox>}
-    @if(error()){<p class="alert">{{error()}}</p>}
+    @if(error()){<p class="alert" role="alert">{{error()}}</p>}
     <div class="controls"><button matButton="outlined" type="button" [disabled]="busy()" (click)="restore.set(null);error.set('')">取消</button>
       <button matButton="filled" [disabled]="busy()||!validTarget">{{copyMode?'确认复制':'恢复到新库'}}</button></div>
   </form></ng-template>

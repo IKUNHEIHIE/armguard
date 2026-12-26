@@ -1,3 +1,4 @@
+import {Feedback} from './feedback'
 import {DirectoryPicker} from './directory-picker'
 import {MatCheckboxModule} from '@angular/material/checkbox'
 import {MatMenuModule} from '@angular/material/menu'
@@ -35,7 +36,7 @@ interface Job { task_id:number; stage:string; detail:string }
 type Api=<T>(path:string,method?:string,body?:unknown)=>Promise<T>
 
 @Component({
-  selector:'ag-websites',standalone:true,imports:[DirectoryPicker,MatCheckboxModule,MatMenuModule,DialogIcon,EmptyState,MatButtonModule,MatProgressBarModule,MatFormFieldModule,MatInputModule,PanelDialog,FormsModule,DatePipe],
+  selector:'ag-websites',standalone:true,imports:[Feedback,DirectoryPicker,MatCheckboxModule,MatMenuModule,DialogIcon,EmptyState,MatButtonModule,MatProgressBarModule,MatFormFieldModule,MatInputModule,PanelDialog,FormsModule,DatePipe],
   templateUrl:'./websites.html',styleUrl:'./websites.scss'
 })
 export class Websites implements OnInit,OnDestroy {

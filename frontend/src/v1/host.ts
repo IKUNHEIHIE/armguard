@@ -1,3 +1,4 @@
+import {Feedback} from './feedback'
 import {DirectoryPicker} from './directory-picker'
 import {HostTransfer} from './host-transfer'
 import {MatCheckboxModule} from '@angular/material/checkbox'
@@ -20,7 +21,7 @@ interface Page{entries:Entry[];root:string;truncated:boolean}
 type Mode='mkdir'|'rename'|'recover'
 type Column='name'|'mode'|'size'|'modified'
 @Component({
- selector:'ag-host',standalone:true,imports:[HostEditor,DirectoryPicker,MatCheckboxModule,DialogIcon,EmptyState,FormsModule,DatePipe,MatFormFieldModule,MatMenuModule,MatInputModule,MatButtonModule,MatProgressBarModule,PanelDialog],
+ selector:'ag-host',standalone:true,imports:[Feedback,HostEditor,DirectoryPicker,MatCheckboxModule,DialogIcon,EmptyState,FormsModule,DatePipe,MatFormFieldModule,MatMenuModule,MatInputModule,MatButtonModule,MatProgressBarModule,PanelDialog],
  templateUrl:'./host.html',styleUrl:'./host.scss'
 })
 export class HostFiles implements OnInit,OnDestroy{

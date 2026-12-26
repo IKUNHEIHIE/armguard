@@ -1,3 +1,4 @@
+import {Feedback} from './feedback'
 import {DialogIcon} from './dialogs'
 import {EmptyState} from './empty-state'
 import {MatSlideToggleModule} from '@angular/material/slide-toggle'
@@ -19,7 +20,7 @@ interface Plan{
 }
 @Component({
  selector:'ag-schedules',standalone:true,
- imports:[DialogIcon,EmptyState,MatSlideToggleModule,DatePipe,FormsModule,MatButtonModule,MatFormFieldModule,MatInputModule,PanelDialog],
+ imports:[Feedback,DialogIcon,EmptyState,MatSlideToggleModule,DatePipe,FormsModule,MatButtonModule,MatFormFieldModule,MatInputModule,PanelDialog],
  templateUrl:'./schedules.html',styleUrl:'./schedules.scss'
 })
 export class Schedules implements OnInit,OnDestroy{

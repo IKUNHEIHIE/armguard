@@ -107,7 +107,7 @@
    <div class="transfer-box"><div class="title"><b>批量处理 · {{b.done}} / {{b.total}}</b>
      <button matButton="text" [disabled]="b.cancel" (click)="stopBatch()">{{b.cancel?'正在完成当前项':'停止剩余操作'}}</button>
    </div><mat-progress-bar mode="determinate" [value]="100*b.done/b.total" aria-label="批量进度"/></div>
- }@else if(busy()){<mat-progress-bar mode="indeterminate" aria-label="宿主机操作中"/>}
+ }
  @if(transfer.paused();as job){
    <div class="transfer-box title">
      <div><b>上传未完成 · {{job.files[0].name}}</b><small>目标 /{{job.path}} · 剩余 {{job.files.length}} 项 · 刷新后可重选原文件续传</small></div>
@@ -118,8 +118,7 @@
      </div>
    </div>
  }
- @if(error()&&!mode()&&!permission()&&!archive()){<p role="alert" class="alert">{{error()}}</p>}
- @if(note()){<p role="status" class="notice">{{note()}}</p>}
+ <ag-feedback [busy]="busy()&&!batch()&&!transfer.meter()" [error]="mode()||permission()||archive()?'':error()" [notice]="note()" label="宿主机操作中"/>
  @if(page();as p){
   @if(bin){<p>回收站只显示本目录移除的项目。可在恢复时改名，已有文件不会被覆盖。</p>}
   <div class="meta">

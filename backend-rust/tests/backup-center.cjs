@@ -26,7 +26,7 @@ async function run(){
     await click('恢复到新目标',copy)
     await page.locator('mat-dialog-container [name=target]').fill(name+'new')
     await click('确认恢复')
-    await page.getByText(name+'new',{exact:true}).waitFor()
+    await page.locator('ag-backups [role=status]').filter({hasText:'已恢复至 '+name+'new'}).waitFor()
     console.log('PASS '+engine+' browser backup and restore to new DB')
   }
   await click('退出')

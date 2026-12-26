@@ -1,3 +1,4 @@
+import {Feedback} from './feedback'
 import {Component,Input,inject,signal} from '@angular/core'
 import {FormsModule} from '@angular/forms'
 import {MatButtonModule} from '@angular/material/button'
@@ -14,7 +15,7 @@ interface Release{version:string;newer:boolean;url?:string;hash?:string}
 
 @Component({
   selector:'ag-panel-settings',standalone:true,
-  imports:[FormsModule,MatButtonModule,MatInputModule,MatFormFieldModule,MatProgressBarModule,Security,Toolbox],
+  imports:[Feedback,FormsModule,MatButtonModule,MatInputModule,MatFormFieldModule,MatProgressBarModule,Security,Toolbox],
   templateUrl:'./panel-settings.html',
   styles:[`
     .switch{flex-wrap:wrap}

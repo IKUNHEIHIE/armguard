@@ -22,7 +22,7 @@ async function run(){
     await page.locator('[name=password]').fill(password)
     await click('登录')
     await page.getByText('系统信息',{exact:true}).waitFor()
-    await click('网站与证书')
+    await click('网站')
     await page.getByText('网站管理',{exact:true}).waitFor()
     for(const tab of ['文件','网站','应用商店','设置','监控','安全设置','Docker','数据库','终端','任务','日志','账户','概览']){
       await click(tab)

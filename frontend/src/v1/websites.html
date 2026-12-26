@@ -5,13 +5,10 @@
     @if(info()?.nginx){<button matButton="filled" [disabled]="busy()||!!job()" (click)="ssl.set(false);edit()">新建网站</button>}
   </div>
 </div>
-@if(busy()||job()){<mat-progress-bar mode="indeterminate" aria-label="网站操作中"/>}
-@if(job()){<p class="notice" role="status">证书任务 #{{job()}} 正在执行，离开此页后可在「任务」查看结果。</p>}
-@if(error()&&!draft()){<p class="alert" role="alert">{{error()}}</p>}
+<ag-feedback [busy]="busy()||!!job()" [error]="draft()?'':error()" [notice]="job()?'证书任务 #'+job()+' 正在执行，离开此页后可在「任务」查看结果。':message()" label="网站操作中"/>
 @if(!busy()&&!error()&&!info()?.nginx){
   <ag-empty scene="web" heading="Nginx 尚未就绪" hint="请先在应用商店安装并启动 Nginx，之后即可创建网站或绑定域名。" action="前往应用商店" (proceed)="configure.emit()"/>
 }
-@if(message()){<p class="notice" role="status">{{message()}}</p>}
 @if(info();as data){
   @if(created();as site){
     <aside class="success">

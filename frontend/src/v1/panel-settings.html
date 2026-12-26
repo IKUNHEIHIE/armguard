@@ -11,9 +11,7 @@
   <ag-security [api]="api"/>
 }
 @if(tab===2||tab===3){
-  @if(busy()){<mat-progress-bar mode="indeterminate" aria-label="处理面板设置"/>}
-  @if(error()){<p class="alert" role="alert">{{error()}}</p>}
-  @if(note()){<p class="notice" role="status">{{note()}}</p>}
+  <ag-feedback [busy]="busy()" [error]="error()" [notice]="note()" label="处理面板设置"/>
   @if(tab===2){
     <div class="layout">
       <article>

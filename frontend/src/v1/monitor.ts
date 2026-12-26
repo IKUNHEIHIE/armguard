@@ -1,6 +1,6 @@
+import {Feedback} from './feedback'
 import {EmptyState} from './empty-state'
 import {plotSeries} from './trend'
-import {MatProgressBarModule} from '@angular/material/progress-bar'
 import {Component,computed,Input,OnInit,OnDestroy,signal} from '@angular/core'
 import {DatePipe,DecimalPipe} from '@angular/common'
 import {FormsModule} from '@angular/forms'
@@ -14,7 +14,7 @@ interface Point{at:number;cpu:number|null;memory:number|null;disk:number|null;rx
 export interface Notice{id:number;metric:Metric;value:number;active:boolean;at:number;threshold:number;seen:boolean}
 export const names={cpu:'CPU',memory:'内存',disk:'磁盘'}
 interface Stats{samples:Point[];rules:Rule[]}
-@Component({selector:'ag-monitor',standalone:true,imports:[MatProgressBarModule,EmptyState,MatButtonModule,MatInputModule,MatFormFieldModule,MatSlideToggleModule,FormsModule,DatePipe,DecimalPipe],templateUrl:'./monitor.html',styleUrl:'./monitor.scss'})
+@Component({selector:'ag-monitor',standalone:true,imports:[Feedback,EmptyState,MatButtonModule,MatInputModule,MatFormFieldModule,MatSlideToggleModule,FormsModule,DatePipe,DecimalPipe],templateUrl:'./monitor.html',styleUrl:'./monitor.scss'})
 export class Monitor implements OnInit,OnDestroy{
  @Input({required:true}) api!:<T>(path:string,method?:string,body?:unknown)=>Promise<T>
  data=signal<Stats|null>(null)
