@@ -47,8 +47,19 @@ impl Db {
             .into());
         }
         let lock = fs::File::open(root)?;
-        rustix::fs::flock(&lock, rustix::fs::FlockOperation::NonBlockingLockExclusive)
-            .map_err(Error::internal)?;
+        // A concurrent fork may briefly retain the old descriptor until exec.
+        // Bound the retry so a second live instance still fails promptly.
+        let mut retries = 5;
+        loop {
+            match rustix::fs::flock(&lock, rustix::fs::FlockOperation::NonBlockingLockExclusive) {
+                Ok(()) => break,
+                Err(rustix::io::Errno::AGAIN) if retries > 0 => {
+                    retries -= 1;
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+                Err(e) => return Err(Error::internal(e)),
+            }
+        }
         let mut conn = Connection::open(root.join("panel.sqlite3"))?;
         conn.busy_timeout(Duration::from_secs(3))?;
         conn.execute_batch("PRAGMA foreign_keys=ON; PRAGMA trusted_schema=OFF;")?;

@@ -461,10 +461,13 @@ pub async fn update_security(
             }
             Some(trimmed.to_owned())
         };
-        let target_label = next_slug
-            .as_deref()
-            .map(|s| format!("/{s}"))
-            .unwrap_or_else(|| "off".into());
+        let target_label = if next_slug.is_some() {
+            "enabled"
+        } else {
+            "off"
+        };
+        let root = db.root.clone();
+        let selected = next_slug.clone();
         db.run(move |c| {
             let tx = c.transaction()?;
             if !tx.query_row(
@@ -474,12 +477,12 @@ pub async fn update_security(
             )? {
                 return Err(UNAUTH);
             }
-            audit(&tx, &user.name, "entry_update", &target_label, "success")?;
+            crate::entry::write_entry(&root, selected.as_deref()).map_err(Error::internal)?;
+            audit(&tx, &user.name, "entry_update", target_label, "success")?;
             tx.commit()?;
             Ok(())
         })
         .await?;
-        crate::entry::write_entry(&db.root, next_slug.as_deref()).map_err(Error::internal)?;
         let is_https = headers
             .get("x-forwarded-proto")
             .and_then(|v| v.to_str().ok())
@@ -492,9 +495,8 @@ pub async fn update_security(
                 .get(header::REFERER)
                 .and_then(|v| v.to_str().ok())
                 .is_some_and(|v| v.starts_with("https://"));
-        let set_cookie =
-            crate::entry::cookie_header(&db.root, next_slug.as_deref(), is_https)
-                .map_err(Error::internal)?;
+        let set_cookie = crate::entry::cookie_header(&db.root, next_slug.as_deref(), is_https)
+            .map_err(Error::internal)?;
         let mut res = Json(json!({
             "code": 0,
             "message": "ok",

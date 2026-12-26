@@ -55,6 +55,20 @@ case "$action" in
     check|install|upgrade|rollback) ;;
     *) echo "Usage: sudo bash deploy/manage.sh [--trial] check|status|install|upgrade|rollback SNAPSHOT"; exit 2 ;;
 esac
+if [[ $action == install && $unit == armguard-v1 ]]; then
+    if [[ -n ${ARMGUARD_HTTPS_PORT:-} ]]; then
+        [[ $ARMGUARD_HTTPS_PORT =~ ^[0-9]{1,5}$ ]] || die '无效的 ARMGUARD_HTTPS_PORT'
+    fi
+    if [[ -n ${ARMGUARD_ENTRY_PATH:-} && $ARMGUARD_ENTRY_PATH != off ]]; then
+        entry_check=${ARMGUARD_ENTRY_PATH#/}
+        entry_check=${entry_check%/}
+        [[ $entry_check =~ ^[a-zA-Z0-9_-]{4,32}$ ]] || die '无效的安全入口路径'
+        case ${entry_check,,} in
+            api|healthz|monitor|files|websites|store|docker|databases|terminal|tasks|backups|host-security|logs|security|account|favicon.svg|routes.json|index.html)
+                die '入口与面板内置路由冲突' ;;
+        esac
+    fi
+fi
 requirements=(ldd systemctl systemd-sysusers sha256sum curl tar flock prlimit bwrap python3 runuser ss)
 if [[ $action == install && $unit == armguard-v1 ]]; then requirements+=(openssl); fi
 if [[ $action == check && ! -e $base ]]; then requirements=(ldd systemctl sha256sum tar); fi

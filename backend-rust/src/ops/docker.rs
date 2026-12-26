@@ -285,11 +285,11 @@ fn owner(id: &str) -> Result<String> {
         "container",
         "inspect",
         "--format",
-        r#"{{.Id}} {{index .Config.Labels "org.armguard.owner"}}"#,
+        r#"{{.Id}} |{{index .Config.Labels "org.armguard.owner"}}"#,
         id,
     ])
     .map_err(|_| MISSING)?;
-    let owner = owner.strip_prefix(&format!("{id} ")).ok_or(MISSING)?;
+    let owner = owner.strip_prefix(&format!("{id} |")).ok_or(MISSING)?;
     Ok(owner.to_owned())
 }
 // One broker process per PTY. On EOF close the shell and reap the Docker client.
@@ -401,9 +401,9 @@ fn container(req: &Request) -> Result<Value> {
         "restart" => perform(&["restart", "-t", "8", id], FAILED)?,
         "remove" => {
             if req.force == Some(true) {
-                perform(&["rm", "-f", "-v", id], FAILED)?
+                perform(&["rm", "-f", id], FAILED)?
             } else {
-                perform(&["rm", "-v", id], (409, "请先停止容器，或选择强制移除"))?
+                perform(&["rm", id], (409, "请先停止容器，或选择强制移除"))?
             }
         }
         _ => return Err(BAD),

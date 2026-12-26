@@ -1,4 +1,4 @@
-//! A separate loopback listener for SSH forwarding. The panel never upgrades a socket.
+//! WebSocket terminal served by native HTTPS or a separate loopback listener for SSH forwarding.
 use crate::{
     auth,
     db::{audit, Db},

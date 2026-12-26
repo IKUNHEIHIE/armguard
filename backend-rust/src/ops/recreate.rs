@@ -58,10 +58,7 @@ fn parse_ports(h: &Value) -> Result<Vec<PortSpec>> {
 fn parse_mounts(info: &Value) -> Result<Vec<MountSpec>> {
     let mut out = Vec::new();
     for mount in info["Mounts"].as_array().into_iter().flatten() {
-        let dest = mount["Destination"]
-            .as_str()
-            .ok_or(UNSUPPORTED)?
-            .to_owned();
+        let dest = mount["Destination"].as_str().ok_or(UNSUPPORTED)?.to_owned();
         let readonly = mount["RW"] == false;
         match mount["Type"].as_str() {
             Some("bind") => out.push(MountSpec {
@@ -95,7 +92,10 @@ fn inspect_spec(id: &str, info: &Value) -> Result<ContainerSpec> {
         .ok_or(UNSUPPORTED)?
         .to_owned();
     let image = c["Image"].as_str().ok_or(BAD)?.to_owned();
-    let state = info["State"]["Status"].as_str().unwrap_or("unknown").to_owned();
+    let state = info["State"]["Status"]
+        .as_str()
+        .unwrap_or("unknown")
+        .to_owned();
     let memory = (h["Memory"].as_u64().unwrap_or(0) / 1048576)
         .try_into()
         .map_err(|_| UNSUPPORTED)?;
@@ -147,7 +147,11 @@ fn overrides(info: &Value) -> Result<String> {
             image,
         ])
         .ok()
-        .and_then(|data| serde_json::from_str::<Option<Vec<String>>>(&data).ok().flatten())
+        .and_then(|data| {
+            serde_json::from_str::<Option<Vec<String>>>(&data)
+                .ok()
+                .flatten()
+        })
         .unwrap_or_default()
     } else {
         vec![]
@@ -324,6 +328,31 @@ fn create_from_inspect(
     if cpu > 0 {
         args.push(format!("--cpus={:.2}", cpu as f64 / 100.0));
     }
+    let host = &info["HostConfig"];
+    if host["ReadonlyRootfs"] == true {
+        args.push("--read-only".into());
+    }
+    for opt in host["SecurityOpt"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+    {
+        args.extend(["--security-opt".into(), opt.into()]);
+    }
+    if let Some(driver) = host["LogConfig"]["Type"].as_str().filter(|d| !d.is_empty()) {
+        args.extend(["--log-driver".into(), driver.into()]);
+        for (key, val) in host["LogConfig"]["Config"]
+            .as_object()
+            .into_iter()
+            .flatten()
+        {
+            args.extend([
+                "--log-opt".into(),
+                format!("{key}={}", val.as_str().ok_or(UNSUPPORTED)?),
+            ]);
+        }
+    }
     let keys = environment(env)?
         .into_iter()
         .map(|(k, _)| k)
@@ -380,10 +409,7 @@ fn create_from_inspect(
         args.push("--user".into());
         args.push(user.into());
     }
-    if let Some(pid_lim) = info["HostConfig"]["PidsLimit"]
-        .as_i64()
-        .filter(|&n| n > 0)
-    {
+    if let Some(pid_lim) = info["HostConfig"]["PidsLimit"].as_i64().filter(|&n| n > 0) {
         args.push(format!("--pids-limit={pid_lim}"));
     }
     let ep: Vec<&str> = c["Entrypoint"]
@@ -406,7 +432,12 @@ fn create_from_inspect(
     for arg in ep.iter().skip(1) {
         args.push((*arg).into());
     }
-    for arg in c["Cmd"].as_array().into_iter().flatten().filter_map(Value::as_str) {
+    for arg in c["Cmd"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+    {
         args.push(arg.into());
     }
 
@@ -600,7 +631,33 @@ pub(super) fn handle(req: &Request) -> Result<Value> {
     }
 
     validate_ports_and_mounts(new_ports, new_mounts)?;
-    if req.rotate == Some(true) || (new_image != current.image && output(&["image", "inspect", "--format", "{{.Id}}", new_image]).is_err()) {
+    if matches!(current.network_mode.as_str(), "none" | "host") && !new_ports.is_empty() {
+        return Err((409, "当前网络模式不支持端口映射"));
+    }
+    if new_image == current.image
+        && req.rotate != Some(true)
+        && output(&["image", "inspect", "--format", "{{.Id}}", new_image])? != info["Image"]
+    {
+        return Err((409, "镜像标签已变更，请确认更新镜像后重建"));
+    }
+    let h = &info["HostConfig"];
+    if h["Privileged"] == true
+        || ["CapAdd", "CapDrop", "Devices", "DeviceRequests", "Tmpfs"]
+            .iter()
+            .any(|k| {
+                h[*k].as_array().is_some_and(|v| !v.is_empty())
+                    || h[*k].as_object().is_some_and(|v| !v.is_empty())
+            })
+    {
+        return Err((
+            409,
+            "无法完整保留容器的特殊设备、权限或临时挂载，已保留原容器",
+        ));
+    }
+    if req.rotate == Some(true)
+        || (new_image != current.image
+            && output(&["image", "inspect", "--format", "{{.Id}}", new_image]).is_err())
+    {
         perform(&["pull", new_image], (502, "镜像拉取失败，原容器仍在运行"))?;
     }
 

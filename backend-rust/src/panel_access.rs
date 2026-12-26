@@ -177,15 +177,19 @@ pub(super) fn handle(req: Admin) -> Result<Value> {
         .map(|e| render(e, port.ok_or(IO)?, terminal.ok_or(IO)?))
         .transpose()?;
     super::replace(CONFIG, config.as_deref().map(str::as_bytes))?;
-    if !super::validated() || !super::reload() || !next.as_ref().is_none_or(probe) {
+    let applied = if super::validated() && super::reload() && next.as_ref().is_none_or(probe) {
+        next.as_ref().map_or(Ok(()), |e| {
+            admin::firewall::ensure_port_allowed(e.port, "ArmGuard 面板入口（自动放行）")
+        })
+    } else {
+        Err((409, "入口验证未通过，已回退。请检查证书、端口和 Nginx 配置"))
+    };
+    if let Err(err) = applied {
         super::replace(CONFIG, previous.as_deref().map(str::as_bytes))?;
         if !super::validated() || !super::reload() {
             return Err((500, "已还原文件，请检查 Nginx 服务"));
         }
-        return Err((409, "入口验证未通过，已回退。请检查证书、端口和 Nginx 配置"));
-    }
-    if let Some(ref e) = next {
-        admin::firewall::ensure_port_allowed(e.port, "ArmGuard 面板入口（自动放行）");
+        return Err(err);
     }
     Ok(json!({"entry":next}))
 }

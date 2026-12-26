@@ -88,15 +88,21 @@ pub fn write_entry(root: &Path, slug: Option<&str>) -> std::io::Result<()> {
     let path = root.join(ENTRY_FILE);
     match slug {
         Some(s) => {
-            let mut f = fs::OpenOptions::new()
-                .write(true)
-                .create(true)
-                .truncate(true)
-                .mode(0o600)
-                .open(&path)?;
-            writeln!(f, "{s}")?;
-            f.sync_all()?;
-            Ok(())
+            let tmp = root.join(format!(".entry-{}", auth::secret()));
+            let result = (|| {
+                let mut f = fs::OpenOptions::new()
+                    .write(true)
+                    .create_new(true)
+                    .mode(0o600)
+                    .open(&tmp)?;
+                writeln!(f, "{s}")?;
+                f.sync_all()?;
+                fs::rename(&tmp, &path)
+            })();
+            if result.is_err() {
+                let _ = fs::remove_file(tmp);
+            }
+            result
         }
         None => match fs::remove_file(&path) {
             Ok(()) => Ok(()),
@@ -210,7 +216,9 @@ pub async fn guard(State(gate): State<Arc<EntryGate>>, req: Request, next: Next)
                 .and_then(|v| v.to_str().ok())
                 .is_some_and(|v| v.eq_ignore_ascii_case("https"));
         let cookie = if is_https {
-            format!("{COOKIE_NAME}={token}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=2592000")
+            format!(
+                "{COOKIE_NAME}={token}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=2592000"
+            )
         } else {
             format!("{COOKIE_NAME}={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000")
         };
@@ -265,7 +273,10 @@ mod tests {
         let app = Router::new()
             .route("/", get(|| async { "panel-ok" }))
             .route("/healthz", get(|| async { "ok" }))
-            .route("/api/v1/auth/login", axum::routing::post(|| async { "login" }))
+            .route(
+                "/api/v1/auth/login",
+                axum::routing::post(|| async { "login" }),
+            )
             .layer(middleware::from_fn_with_state(gate, guard));
 
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -275,7 +286,11 @@ mod tests {
         });
 
         // 1. Direct root and login are hidden with 404
-        let r = http_req(addr, "GET / HTTP/1.1\r\nHost: test\r\nConnection: close\r\n\r\n").await;
+        let r = http_req(
+            addr,
+            "GET / HTTP/1.1\r\nHost: test\r\nConnection: close\r\n\r\n",
+        )
+        .await;
         assert!(r.starts_with("HTTP/1.1 404"), "unexpected: {r}");
 
         let r = http_req(
@@ -286,11 +301,19 @@ mod tests {
         assert!(r.starts_with("HTTP/1.1 404"), "unexpected: {r}");
 
         // 2. /healthz remains reachable
-        let r = http_req(addr, "GET /healthz HTTP/1.1\r\nHost: test\r\nConnection: close\r\n\r\n").await;
+        let r = http_req(
+            addr,
+            "GET /healthz HTTP/1.1\r\nHost: test\r\nConnection: close\r\n\r\n",
+        )
+        .await;
         assert!(r.starts_with("HTTP/1.1 200"), "unexpected: {r}");
 
         // 3. Visiting /ae0caa59 sets cookie and redirects to /
-        let r = http_req(addr, "GET /ae0caa59 HTTP/1.1\r\nHost: test\r\nConnection: close\r\n\r\n").await;
+        let r = http_req(
+            addr,
+            "GET /ae0caa59 HTTP/1.1\r\nHost: test\r\nConnection: close\r\n\r\n",
+        )
+        .await;
         assert!(r.starts_with("HTTP/1.1 302"), "unexpected: {r}");
         let set_cookie = r
             .lines()
@@ -313,7 +336,10 @@ mod tests {
             &format!("GET / HTTP/1.1\r\nHost: test\r\nCookie: {cookie_pair}\r\nConnection: close\r\n\r\n"),
         )
         .await;
-        assert!(r.starts_with("HTTP/1.1 200") && r.ends_with("panel-ok"), "unexpected: {r}");
+        assert!(
+            r.starts_with("HTTP/1.1 200") && r.ends_with("panel-ok"),
+            "unexpected: {r}"
+        );
 
         // 5. Rotating entry_path immediately invalidates old cookie
         fs::write(dir.join(ENTRY_FILE), "11223344\n").unwrap();

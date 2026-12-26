@@ -149,7 +149,7 @@ change_port() {
     refresh_ports
     [[ -f $service ]] || die "未找到服务文件 $service"
     if [[ -z $https_port ]]; then
-        [[ -f $state/tls/panel.crt && -f $state/tls/panel.key ]] || die '当前实例未启用内置 HTTPS 端口（可能使用 Nginx 反向代理，请在面板「设置 → 面板入口」修改）。'
+        [[ -f $state/tls/panel.crt && -f $state/tls/panel.key ]] || die '当前实例未启用内置 HTTPS 端口（可能使用 Nginx 反向代理，请在面板「设置 → 访问设置」修改）。'
     fi
     local new_port=${1:-}
     if [[ -z $new_port ]]; then
@@ -164,43 +164,46 @@ change_port() {
         [[ -z $(ss -H -ltn "sport = :$new_port") ]] || die "端口 $new_port 已被其他进程占用"
     fi
     lock
-    if grep -q '^Environment=ARMGUARD_HTTPS_PORT=' "$service"; then
-        sed -i "s|^Environment=ARMGUARD_HTTPS_PORT=.*|Environment=ARMGUARD_HTTPS_PORT=$new_port|" "$service"
-    else
-        sed -i "/^Environment=ARMGUARD_PORT=/a Environment=ARMGUARD_HTTPS_PORT=$new_port\nEnvironment=ARMGUARD_TLS_CERT=$state/tls/panel.crt\nEnvironment=ARMGUARD_TLS_KEY=$state/tls/panel.key" "$service"
-    fi
-    systemctl daemon-reload
-    systemctl restart "$unit"
-    local ok=0
-    for _ in {1..10}; do
-        sleep 1
-        if curl -q -kfs --max-time 3 "https://127.0.0.1:$new_port/healthz" >/dev/null 2>&1; then
-            ok=1
-            break
-        fi
-    done
-    (( ok == 1 )) || die "面板在新端口 $new_port 上未响应，请查看 journalctl -u $unit"
-    # If system firewall is enabled, automatically allow the new panel port.
-    if [[ $unit == armguard-v1 && -f /etc/armguard-v1/firewall.json ]] && grep -q '"enabled":[[:space:]]*true' /etc/armguard-v1/firewall.json; then
-        runuser -u ag-panel -- python3 -I - "$new_port" <<'PY' || true
+    if [[ $unit == armguard-v1 && -f /etc/armguard-v1/firewall.json ]]; then
+        runuser -u ag-panel -- python3 -I - "$new_port" <<'PY'
 import json, socket, sys
-s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-s.settimeout(30)
-s.connect('/run/armguard-admin.sock')
-payload = {
-    'op': 'security_fw', 'name': 'rule_save', 'target': '',
-    'content': json.dumps({
-        'id': '', 'protocol': 'tcp', 'ports': sys.argv[1],
-        'source': 'all', 'strategy': 'allow', 'direction': 'in',
-        'remark': 'ArmGuard HTTPS 面板端口（自动放行）'
-    })
-}
-s.sendall(json.dumps(payload).encode())
-s.shutdown(socket.SHUT_WR)
-s.recv(4096)
-s.close()
+with socket.socket(socket.AF_UNIX) as s:
+    s.settimeout(45)
+    s.connect('/run/armguard-admin.sock')
+    s.sendall(json.dumps(dict(op='security_fw',name='allow_panel',target=sys.argv[1])).encode())
+    s.shutdown(socket.SHUT_WR)
+    result=json.load(s.makefile('rb'))
+    if result['code']!=0:
+        sys.exit(result['message'])
 PY
     fi
+    local saved
+    saved=$(mktemp)
+    cp -p "$service" "$saved"
+    apply_port() {
+        if grep -q '^Environment=ARMGUARD_HTTPS_PORT=' "$service"; then
+            sed -i "s|^Environment=ARMGUARD_HTTPS_PORT=.*|Environment=ARMGUARD_HTTPS_PORT=$new_port|" "$service" || return 1
+        else
+            sed -i "/^Environment=ARMGUARD_PORT=/a Environment=ARMGUARD_HTTPS_PORT=$new_port\nEnvironment=ARMGUARD_TLS_CERT=$state/tls/panel.crt\nEnvironment=ARMGUARD_TLS_KEY=$state/tls/panel.key" "$service" || return 1
+        fi
+        systemctl daemon-reload || return 1
+        systemctl restart "$unit" || return 1
+        for _ in {1..10}; do
+            sleep 1
+            if curl -q -kfs --max-time 3 "https://127.0.0.1:$new_port/healthz" >/dev/null 2>&1; then
+                return 0
+            fi
+        done
+        return 1
+    }
+    if ! apply_port; then
+        cp -p "$saved" "$service"
+        rm -f "$saved"
+        systemctl daemon-reload
+        systemctl restart "$unit"
+        die "新端口 $new_port 未响应，已恢复原服务配置"
+    fi
+    rm -f "$saved"
     echo "面板端口已修改为 $new_port 并重启生效。如使用云服务器，请在安全组放行 TCP $new_port 端口。"
     show_info
 }
@@ -225,39 +228,43 @@ set_entry() {
         arg=$(python3 -I -c 'import secrets; print(secrets.token_hex(4))')
     fi
     valid_entry_slug "$arg" || die '安全入口无效：需为 4-32 位字母、数字、下划线或短横线，且不能与面板内置路由冲突'
-    printf '%s\n' "$arg" > "$state/entry_path"
-    chown ag-panel:ag-panel "$state/entry_path"
-    chmod 0600 "$state/entry_path"
+    local tmp
+    tmp=$(mktemp "$state/.entry.XXXXXXXX")
+    printf '%s\n' "$arg" > "$tmp"
+    chown ag-panel:ag-panel "$tmp"
+    mv -fT "$tmp" "$state/entry_path"
     echo "面板安全入口已更新为：/$arg（立即生效，旧登录入口与 Cookie 已失效）"
     show_info
 }
 
 disable_firewall_emergency() {
-    if [[ -S /run/armguard-admin.sock ]] && systemctl is-active --quiet armguard-admin.socket 2>/dev/null; then
-        runuser -u ag-panel -- python3 -I - <<'PY' || true
-import json, socket
-s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-s.settimeout(30)
-s.connect('/run/armguard-admin.sock')
-s.sendall(json.dumps({'op': 'security_fw', 'name': 'toggle', 'target': 'off'}).encode())
-s.shutdown(socket.SHUT_WR)
-s.recv(4096)
-s.close()
+    if [[ -S /run/armguard-admin.sock ]] && systemctl is-active --quiet armguard-admin.socket &&
+        runuser -u ag-panel -- python3 -I - <<'PY'
+import json, socket, sys
+with socket.socket(socket.AF_UNIX) as s:
+    s.settimeout(30)
+    s.connect('/run/armguard-admin.sock')
+    s.sendall(json.dumps(dict(op='security_fw', name='toggle', target='off')).encode())
+    s.shutdown(socket.SHUT_WR)
+    sys.exit(0 if json.load(s.makefile('rb'))['code'] == 0 else 1)
 PY
+    then
+        echo '已关闭 ArmGuard 系统防火墙，保留独立的禁 ping 和转发设置。'
+        return
+    fi
+    # If the broker is down, stop boot-time replay of stale rules. Do not
+    # rewrite a damaged state file or touch another application's tables.
+    if [[ -f /etc/systemd/system/armguard-firewall.service ]]; then
+        systemctl disable --now armguard-firewall.service
     fi
     if command -v nft >/dev/null 2>&1; then
-        nft delete table inet armguard_fw 2>/dev/null || true
+        local tables
+        tables=$(nft list tables) || die '无法检查 nftables 状态'
+        if grep -Fxq 'table inet armguard_fw' <<<"$tables"; then
+            nft delete table inet armguard_fw
+        fi
     fi
-    if [[ -f /etc/armguard-v1/firewall.json ]]; then
-        python3 -I - <<'PY' || true
-import json, pathlib
-p = pathlib.Path('/etc/armguard-v1/firewall.json')
-data = json.loads(p.read_text(encoding='utf-8'))
-data['enabled'] = False
-p.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding='utf-8')
-PY
-    fi
-    echo '已应急关闭 ArmGuard 系统防火墙（原有端口转发与 Docker 规则未受影响）。'
+    echo '已应急停用 ArmGuard 过滤规则和开机加载。磁盘配置保留，修复管理服务后请重新核对防火墙及转发。'
 }
 
 show_menu() {
