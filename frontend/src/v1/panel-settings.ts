@@ -1,5 +1,5 @@
 import {Feedback} from './feedback'
-import {Component,Input,inject,signal} from '@angular/core'
+import {Component,EventEmitter,Input,Output,inject,signal} from '@angular/core'
 import {FormsModule} from '@angular/forms'
 import {MatButtonModule} from '@angular/material/button'
 import {MatInputModule} from '@angular/material/input'
@@ -8,6 +8,9 @@ import {MatProgressBarModule} from '@angular/material/progress-bar'
 import {Security} from './security'
 import {Toolbox} from './toolbox'
 import {Dialogs} from './dialogs'
+
+const sections=['系统工具','账户','登录安全','访问设置','版本更新'] as const
+export type SettingsSection=typeof sections[number]
 
 interface Entry{domain:string;port:number;revision:string}
 interface Access{entry:Entry|null;port:number|null;terminal:number|null;panel:string|null;nginx:boolean;version:string}
@@ -29,13 +32,17 @@ interface Release{version:string;newer:boolean;url?:string;hash?:string}
     pre{background:var(--bg);color:var(--fg);padding:14px;border-radius:14px;white-space:pre-wrap;word-break:break-all;user-select:all}
     @media(max-width:920px){.layout{grid-template-columns:1fr}}
     @media(max-width:500px){.address{grid-template-columns:1fr}}
+    @media(max-width:400px){.switch button[matButton]{flex:1 0 29%}}
   `]
 })
 export class PanelSettings{
   @Input({required:true}) api!:<T>(url:string,method?:string,body?:unknown)=>Promise<T>
   readonly current=location.origin
-  readonly tabs=['系统工具','登录安全','访问设置','版本更新']
-  tab=0
+  readonly tabs=sections
+  @Input({required:true}) admin!:boolean
+  @Input() pending=false
+  @Output() sectionChange=new EventEmitter<SettingsSection>()
+  tab:SettingsSection='系统工具'
   readonly info=signal<Access|null>(null)
   readonly release=signal<Release|null>(null)
   readonly busy=signal(false)
@@ -59,7 +66,7 @@ export class PanelSettings{
     }catch{
       if(!this.progress()||retry++>=12){this.progress.set(null);this.error.set('无法读取升级进度，请刷新或重新登录。');return}
     }
-    if(!this.disposed&&this.tab===3)this.timer=window.setTimeout(()=>this.watch(retry),4000)
+    if(!this.disposed&&this.tab==='版本更新')this.timer=window.setTimeout(()=>this.watch(retry),4000)
   }
   async upgrade(r:Release){
     if(!await this.dialogs.confirm('升级至 '+r.version+' 将创建快照并短暂重启面板。请先保存编辑中的文件，等待其他任务完成。','立即升级？'))return
@@ -68,11 +75,11 @@ export class PanelSettings{
       this.release.set(null);void this.watch()
     })
   }
-  select(i:number){
+  @Input({required:true}) set section(name:SettingsSection){
     clearTimeout(this.timer)
-    if(i===3)void this.watch()
-    this.tab=i;this.error.set('');this.note.set('')
-    if((i===2||i===3)&&!this.info())this.load()
+    this.tab=name;this.error.set('');this.note.set('')
+    if(name==='版本更新')void this.watch()
+    if((name==='访问设置'||name==='版本更新')&&!this.info())this.load()
   }
   private async act(fn:()=>Promise<void>){
     if(this.busy())return

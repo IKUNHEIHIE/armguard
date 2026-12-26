@@ -392,26 +392,31 @@
     }
     @case('安全设置'){@defer (on immediate){<ag-host-security [api]="webApi"/>}@error{<p class="alert" role="alert">安全设置加载失败，请刷新后重试。</p>}}
     @case('日志'){@defer (on immediate){<ag-records [api]="webApi" [audit]="true"/>}@error{<p class="alert" role="alert">日志加载失败，请刷新后重试。</p>}}
-    @case('设置'){@defer (on immediate){<ag-panel-settings [api]="webApi"/>}@error{<p class="alert" role="alert">页面加载失败，请刷新后重试。</p>}}
-    @case('账户'){
-      <h1>账户</h1>
-      <section class="account-grid">
-        <article><h2>当前账户</h2>
-          <dl><dt>用户名</dt><dd>{{user()?.username}}</dd><dt>权限</dt><dd>{{user()?.role==='admin'?'管理员':'只读账号'}}</dd>
-            <dt>主机</dt><dd>{{host()?.hostname}}</dd></dl>
-          <p>当前浏览器使用{{dark()?'深色':'浅色'}}主题</p>
-          <button matButton="outlined" (click)="toggleTheme()">切换主题</button>
-        </article>
-        <form (ngSubmit)="change()" class="password-form">
-          <h2>修改密码</h2><p>修改后，当前账户的所有会话都会退出。</p>
-          <mat-form-field appearance="outline"><mat-label>当前密码</mat-label><input matInput required name="current" type="password" autocomplete="current-password" [(ngModel)]="password"></mat-form-field>
-          <mat-form-field appearance="outline"><mat-label>新密码</mat-label><input matInput required name="next" type="password" autocomplete="new-password" [(ngModel)]="newPassword"><mat-hint [class.danger]="passwordBytes>256||!!newPassword&&newPassword===password">{{newPassword&&newPassword===password?'新密码不能与当前密码相同':'12 至 256 字节 · 已输入 '+passwordBytes+' 字节'}}</mat-hint></mat-form-field>
-          <mat-form-field appearance="outline"><mat-label>确认新密码</mat-label><input matInput required name="repeat" type="password" autocomplete="new-password" [(ngModel)]="repeatPassword">
-            @if(repeatPassword&&repeatPassword!==newPassword){<mat-hint class="danger">两次输入的密码不一致</mat-hint>}
-          </mat-form-field>
-          <button matButton="filled" [disabled]="busy()||!password||!validPassword">保存并退出</button>
-        </form>
-      </section>
+    @case('设置'){
+      @defer (on immediate){
+        <ag-panel-settings [api]="webApi" [admin]="user()?.role==='admin'" [pending]="busy()"
+          [section]="settingsSection" (sectionChange)="selectSettings($event)">
+          @if(settingsSection==='账户'){
+            <section class="account-grid">
+              <article><h2>当前账户</h2>
+                <dl><dt>用户名</dt><dd>{{user()?.username}}</dd><dt>权限</dt><dd>{{user()?.role==='admin'?'管理员':'只读账号'}}</dd>
+                  <dt>主机</dt><dd>{{host()?.hostname}}</dd></dl>
+                <p>当前浏览器使用{{dark()?'深色':'浅色'}}主题</p>
+                <button matButton="outlined" (click)="toggleTheme()">切换主题</button>
+              </article>
+              <form (ngSubmit)="change()" class="password-form">
+                <h2>修改密码</h2><p>修改后，当前账户的所有会话都会退出。</p>
+                <mat-form-field appearance="outline"><mat-label>当前密码</mat-label><input matInput required name="current" type="password" autocomplete="current-password" [(ngModel)]="password"></mat-form-field>
+                <mat-form-field appearance="outline"><mat-label>新密码</mat-label><input matInput required name="next" type="password" autocomplete="new-password" [(ngModel)]="newPassword"><mat-hint [class.danger]="passwordBytes>256||!!newPassword&&newPassword===password">{{newPassword&&newPassword===password?'新密码不能与当前密码相同':'12 至 256 字节 · 已输入 '+passwordBytes+' 字节'}}</mat-hint></mat-form-field>
+                <mat-form-field appearance="outline"><mat-label>确认新密码</mat-label><input matInput required name="repeat" type="password" autocomplete="new-password" [(ngModel)]="repeatPassword">
+                  @if(repeatPassword&&repeatPassword!==newPassword){<mat-hint class="danger">两次输入的密码不一致</mat-hint>}
+                </mat-form-field>
+                <button matButton="filled" [disabled]="busy()||!password||!validPassword">保存并退出</button>
+              </form>
+            </section>
+          }
+        </ag-panel-settings>
+      }@error{<p class="alert" role="alert">页面加载失败，请刷新后重试。</p>}
     }
   }
   </div>
@@ -429,7 +434,7 @@
           <button matButton="text" [id]="'jump-'+$index" [class.focused]="cursor===$index" (click)="choose(t)">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path [attr.d]="icons[t]"/></svg>
             <span><b>{{t}}</b><small>{{keywords[t]}}</small></span>
-            @if(t===tab()){<small>当前页</small>}
+            @if(t===destination){<small>当前页</small>}
           </button>
         }@empty{<ag-empty scene="search" heading="未找到匹配功能" hint="换个关键词，试试“证书”或“上传”。"/>}
       </div>

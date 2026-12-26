@@ -4,7 +4,7 @@ import {EmptyState} from './empty-state'
 import {Backups} from './backups'
 import {Monitor,names} from './monitor'
 import {Notifications,Inbox} from './notifications'
-import {PanelSettings} from './panel-settings'
+import {PanelSettings,type SettingsSection} from './panel-settings'
 import {Store,type ModuleName} from './store'
 import {computed,inject} from '@angular/core'
 import {plotTrend,Reading} from './trend'
@@ -35,7 +35,7 @@ interface Removed { id:string;path:string;modified:number }
 interface FileDialog {paths?:string[];action:'mkdir'|'move'|'copy'|'trash'|'restore'|'zip'|'extract';title:string;source:string;target:string}
 import {TaskCenter} from './task-center'
 import {NavigationEnd,provideRouter,Router} from '@angular/router'
-import {routes,paths,pageAt,type Tab} from './routes'
+import {routes,paths,pageAt,accountPath,type Tab,type Destination} from './routes'
 import {HostFiles} from './host'
 import {HostSecurity} from './host-security'
 @Component({
@@ -92,7 +92,7 @@ class Console implements OnDestroy {
   reveal=signal(false)
   toggleTheme(){ this.dark.update(v=>!v);document.documentElement.classList.toggle('night',this.dark());localStorage.setItem('ag.theme',this.dark()?'dark':'light') }
   uptime(seconds:number){return Math.floor(seconds/86400)+' 天 '+Math.floor(seconds%86400/3600)+' 小时 '+Math.floor(seconds%3600/60)+' 分钟'}
-  readonly icons:Record<Tab,string>={
+  readonly icons:Record<Destination,string>={
     '概览':'M3 3h7v8H3zM14 3h7v5h-7zM14 12h7v9h-7zM3 15h7v6H3z',
     '文件':'M2 6a2 2 0 0 1 2-2h5l3 3h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2zM2 10h20',
     '监控':'M2 12h5l3-9 4 18 3-9h5',
@@ -132,15 +132,37 @@ class Console implements OnDestroy {
   private navigation=this.router.events.subscribe(event=>{
     if(!(event instanceof NavigationEnd)||!this.user())return
     const target=pageAt(event.urlAfterRedirects)
-    if(target===this.tab())return
-    if(!this.tabs.includes(target)||this.busy()||this.dialogs.opened){
+    if(target===this.destination)return
+    if(!this.tabs.includes(this.pageFor(target))||this.busy()||this.dialogs.opened){
       this.syncPath(true)
       return
     }
     this.open(target)
   })
+  settingsSection:SettingsSection='系统工具'
+  get destination():Destination{
+    return this.tab()==='设置'&&this.settingsSection==='账户'?'账户':this.tab()
+  }
+  private pageFor(target:Destination):Tab{
+    return target==='账户'?'设置':target
+  }
+  private activate(target:Destination){
+    const tab=this.pageFor(target)
+    this.tab.set(this.tabs.includes(tab)?tab:'概览')
+    this.settingsSection=target==='账户'||this.user()?.role==='readonly'?'账户':'系统工具'
+  }
+  selectSettings(section:SettingsSection){
+    if(this.busy()||this.user()?.role!=='admin')return
+    if(this.settingsSection==='账户'&&section!=='账户')this.clearPasswordForm()
+    this.settingsSection=section
+    this.error.set('');this.message.set('')
+    this.syncPath()
+  }
+  private clearPasswordForm(){
+    this.password='';this.newPassword='';this.repeatPassword=''
+  }
   private syncPath(replaceUrl=false){
-    const path='/'+paths[this.tab()]
+    const path=this.destination==='账户'?accountPath:'/'+paths[this.tab()]
     if(this.router.url!==path)void this.router.navigateByUrl(path,{replaceUrl})
   }
   constructor(){document.documentElement.classList.toggle('night',this.dark())}
@@ -190,7 +212,7 @@ class Console implements OnDestroy {
   private generation = 0
 
   get tabs(): Tab[] {
-    return this.user()?.role==='admin' ? ['概览','监控','文件','网站','应用商店','Docker','数据库','终端','任务','安全设置','日志','设置','账户'] : ['概览','账户']
+    return this.user()?.role==='admin' ? ['概览','监控','文件','网站','应用商店','Docker','数据库','终端','任务','安全设置','日志','设置'] : ['概览','设置']
   }
   get dirty() { return this.content!==this.saved || (!this.revision && !!this.name) }
   @HostListener('window:beforeunload',['$event'])
@@ -249,8 +271,7 @@ class Console implements OnDestroy {
       const result=await this.api<{token:string,user:User}>('/auth/login','POST',{username:this.username,password:this.password,code:this.otp.trim()})
       this.otp='';this.password='';this.reveal.set(false);this.token=result.token;this.user.set(result.user)
       this.drawer.set(!this.compact())
-      const target=pageAt(this.router.url)
-      this.tab.set(this.tabs.includes(target)?target:'概览')
+      this.activate(pageAt(this.router.url))
       this.hostDirectory='';this.workspaceSource='';this.bindPort=null
       this.moduleTarget=undefined;this.resourcePreset=undefined;this.taskView='backups'
       this.syncPath(true)
@@ -272,8 +293,8 @@ class Console implements OnDestroy {
     if(!expired)void this.router.navigateByUrl('/',{replaceUrl:true})
     this.setupRequest++;this.guide.set(false);this.setup.set(null);this.checking.set(false);this.guideError.set('')
     this.generation++;clearTimeout(this.refreshTimer)
-    this.dialogs.closeAll();this.repeatPassword='';this.message.set('');this.drawer.set(false)
-    this.otp='';this.token=''; this.user.set(null);this.password='';this.newPassword=''
+    this.dialogs.closeAll();this.clearPasswordForm();this.message.set('');this.drawer.set(false)
+    this.otp='';this.token=''; this.user.set(null)
     this.host.set(null);this.data.set(null);this.history.set([]);this.lastOverviewAt=0;this.files.set([])
     this.hostMode.set(true);this.selected=[];this.findText='';this.filter.set('');this.removed.set([]);this.recycle.set(false);this.dialog.set(null);this.transfer.set('')
     if(!expired||!this.dirty)this.directory.set('')
@@ -345,21 +366,22 @@ class Console implements OnDestroy {
   searchOpen=signal(false)
   searchText=''
   cursor=0
-  readonly keywords:Record<Tab,string>={
+  readonly keywords:Record<Destination,string>={
     '概览':'主机 资源 仪表盘 入门 设置向导 dashboard','监控':'CPU 内存 历史 告警规则','文件':'宿主机 上传 下载 编辑器 回收站 ZIP',
     '网站':'Nginx 域名 证书 SSL HTTPS','应用商店':'应用 安装 Nginx Docker MariaDB PostgreSQL PGSQL','Docker':'容器 网络 镜像 数据卷 Compose',
     '数据库':'MariaDB PostgreSQL SQLite SQL 迁移','终端':'SSH Shell',
-    '任务':'计划 定时 备份 恢复 副本 异地 迁入 迁移 执行记录','安全设置':'防火墙 端口 规则 转发 禁ping SSH 密码 密钥 Root 账号 登录日志 Fail2ban 拉黑 安全','日志':'审计 操作记录','设置':'面板安全 二次验证 会话 账号 域名 端口 更新 DNS Swap 虚拟内存 时区 系统密码 内存盘 hosts 镜像源 APT 工具箱','账户':'密码 登录'
+    '任务':'计划 定时 备份 恢复 副本 异地 迁入 迁移 执行记录','安全设置':'防火墙 端口 规则 转发 禁ping SSH 密码 密钥 Root 账号 登录日志 Fail2ban 拉黑 安全','日志':'审计 操作记录','设置':'面板安全 二次验证 会话 账号 域名 端口 更新 DNS Swap 虚拟内存 时区 系统密码 内存盘 hosts 镜像源 APT 工具箱','账户':'修改密码 账号设置 主题 登录'
   }
   get matches(){
     const q=this.searchText.trim().toLowerCase()
-    return this.tabs.filter(t=>(t+' '+this.keywords[t]).toLowerCase().includes(q))
+    const items:Destination[]=this.user()?.role==='readonly'?['概览','账户']:[...this.tabs,'账户']
+    return items.filter(t=>(t+' '+this.keywords[t]).toLowerCase().includes(q))
   }
   showSearch(){
     if(!this.user()||this.busy()||this.dialogs.opened||this.notifications?.opened())return
     this.searchText='';this.cursor=0;this.searchOpen.set(true)
   }
-  choose(t?:Tab){if(t){this.searchOpen.set(false);this.open(t)}}
+  choose(t?:Destination){if(t){this.searchOpen.set(false);this.open(t)}}
   moveCursor(e:KeyboardEvent){
     if(!this.matches.length||!['ArrowUp','ArrowDown'].includes(e.key))return
     e.preventDefault()
@@ -384,17 +406,18 @@ class Console implements OnDestroy {
   openTasks(view:'backups'|'history',preset?:{engine:string;name:string}){
     this.open('任务',null,'',preset,undefined,view)
   }
-  open(t:Tab,port:number|null=null,directory='',preset?:{engine:string;name:string},moduleTarget?:ModuleName,view:'backups'|'history'='backups'){
+  open(target:Destination,port:number|null=null,directory='',preset?:{engine:string;name:string},moduleTarget?:ModuleName,view:'backups'|'history'='backups'){
+    const t=this.pageFor(target)
     if(!this.tabs.includes(t))return
     this.act(async()=>{
       if(t!=='文件'&&!await this.leaveHost()){this.syncPath(true);return}
       if(this.compact())this.drawer.set(false)
-      if(this.tab()==='账户'){this.password='';this.newPassword='';this.repeatPassword=''}
+      if(this.destination==='账户'&&target!=='账户')this.clearPasswordForm()
       this.hostDirectory=t==='文件'?directory.replace(/^\/+/, ''):''
       if(t==='文件'&&(this.hostDirectory||this.tab()!=='文件'))this.hostMode.set(true)
       this.taskView=view;this.resourcePreset=preset;this.moduleTarget=moduleTarget
       if(view==='history')void this.feed.refresh()
-      this.bindPort=port;this.workspaceSource=directory;this.tab.set(t);this.syncPath();document.querySelector('mat-sidenav-content')?.scrollTo(0,0)
+      this.bindPort=port;this.workspaceSource=directory;this.activate(target);this.syncPath();document.querySelector('mat-sidenav-content')?.scrollTo(0,0)
       clearTimeout(this.refreshTimer)
       void this.refresh(++this.generation)
       if(t==='文件'&&!this.hostMode())await this.loadFiles()

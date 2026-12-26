@@ -1,18 +1,24 @@
 <div class="title">
-  <h1>系统与面板设置</h1>
-  <div class="switch" role="group" aria-label="设置分类">
-    @for(name of tabs;track name){<button matButton="text" [class.chosen]="tab===$index" [attr.aria-pressed]="tab===$index" [disabled]="busy()" (click)="select($index)">{{name}}</button>}
-  </div>
+  <h1>{{admin?'系统与面板设置':'账户设置'}}</h1>
+  @if(admin){
+    <div class="switch" role="group" aria-label="设置分类">
+      @for(name of tabs;track name){
+        <button matButton="text" [class.chosen]="tab===name" [attr.aria-pressed]="tab===name"
+          [disabled]="busy()||pending" (click)="sectionChange.emit(name)">{{name}}</button>
+      }
+    </div>
+  }
 </div>
-@if(tab===0){
+<ng-content/>
+@if(admin&&tab==='系统工具'){
   <ag-toolbox [api]="api"/>
 }
-@if(tab===1){
+@if(admin&&tab==='登录安全'){
   <ag-security [api]="api"/>
 }
-@if(tab===2||tab===3){
+@if(admin&&(tab==='访问设置'||tab==='版本更新')){
   <ag-feedback [busy]="busy()" [error]="error()" [notice]="note()" label="处理面板设置"/>
-  @if(tab===2){
+  @if(tab==='访问设置'){
     <div class="layout">
       <article>
         <div class="title"><h2>当前访问</h2><button matButton="text" (click)="load()" [disabled]="busy()">刷新</button></div>

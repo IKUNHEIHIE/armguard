@@ -11,7 +11,7 @@
   nav svg{color:var(--icon,var(--accent))}
   [data-tab="监控"],[data-tab="服务"],[data-tab="安全"],[data-tab="安全设置"]{--icon:var(--success)}
   [data-tab="文件"],[data-tab="日志"]{--icon:var(--disk)}
-  [data-tab="数据库"],[data-tab="终端"],[data-tab="账户"]{--icon:var(--violet)}
+  [data-tab="数据库"],[data-tab="终端"]{--icon:var(--violet)}
   [data-tab="任务"],[data-tab="应用商店"]{--icon:var(--threshold)}
   header nav button[matButton] {
     flex:none;justify-content:flex-start;height:44px;padding:0 18px;

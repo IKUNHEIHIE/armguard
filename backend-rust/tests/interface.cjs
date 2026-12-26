@@ -24,12 +24,18 @@ async function run(){
     await page.getByText('系统信息',{exact:true}).waitFor()
     await click('网站')
     await page.getByText('网站管理',{exact:true}).waitFor()
-    for(const tab of ['文件','网站','应用商店','设置','监控','安全设置','Docker','数据库','终端','任务','日志','账户','概览']){
+    for(const tab of ['文件','网站','应用商店','设置','监控','安全设置','Docker','数据库','终端','任务','日志','概览']){
       await click(tab)
       await page.locator('main h1').first().waitFor()
-      if(['文件','网站','应用商店','设置','监控','安全设置','Docker','数据库','任务','日志','账户'].includes(tab)){
+      if(['文件','网站','应用商店','设置','监控','安全设置','Docker','数据库','任务','日志'].includes(tab)){
         await page.waitForTimeout(950)
         await shot('desktop-'+tab)
+        if(tab==='设置'){
+          assert.equal(await page.locator('nav [data-tab="账户"]').count(),0)
+          await click('账户')
+          await page.locator('.password-form').waitFor()
+          await shot('desktop-账户')
+        }
       }
     }
     await click('切换导航')
@@ -43,21 +49,26 @@ async function run(){
     await page.setViewportSize({width:390,height:844})
     await page.locator('nav').waitFor({state:'hidden'})
     await shot('mobile')
-    for(const tab of ['概览','网站','应用商店','设置','监控','安全设置','Docker','数据库','文件','终端','任务','日志','账户']){
+    for(const tab of ['概览','网站','应用商店','设置','监控','安全设置','Docker','数据库','文件','终端','任务','日志']){
       await click('切换导航')
       await page.locator('nav').waitFor()
       if(tab==='概览'){await page.waitForTimeout(450);await shot('drawer')}
       await click(tab)
       await page.locator('nav').waitFor({state:'hidden'})
       await page.waitForTimeout(700)
-      if(['任务','日志','文件','网站','应用商店','设置','监控','安全设置','Docker','账户'].includes(tab))await shot('mobile-'+tab)
+      if(['任务','日志','文件','网站','应用商店','设置','监控','安全设置','Docker'].includes(tab))await shot('mobile-'+tab)
+      if(tab==='设置'){
+        await click('账户')
+        await page.locator('.password-form').waitFor()
+        await shot('mobile-账户')
+      }
       assert.ok(await page.locator('mat-sidenav-content').evaluate(e=>e.scrollWidth<=e.clientWidth+1),tab)
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),tab)
     }
     await click('退出')
     await page.locator('[name=password]').waitFor()
     assert.deepEqual(errors,[])
-    console.log('PASS theme persistence, desktop navigation and fourteen 390 px views')
+    console.log('PASS theme persistence, desktop navigation and 390 px views')
   }finally{await browser.close()}
 }
 run().catch(e=>{console.error(e);process.exitCode=1})

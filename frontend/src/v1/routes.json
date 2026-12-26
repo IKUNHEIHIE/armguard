@@ -11,10 +11,10 @@
     "任务": "tasks",
     "安全设置": "host-security",
     "日志": "logs",
-    "设置": "security",
-    "账户": "account"
+    "设置": "security"
   },
   "aliases": {
-    "backups": "任务"
+    "backups": "任务",
+    "account": "设置"
   }
 }
