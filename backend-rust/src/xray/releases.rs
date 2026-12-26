@@ -1,9 +1,9 @@
 use super::*;
 const API: &str = "https://api.github.com/repos/XTLS/Xray-core/releases";
-const REMOTE: Failure = (
-    502,
-    "无法读取 XTLS/Xray-core 官方发布，请检查网络或 GitHub 限额",
-);
+const INVALID_RELEASE: Failure = (502, "GitHub 返回的 Xray 发布信息格式异常，请稍后重试");
+const TIMEOUT: Failure = (504, "读取 GitHub 上的 Xray 发布信息超时，请稍后重试");
+const UNAVAILABLE: Failure = (502, "GitHub 发布服务暂时不可用，请稍后重试");
+const RATE_LIMIT: Failure = (429, "GitHub API 请求已达限额，请稍后重试");
 const CORRUPT: Failure = (422, "官方校验摘要缺失或文件校验失败，已取消安装");
 fn asset(arch: &str) -> Result<&'static str> {
     match arch {
@@ -20,26 +20,72 @@ fn tag(v: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b".-".contains(&b))
         && !v.contains("..")
 }
-fn fetch(url: &str) -> Result<Vec<u8>> {
-    command(
+fn response(code: Option<i32>, mut body: Vec<u8>) -> Result<Vec<u8>> {
+    match code {
+        Some(0) => {}
+        Some(28 | 124) => return Err(TIMEOUT),
+        Some(18 | 56 | 92) => return Err(UNAVAILABLE),
+        Some(6) => return Err((502, "无法解析 GitHub 域名，请检查服务器 DNS")),
+        Some(60) => return Err((502, "GitHub 证书校验失败，请检查系统时间和 CA 证书")),
+        Some(63) => return Err((502, "GitHub 发布信息超出大小限制")),
+        _ => return Err((502, "连接 GitHub 失败，请检查服务器出站网络和 curl")),
+    }
+    // curl appends the final HTTP status after the decompressed response.
+    let end = body.len().checked_sub(3).ok_or(INVALID_RELEASE)?;
+    match &body[end..] {
+        b"200" => {
+            body.truncate(end);
+            Ok(body)
+        }
+        b"429" => Err(RATE_LIMIT),
+        b"403" => {
+            let message = serde_json::from_slice::<Value>(&body[..end]).unwrap_or_default();
+            if s(&message["message"])
+                .to_ascii_lowercase()
+                .contains("rate limit")
+            {
+                return Err(RATE_LIMIT);
+            }
+            Err((502, "GitHub 拒绝访问发布信息（HTTP 403）"))
+        }
+        b"404" => Err((502, "GitHub 上未找到该版本或校验文件")),
+        b"408" | b"504" => Err(TIMEOUT),
+        b"500" | b"502" | b"503" => Err(UNAVAILABLE),
+        _ => Err(INVALID_RELEASE),
+    }
+}
+fn fetch_once(url: &str) -> Result<Vec<u8>> {
+    let (status, body) = command_status(
         "/usr/bin/curl",
         &[
             "-q",
-            "-fsSL",
+            "-sSL",
+            "--compressed",
+            "--write-out",
+            "%{http_code}",
             "--proto",
             "=https",
             "--max-filesize",
             "4194304",
             "--connect-timeout",
             "6",
-            "--retry",
-            "1",
             url,
         ],
         &[],
-        "18",
+        "15",
     )
-    .map_err(|_| REMOTE)
+    .map_err(|_| (502, "无法读取发布信息，请检查 curl 和响应大小"))?;
+    response(status.code(), body)
+}
+fn fetch(url: &str) -> Result<Vec<u8>> {
+    // Each attempt gets a fresh pipe. A retry must not append to a partial JSON response.
+    match fetch_once(url) {
+        Err(TIMEOUT | UNAVAILABLE) => {
+            std::thread::sleep(Duration::from_secs(1));
+            fetch_once(url)
+        }
+        result => result,
+    }
 }
 fn describe(r: &Value, name: &str) -> Option<Value> {
     let v = s(&r["tag_name"]);
@@ -63,7 +109,7 @@ pub fn list(page: u64) -> Result<Value> {
     }
     let name = asset(std::env::consts::ARCH)?;
     let raw = fetch(&format!("{API}?per_page=12&page={page}"))?;
-    let rows: Vec<Value> = serde_json::from_slice(&raw).map_err(|_| REMOTE)?;
+    let rows: Vec<Value> = serde_json::from_slice(&raw).map_err(|_| INVALID_RELEASE)?;
     let versions: Vec<_> = rows.iter().filter_map(|r| describe(r, name)).collect();
     Ok(json!({"versions":versions,"more":rows.len()==12,"asset":name}))
 }
@@ -88,7 +134,8 @@ pub fn download(d: &Value, unit: &str) -> Result<String> {
     }
     let name = asset(std::env::consts::ARCH)?;
     let raw = fetch(&format!("{API}/tags/{v}"))?;
-    let row = describe(&serde_json::from_slice(&raw).map_err(|_| REMOTE)?, name).ok_or(CORRUPT)?;
+    let metadata = serde_json::from_slice(&raw).map_err(|_| INVALID_RELEASE)?;
+    let row = describe(&metadata, name).ok_or(CORRUPT)?;
     if row["version"] != v || row["preview"] == true && d["preview"] != true {
         return Err(INVALID);
     }
@@ -117,7 +164,7 @@ pub fn download(d: &Value, unit: &str) -> Result<String> {
         &[],
         "105",
     )
-    .map_err(|_| REMOTE)?;
+    .map_err(|_| (502, "下载 Xray 内核失败，请检查服务器网络和磁盘空间"))?;
     let mut file = fs::File::open(&archive.0).map_err(err)?;
     let mut h = Sha256::new();
     let n = std::io::copy(&mut file, &mut h).map_err(err)?;
@@ -178,6 +225,23 @@ pub fn download(d: &Value, unit: &str) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn release_responses() {
+        let parse = |text: &str| response(Some(0), text.as_bytes().to_vec());
+        assert_eq!(parse("[]200").unwrap(), b"[]");
+        assert_eq!(parse("sum\n200").unwrap(), b"sum\n");
+        assert_eq!(parse("504"), Err(TIMEOUT));
+        assert_eq!(parse("bad gateway502"), Err(UNAVAILABLE));
+        assert_eq!(parse("429"), Err(RATE_LIMIT));
+        assert_eq!(
+            parse(r#"{"message":"API rate limit exceeded"}403"#),
+            Err(RATE_LIMIT)
+        );
+        assert_ne!(parse("forbidden403"), Err(RATE_LIMIT));
+        assert_eq!(response(Some(124), b"partial200".to_vec()), Err(TIMEOUT));
+        assert_eq!(response(Some(18), b"partial200".to_vec()), Err(UNAVAILABLE));
+        assert_eq!(parse(""), Err(INVALID_RELEASE));
+    }
     #[test]
     fn sources() {
         assert!(tag("v26.12.22"));

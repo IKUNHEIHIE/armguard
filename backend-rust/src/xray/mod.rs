@@ -105,6 +105,18 @@ fn store(path: &Path, data: &impl Serialize) -> Result<()> {
     )
 }
 fn command(cmd: &str, args: &[&str], input: &[u8], seconds: &str) -> Result<Vec<u8>> {
+    let (status, buf) = command_status(cmd, args, input, seconds)?;
+    if !status.success() {
+        return Err(IO);
+    }
+    Ok(buf)
+}
+fn command_status(
+    cmd: &str,
+    args: &[&str],
+    input: &[u8],
+    seconds: &str,
+) -> Result<(std::process::ExitStatus, Vec<u8>)> {
     let mut child = Command::new("/usr/bin/timeout")
         .args(["-k", "2", seconds, cmd])
         .args(args)
@@ -126,10 +138,11 @@ fn command(cmd: &str, args: &[&str], input: &[u8], seconds: &str) -> Result<Vec<
         .take(4 * 1024 * 1024 + 1)
         .read_to_end(&mut buf)
         .map_err(err)?;
-    if !child.wait().map_err(err)?.success() || buf.len() > 4 * 1024 * 1024 {
+    let status = child.wait().map_err(err)?;
+    if buf.len() > 4 * 1024 * 1024 {
         return Err(IO);
     }
-    Ok(buf)
+    Ok((status, buf))
 }
 fn output(cmd: &str, args: &[&str]) -> String {
     String::from_utf8_lossy(&command(cmd, args, &[], "6").unwrap_or_default())
