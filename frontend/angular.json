@@ -51,7 +51,9 @@
             "scripts": [],
             "allowedCommonJsDependencies": [
               "@xterm/xterm",
-              "@xterm/addon-fit"
+              "@xterm/addon-fit",
+              "qrcode",
+              "dijkstrajs"
             ],
             "outputHashing": "all",
             "optimization": {

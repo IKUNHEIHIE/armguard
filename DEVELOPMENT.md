@@ -2,6 +2,15 @@
 
 主线为 1.2.0-beta.1 开发代码。稳定版、预发布版和源码有不同的安装行为，按目标标签阅读对应手册。[维护约定](AGENTS.md) · [变更记录](CHANGELOG.md) · [审查记录](docs/REVIEW-1.2.md) · [实测数据](backend-rust/TESTING.md)
 
+## Xray 插件开发范围
+
+Xray 管理是独立于四个基础应用的可选插件，面向个人用户的单机多节点管理。接手前请阅读 `docs/XRAY-PLAN.md` 中的「明确不开发的功能」。这七项已永久排除，不列入后续版本或待办清单。
+
+- 前端 `frontend/src/v1/xray/` 由应用商店延迟加载，无独立路由。二维码库只在生成时加载。请求经 `POST /api/v1/admin` 的 `op=xray` 进入管理员套接字。请求体的 `content` 可能包含密钥，审计只记录操作名。
+- Rust 代码在 `backend-rust/src/xray/`。`service.rs` 处理实例、快照和回退，`releases.rs` 处理 GitHub 资产，`nodes.rs` 处理入站和分享，`certs.rs` 处理证书和目标检查。`armguard-web --xray-check` 用于只读发现和校验，`--xray-renew` 供 Certbot 部署钩子使用。
+- 操作通过 `/run/armguard-xray.lock` 串行执行。保留 `initial`、`backup`、`previous`、`version` 四类本机快照。新装实例的 systemd 服务为 `armguard-xray.service`。内核在 `/opt/armguard-xray`，管理数据与实际配置位置见用户手册。禁止提交业务配置、分享链接和证书密钥。
+- 最小验证可先运行 `cargo test --manifest-path backend-rust/Cargo.toml --locked --bin armguard-web xray` 与 `npm run build:v1`。独立空白 systemd 客机上的集成测试说明见 [验证记录](backend-rust/TESTING.md)。
+
 ## 接手和分支
 
 ```sh

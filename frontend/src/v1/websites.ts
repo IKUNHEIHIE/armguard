@@ -14,7 +14,7 @@ import {Component, Input, OnDestroy, OnInit, signal} from '@angular/core'
 import {DatePipe} from '@angular/common'
 import {FormsModule} from '@angular/forms'
 
-interface Certificate { issuer:string; serial:string; expires:number|null; renewal:boolean }
+interface Certificate { xray?:string[]; issuer:string; serial:string; expires:number|null; renewal:boolean }
 interface Host { domain:string; revision?:string; certificate:Certificate|null }
 interface Site extends Host { aliases?:string[]; root?:string; remark?:string; bundle?:boolean; route?:string; revision:string; enabled:boolean; tls:boolean; upstream?:string; port:number|null }
 interface Inventory {
@@ -237,6 +237,10 @@ export class Websites implements OnInit,OnDestroy {
     })
   }
   async change(site:Site,action:'toggle'|'remove'){
+    if(action==='remove' && site.certificate?.xray?.length){
+      await this.dialogs.confirm('使用此证书的 Xray 节点有 '+site.certificate.xray.join('、')+'。请先更换节点证书并保留网站续期验证。','证书仍在使用',false)
+      return
+    }
     if(action==='remove' && !await this.dialogs.confirm(site.root?'将移除 '+site.domain+' 的网站配置，保留 '+site.root+' 及其中所有文件。':'确定移除 '+site.domain+' 的配置与全部已发布内容？此操作无法撤销。','移除网站'))return
     this.act(async()=>{
       this.created.set(null)

@@ -1,3 +1,4 @@
+@if(!extension()){
 <div class="title"><h1>应用商店</h1><button matButton="outlined" (click)="refresh()" [disabled]="busy()">刷新</button></div>
 <ag-feedback [busy]="busy()" [error]="error()&&!configuring() ? error() : ''" [notice]="notice()&&!configuring() ? notice() : ''" label="加载应用"></ag-feedback>
 
@@ -145,4 +146,9 @@
       <div class="controls footer"><button matButton="text" [disabled]="busy()" (click)="closeSettings()">关闭</button></div>
     </article>
   </ng-template>
+}
+
+}
+@defer (on immediate){
+  <ag-xray [api]="api" (expanded)="extension.set($event)"/>
 }

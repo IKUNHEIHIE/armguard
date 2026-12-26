@@ -218,7 +218,7 @@ class Console implements OnDestroy {
   async api<T>(path:string,method='GET',body?:unknown):Promise<T>{
     const t=this.token
     let r:Response
-    try{r=await fetch('/api/v1'+path,{method,cache:'no-store',signal:AbortSignal.timeout(path==='/copies'||path==='/admin'&&['zip','copy','extract','remote_download','toolbox','security_fw','security_ssh'].includes((body as {op?:string})?.op??'')||path==='/operations'||path.startsWith('/vault')||path==='/files/batch'||path.endsWith('/transfer')?270000:path==='/websites'||path==='/setup'||path==='/admin'?30000:10000),
+    try{r=await fetch('/api/v1'+path,{method,cache:'no-store',signal:AbortSignal.timeout(path==='/copies'||path==='/admin'&&['zip','copy','extract','remote_download','toolbox','security_fw','security_ssh','xray'].includes((body as {op?:string})?.op??'')||path==='/operations'||path.startsWith('/vault')||path==='/files/batch'||path.endsWith('/transfer')?270000:path==='/websites'||path==='/setup'||path==='/admin'?30000:10000),
       headers:{'Content-Type':'application/json',...(t?{Authorization:'Bearer '+t}:{})},
       body:body===undefined?undefined:JSON.stringify(body)})}
     catch(e){
@@ -311,7 +311,7 @@ class Console implements OnDestroy {
       try{
       if(last<0||localStorage.getItem('ag-notify')!=='yes'||!('Notification' in window)||Notification.permission!=='granted')return
       for(const e of events.filter(e=>!e.seen&&e.id>last&&e.id>this.seenThrough).slice(0,3))
-        new Notification('ArmGuard · '+names[e.metric],{body:(e.active?'告警':'已恢复')+' · '+e.value.toFixed(1)+'%',tag:'ag-'+e.metric})
+        new Notification('ArmGuard · '+names[e.metric],{body:e.metric.startsWith('xray_')?(e.active?'请在应用商店检查 Xray 证书':'已恢复'):(e.active?'告警':'已恢复')+' · '+e.value.toFixed(1)+'%',tag:'ag-'+e.metric})
       }catch{/* Browser notifications are optional. */}
     }catch{if(request===this.noticeRequest)this.noticeFailed.set(true)}
   }

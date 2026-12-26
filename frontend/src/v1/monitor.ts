@@ -11,8 +11,8 @@ import {MatSlideToggleModule} from '@angular/material/slide-toggle'
 type Metric='cpu'|'memory'|'disk'
 interface Rule{metric:Metric;threshold:number;enabled:boolean;active:boolean}
 interface Point{at:number;cpu:number|null;memory:number|null;disk:number|null;rx:number|null;tx:number|null}
-export interface Notice{id:number;metric:Metric;value:number;active:boolean;at:number;threshold:number;seen:boolean}
-export const names={cpu:'CPU',memory:'内存',disk:'磁盘'}
+export interface Notice{id:number;metric:Metric|'xray_expiry'|'xray_renew';value:number;active:boolean;at:number;threshold:number;seen:boolean}
+export const names={xray_expiry:'Xray 证书到期提醒',xray_renew:'Xray 证书同步',cpu:'CPU',memory:'内存',disk:'磁盘'}
 interface Stats{samples:Point[];rules:Rule[]}
 @Component({selector:'ag-monitor',standalone:true,imports:[Feedback,EmptyState,MatButtonModule,MatInputModule,MatFormFieldModule,MatSlideToggleModule,FormsModule,DatePipe,DecimalPipe],templateUrl:'./monitor.html',styleUrl:'./monitor.scss'})
 export class Monitor implements OnInit,OnDestroy{

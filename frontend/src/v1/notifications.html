@@ -28,11 +28,15 @@
             <span class="symbol">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path [attr.d]="e.active?'M12 8v5m0 3v.1M10.3 4.5 2.7 18a1.8 1.8 0 0 0 1.6 2.6h15.4a1.8 1.8 0 0 0 1.6-2.6L13.7 4.5a2 2 0 0 0-3.4 0Z':'m5 12 4 4 10-10'"/></svg>
             </span>
-            <div><strong>{{names[e.metric]}} · {{e.active?'超过阈值':'恢复正常'}}</strong>
+            <div><strong>{{names[e.metric]}} · {{!e.active?'恢复正常':e.metric==='xray_renew'?'失败':e.metric==='xray_expiry'?'请检查':'超过阈值'}}</strong>
               @if(!e.seen){<i aria-label="未读" role="img"></i>}
               <small>{{e.at*1000|date:'yyyy-MM-dd HH:mm:ss'}}</small>
             </div>
+            @if(e.metric==='xray_expiry'||e.metric==='xray_renew'){
+              <div class="value">@if(e.active&&e.metric==='xray_expiry'){<b>{{e.value<0?'已过期':'剩余 '+e.value+' 天'}}</b>}<small>应用商店 · Xray</small></div>
+            }@else{
             <div class="value"><b>{{e.value|number:'1.0-1'}}%</b><small>阈值 {{e.threshold}}%</small></div>
+            }
           </div>
         }@empty{<ag-empty scene="bell" class="compact" heading="暂无告警记录" hint="资源超限或恢复正常时，通知会显示在这里。"/>}
       }

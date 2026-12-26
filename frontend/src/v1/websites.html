@@ -68,6 +68,7 @@
         <div class="entry">
           <div><b>{{host.domain}}</b><small>{{host.domain===data.panel?'面板 · 受保护':'托管网站'}}</small>
             @if(host.certificate;as cert){<details><summary>证书详情</summary>
+              @if(cert.xray?.length){<p>关联 Xray 节点 · {{cert.xray?.join('、')}}</p>}
               <small>{{cert.issuer}}</small><small>序列号 {{cert.serial}}</small>
               <small>续期配置{{cert.renewal?'已就绪':'缺失'}}</small>
             </details>}

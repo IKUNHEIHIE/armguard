@@ -494,7 +494,7 @@ fn certificate(domain: &str) -> Value {
     };
     let expires = text("/usr/bin/date", &["-u", "-d", field("notAfter="), "+%s"])
         .and_then(|s| s.parse::<i64>().ok());
-    json!({"issuer":field("issuer="),"expires":expires,"serial":field("serial="),
+    json!({"xray":admin::xray::certs::affected(domain),"issuer":field("issuer="),"expires":expires,"serial":field("serial="),
         "renewal":Path::new(&format!("/etc/letsencrypt/renewal/{domain}.conf")).is_file()})
 }
 fn inventory(policy: &Policy) -> Result<Value> {
@@ -931,6 +931,23 @@ fn handle(archive: &mut Option<fs::File>) -> Result<Value> {
     execute(serde_json::from_slice(&data).map_err(|_| BAD)?, archive)
 }
 fn main() {
+    if std::env::args().nth(1).as_deref() == Some("--xray-check") {
+        match admin::xray::diagnostic() {
+            Ok(info) => println!("{info}"),
+            Err((_, reason)) => {
+                eprintln!("{reason}");
+                std::process::exit(1);
+            }
+        }
+        return;
+    }
+    if std::env::args().nth(1).as_deref() == Some("--xray-renew") {
+        if admin::xray::certs::renew().is_err() {
+            eprintln!("Xray certificate deployment failed, check ArmGuard.");
+            std::process::exit(1);
+        }
+        return;
+    }
     use std::io::BufRead;
     // Existing JSON-only clients (including website services) keep the old protocol.
     if std::env::args().nth(1).as_deref() == Some("--system") {

@@ -1,3 +1,4 @@
+import {XrayManager} from './xray/manager'
 import {Feedback} from './feedback'
 import {DialogIcon} from './dialogs'
 import {Component,Input,OnInit,OnDestroy,inject,signal} from '@angular/core'
@@ -26,10 +27,11 @@ type Status=Record<ModuleName,boolean>&{states?:Record<ModuleName,ModuleState>;r
 
 @Component({
   selector:'ag-store',standalone:true,
-  imports:[Feedback,DialogIcon,MatCardModule,MatButtonModule,MatInputModule,MatFormFieldModule,MatProgressBarModule,FormsModule,PanelDialog],
+  imports:[XrayManager,Feedback,DialogIcon,MatCardModule,MatButtonModule,MatInputModule,MatFormFieldModule,MatProgressBarModule,FormsModule,PanelDialog],
   templateUrl:'./store.html',styleUrl:'./store.scss'
 })
 export class Store implements OnInit,OnDestroy{
+  extension=signal(false)
   @Input({required:true}) api!:Api
   private dialogs=inject(Dialogs)
   private disposed=false

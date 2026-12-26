@@ -351,6 +351,7 @@ pub async fn admin(
     if !matches!(
         req.op.as_str(),
         "modules"
+            | "xray"
             | "panel_access"
             | "toolbox"
             | "security_fw"
@@ -391,10 +392,14 @@ pub async fn admin(
         return Ok(ok(json!({"task_id":id,"running":true,"ready":false}))?.into_response());
     }
     let action = format!("host_{}", req.op);
-    let label = format!("{}:{}/{} {}", req.scope, req.path, req.name, req.target);
+    let label = if req.op == "xray" {
+        xray_label(&req.name).to_owned()
+    } else {
+        format!("{}:{}/{} {}", req.scope, req.path, req.name, req.target)
+    };
     let wait = if matches!(
         req.op.as_str(),
-        "remote_download" | "copy" | "zip" | "extract"
+        "remote_download" | "copy" | "zip" | "extract" | "xray"
     ) || (req.op == "toolbox" && matches!(req.scope.as_str(), "swap" | "mirror") && req.name != "read")
         || (req.op == "security_fw" && matches!(req.name.as_str(), "install" | "toggle" | "forward_save"))
         || (req.op == "security_ssh" && matches!(req.name.as_str(), "f2b_install" | "f2b_toggle"))
@@ -403,7 +408,8 @@ pub async fn admin(
     } else {
         25
     };
-    let is_read_only = (req.op == "toolbox" && matches!(req.name.as_str(), "read" | "test" | "bench"))
+    let is_read_only = (req.op == "xray" && matches!(req.name.as_str(), "status" | "inspect" | "releases" | "certs" | "logs" | "node" | "probe"))
+        || (req.op == "toolbox" && matches!(req.name.as_str(), "read" | "test" | "bench"))
         || (req.op == "security_fw" && req.name == "read")
         || (req.op == "security_ssh"
             && matches!(
@@ -731,4 +737,14 @@ pub async fn copies(
     db.run(move |c| audit(c, &user.name, &format!("website_{action}"), &label, status))
         .await?;
     ok(result?)
+}
+
+// Only whitelisted operation names belong in audit records, never credentials or caller-supplied labels.
+pub fn xray_label(action: &str) -> &str {
+    match action {
+        "validate" | "enable" | "install" | "adopt" | "detach" | "start" | "stop" | "restart" |
+        "boot" | "restore" | "backup" | "save" | "delete" | "toggle" | "share" |
+        "certbot" | "issue" | "import" | "self" | "uninstall" | "purge" | "device" | "pin" | "sync" => action,
+        _ => "xray"
+    }
 }

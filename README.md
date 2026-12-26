@@ -14,6 +14,8 @@
 | 试用 1.2 | 在 [Releases](https://github.com/IKUNHEIHIE/armguard/releases) 选择带 Pre-release 标记的版本，先在测试机验证 |
 | 参与开发 | 主分支为 **1.2.0-beta.1** 开发代码。下面的界面与功能以此版本为准，安装包以发布页为准 |
 
+开发分支另提供可选的 [Xray 管理插件](backend-rust/GUIDE.md#xray-管理)，支持接管原生服务、选择官方内核、管理节点与证书。已发布版本的功能以对应标签为准。
+
 ## 安装与登录
 
 支持使用 systemd 的 Debian 13、Ubuntu 24.04 及更新版本。提供 ARM64、AMD64 和 ARMv7 构建，ARMv7 尚未完成真机验证。运行面板无需 Node.js 或 Docker。

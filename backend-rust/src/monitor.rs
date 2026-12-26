@@ -84,11 +84,30 @@ fn capture(c: &mut Connection, v: Value) -> Result<()> {
     tx.commit()?;
     Ok(())
 }
+fn certificate_notices(c: &mut Connection, now: i64) -> Result<()> {
+    let Ok(raw) = std::fs::read("/var/lib/armguard-xray-status.json") else { return Ok(()) };
+    let Ok(status) = serde_json::from_slice::<Value>(&raw) else {return Ok(())};
+    let days = status["expiry"].as_i64().map(|epoch| (epoch-now).div_euclid(86400));
+    for (metric,active,value) in [
+        ("xray_expiry",days.is_some_and(|n| n<=14),days.unwrap_or(0)),
+        ("xray_renew",status["failed"]==true,0)
+    ]{
+        c.execute("INSERT INTO notices(at,metric,value,threshold,active)
+            SELECT ?1,?2,?3,14,?4 WHERE ?4 != COALESCE((SELECT active FROM notices WHERE metric=?2 ORDER BY id DESC LIMIT 1),0)",
+            params![now,metric,value,active])?;
+    }
+    Ok(())
+}
 pub async fn worker(db: Db, rx: Latest) {
     let mut timer = tokio::time::interval(Duration::from_secs(15));
     timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    let mut ticks=0;
     loop {
         timer.tick().await;
+        if ticks==0 {
+            let _=db.run(|c|certificate_notices(c,std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs() as i64)).await;
+        }
+        ticks=(ticks+1)%60;
         let val = rx.borrow().realtime.clone();
         if let Err(e) = db.run(move |c| capture(c, val)).await {
             eprintln!("metric history: {e:?}")
