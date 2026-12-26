@@ -4,7 +4,7 @@
 
 [下载安装](https://github.com/IKUNHEIHIE/armguard/releases/latest) · [用户手册](backend-rust/GUIDE.md) · [版本记录](CHANGELOG.md) · [开发指南](DEVELOPMENT.md) · [实测数据](backend-rust/TESTING.md)
 
-![ArmGuard 主机概览与首次使用引导](docs/screenshots/overview.png)
+![ArmGuard 主机概览与首次使用引导（演示数据）](docs/screenshots/overview.png)
 
 ## 选择版本
 
@@ -14,7 +14,7 @@
 | 试用 1.2 | 在 [Releases](https://github.com/IKUNHEIHIE/armguard/releases) 选择带 Pre-release 标记的版本，先在测试机验证 |
 | 参与开发 | 主分支为 **1.2.0-beta.1** 开发代码。下面的界面与功能以此版本为准，安装包以发布页为准 |
 
-开发分支另提供可选的 [Xray 管理插件](backend-rust/GUIDE.md#xray-管理)，支持接管原生服务、选择官方内核、管理节点与证书。已发布版本的功能以对应标签为准。
+下方截图使用演示数据，展示 1.2 开发版。已发布版本的功能以对应标签为准。
 
 ## 安装与登录
 
@@ -22,7 +22,7 @@
 
 1. 打开目标版本的发布页，复制「一键安装」下的完整命令，在服务器终端执行。需要 Bash、curl、可信 CA 和 root 或 sudo 权限。命令会校验安装器和对应的 Linux 包。
 2. **v1.1.0** 默认通过 SSH 隧道访问。**1.2 新装**按安装器输出的完整 HTTPS 地址访问，保留末尾入口路径。在云安全组中为自己的来源地址放行对应 TCP 端口，首次访问前[核对证书指纹](backend-rust/GUIDE.md#首次登录)。旧安装升级保留原访问方式。
-3. 使用 `admin` 登录，立即修改初始密码。管理员可以修改宿主机系统文件，请妥善保管账号和备份。
+3. 使用 `admin` 登录并修改初始密码。1.2 开发版可点击左下角头像直达「设置 → 账户」。管理员可以修改宿主机系统文件，请妥善保管账号和备份。
 
 已有面板请使用发布页的**升级命令**。先备份网站、数据库及容器卷，再执行[升级与回退](backend-rust/GUIDE.md#升级与回退)。
 
@@ -33,7 +33,12 @@
 | ![四个按需安装的基础应用](docs/screenshots/store.png) | ![系统防火墙规则和转发](docs/screenshots/firewall.png) |
 | Nginx、MariaDB、PostgreSQL 和 Docker。优先推荐 APT 原生 MariaDB，SQLite 可直接使用。 | 管理端口、转发、SSH 账号与公钥，查看登录记录。面板登录策略独立配置。 |
 
-- **文件与网站**　从根目录浏览，支持分片续传、权限编辑、压缩和回收站。创建静态站点可自动生成首页，也能自定义反代地址和申请证书。
+| [账户设置](backend-rust/GUIDE.md#账户与登录安全) | [Xray 管理](backend-rust/GUIDE.md#xray-管理) |
+| --- | --- |
+| ![账户信息、主题和密码](docs/screenshots/account.png) | ![Xray 节点管理](docs/screenshots/xray.png) |
+| 在「设置 → 账户」切换主题、修改个人密码。只读用户也能管理自己的账户。 | 在应用商店按需启用。通过「节点管理」配置节点，在「服务与内核」检查更新和查看日志。 |
+
+- **文件与网站**　从根目录浏览，支持分片续传、权限编辑、压缩和回收站。安装 Nginx 免填域名，使用 IP 访问面板也能安装。创建静态站点可自动生成首页，也能自定义反代地址和申请证书。
 - **终端与容器**　打开终端自动连接，支持多会话。可查看容器日志、调整配置并管理 Compose 项目。
 - **监控与备份**　查看资源历史，从右上角铃铛处理告警。在「任务」创建计划、恢复到新目标或迁移异地备份。
 - **低配置实测**　在限制为 448 MiB、0.8 核的 ARM64 隔离环境中，开发版主进程空闲 RSS 约 9.2 MiB。采样持续 60 秒，不含业务进程。[查看测量范围与历史结果](backend-rust/TESTING.md)

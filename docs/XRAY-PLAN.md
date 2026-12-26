@@ -1,6 +1,6 @@
 # ArmGuard · Xray 管理插件功能范围与验收
 
-基于 ArmGuard 1.2.0-beta.1 开发代码（`a43da26`），由应用商店按需启用。见[用户手册](../backend-rust/GUIDE.md#xray-管理)和[实测记录](../backend-rust/TESTING.md)。
+基于 ArmGuard 1.2.0-beta.1 开发代码，由应用商店按需启用。见[用户手册](../backend-rust/GUIDE.md#xray-管理)和[实测记录](../backend-rust/TESTING.md)。
 
 ## 明确不开发的功能
 

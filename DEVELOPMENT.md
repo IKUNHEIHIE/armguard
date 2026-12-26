@@ -2,6 +2,11 @@
 
 主线为 1.2.0-beta.1 开发代码。稳定版、预发布版和源码有不同的安装行为，按目标标签阅读对应手册。[维护约定](AGENTS.md) · [变更记录](CHANGELOG.md) · [审查记录](docs/REVIEW-1.2.md) · [实测数据](backend-rust/TESTING.md)
 
+## 近期入口变更
+
+- **设置与账户**　`frontend/src/v1/routes.json` 将 `account` 保留为「设置」的别名。`routes.ts` 使用绝对地址 `/security?tab=account` 跳转，避免丢失查询参数。`main.ts` 和 `console.html` 管理导航及改密表单，`panel-settings.ts` 管理设置分类。管理员默认打开系统工具，只读用户只显示账户。保留 `security` 和 `account` 两个入口保留字。回归用例见 `backend-rust/tests/experience.cjs`、`interface.cjs` 和 `responsive.cjs`。
+- **网站初始化**　商店首次安装 Nginx 时从浏览器主机名识别面板域名。IP 和 localhost 对应空字符串。`backend-rust/deploy/initialize.sh` 支持无域名初始化，修复安装时保留已有 `web.json`。网站服务将主域名和附加 HTTPS 入口合并去重，返回 `panels` 列表，同时保留旧客户端使用的 `panel` 和 `certificate` 字段。修改时一起检查主域名、别名和反向代理目标的冲突处理。
+
 ## Xray 插件开发范围
 
 Xray 管理是独立于四个基础应用的可选插件，面向个人用户的单机多节点管理。接手前请阅读 `docs/XRAY-PLAN.md` 中的「明确不开发的功能」。这七项已永久排除，不列入后续版本或待办清单。
