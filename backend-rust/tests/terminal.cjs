@@ -33,7 +33,7 @@ async function run(){
       }
       throw Error(label+' failed: '+JSON.stringify(output.slice(-450))+' '+await page.locator('ag-terminal-session:not([hidden]) [role=status]').innerText()+' '+faults.join(','))
     }
-    await until(()=>output.includes('armguard:'),'prompt')
+    await until(()=>output.includes('mintpanel:'),'prompt')
     await click('全屏')
     await page.getByRole('button',{name:'退出全屏',exact:true}).waitFor()
     await page.keyboard.press('Escape')
@@ -48,7 +48,7 @@ async function run(){
       await until(()=>output.includes('ONE-19'),'first tab')
       output=''
       await click('新建终端')
-      await until(()=>output.includes('armguard:'),'second tab prompt')
+      await until(()=>output.includes('mintpanel:'),'second tab prompt')
       await command('ag_value=9; echo TWO-$((ag_value*2))')
       await until(()=>output.includes('TWO-18'),'second tab')
       await page.keyboard.press('Alt+1')
@@ -86,7 +86,7 @@ async function run(){
     await until(()=>closed,'disconnect')
     output='';closed=false
     await click('重新连接')
-    await until(()=>output.includes('armguard:'),'reconnect')
+    await until(()=>output.includes('mintpanel:'),'reconnect')
     await command('test ! -e /tmp/probe && echo RESET-$((77+7))')
     await until(()=>output.includes('RESET-84'),'fresh session')
     await command('exit')

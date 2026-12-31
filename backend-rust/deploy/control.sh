@@ -10,6 +10,8 @@ case $base in
     /opt/armguard-trial) unit=armguard-trial; port=18489; flags=(--trial); cli=/usr/local/bin/armguard-trial; aliases=() ;;
     *) die 'Use the installed mintpanel command' ;;
 esac
+display_cli=mintpanel
+if [[ $unit == armguard-trial ]]; then display_cli=armguard-trial; fi
 service=/etc/systemd/system/$unit.service
 state=/var/lib/$unit
 config=/etc/$unit-notify.json
@@ -411,13 +413,13 @@ PY
         fi
         if curl -q -fsS --max-time 3 "http://127.0.0.1:$port/healthz" >/dev/null; then echo 'Health: OK'
         else
-            echo "本机面板无响应。先执行 sudo ${cli##*/} logs 查看日志，服务已停止时执行 sudo ${cli##*/} start。"
+            echo "本机面板无响应。先执行 sudo $display_cli logs 查看日志，服务已停止时执行 sudo $display_cli start。"
             failed=1
         fi
         if [[ -n $https_port ]]; then
             if curl -q -kfsS --max-time 3 "https://127.0.0.1:$https_port/healthz" >/dev/null; then echo "HTTPS (:$https_port): OK"
             else
-                echo "本机 HTTPS 无响应。请核对证书和 TCP $https_port 占用，端口冲突时运行 sudo ${cli##*/} port。"
+                echo "本机 HTTPS 无响应。请核对证书和 TCP $https_port 占用，端口冲突时运行 sudo $display_cli port。"
                 failed=1
             fi
         fi
@@ -429,11 +431,11 @@ if db.execute('PRAGMA quick_check').fetchone()!=('ok',): sys.exit('Database chec
 print('Database: OK, schema',db.execute('PRAGMA user_version').fetchone()[0])
 PY
         then
-            echo "无法验证面板数据库。请先保留 $state，检查磁盘和权限，再运行 sudo ${cli##*/} snapshots 查看升级快照。"
+            echo "无法验证面板数据库。请先保留 $state，检查磁盘和权限，再运行 sudo $display_cli snapshots 查看升级快照。"
             failed=1
         fi
         if ((failed == 0)); then
-            echo "本机检查通过。若仍无法访问，请用 sudo ${cli##*/} info 核对完整入口，再检查防火墙、云安全组或反向代理。"
+            echo "本机检查通过。若仍无法访问，请用 sudo $display_cli info 核对完整入口，再检查防火墙、云安全组或反向代理。"
         fi
         echo "Notifications: $config (example: $base/notify.example.json)"
         if [[ -e $config ]]; then

@@ -297,7 +297,8 @@ PY
     systemctl reset-failed "$unit" 2>/dev/null || true
     systemctl start "$unit"
     healthy
-    if ! grep -Fq 'sudo mintpanel' "$base/control.sh"; then remove_brand_cli; fi
+    # Releases before 1.4 do not manage this link on uninstall.
+    if [[ $(<"$base/VERSION") == 1.[0-3].* ]]; then remove_brand_cli; fi
     echo "Restored $from. Displaced files preserved under $failed"
 }
 if [[ $action == install ]]; then

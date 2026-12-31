@@ -359,7 +359,7 @@ fn shell(
     cmd.env("HOME", "/tmp");
     cmd.env("LANG", "C.UTF-8");
     cmd.env("TERM", "xterm-256color");
-    cmd.env("PS1", r"armguard:\w\$ ");
+    cmd.env("PS1", r"mintpanel:\w\$ ");
     match mode {
         SandboxMode::FullBwrap | SandboxMode::ShareNetBwrap => {
             cmd.cwd("/");
