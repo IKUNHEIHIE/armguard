@@ -67,10 +67,13 @@ cmp "$worker" "$plugin"
 if armguard plugin xray update "$plugin" "$(printf '%064d' 0)"; then exit 1; fi
 cmp "$worker" "$plugin"
 armguard plugin xray update "$plugin" "$(cut -d ' ' -f1 "$plugin.sha256")"
-armguard plugin xray remove
-[[ ! -e $worker && $pid == "$(systemctl show -p MainPID --value armguard-v1)" ]]
+cmp "$worker" "$plugin"
+[[ $pid == "$(systemctl show -p MainPID --value armguard-v1)" ]]
 armguard backup
 if [[ ${1:-} == --upgrade ]]; then
     touch /root/.armguard-install-test
     AG_TEST_PASSWORD="$password" bash ../tests/upgrade-smoke.sh
 fi
+pid=$(systemctl show -p MainPID --value armguard-v1)
+armguard plugin xray remove
+[[ ! -e $worker && ! -e /var/lib/armguard-xray/enabled && $pid == "$(systemctl show -p MainPID --value armguard-v1)" ]]

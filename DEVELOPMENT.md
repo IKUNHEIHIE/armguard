@@ -4,7 +4,15 @@
 
 接手时先查看[开发路线图](ROADMAP.md)。v1.2.1 已在 Ubuntu 24.04 和 Debian 13 的 AMD64、ARM64 环境验证。核对低配主机的 24 小时报告时，先检查 `sudo ag report` 中的 `complete`、`failures` 和 `process_changes`。公开证书重新签发与续期、原生数据库修复和手机软键盘仍待专项验证，详见[实测记录](backend-rust/TESTING.md#121-发布验证)。
 
-## 1.3.0-alpha.3 开发分支
+## 1.3.0-beta.1 功能冻结
+
+当前分支只处理稳定性、兼容性和验证问题。保留稳定版安装入口，数据库版本仍为 11。见[双架构验证记录](backend-rust/TESTING.md#130-beta1-验证)。
+
+- 在全新、可丢弃的隔离 systemd 环境中准备好本地发布包，以 root 运行 `AG_DISPOSABLE=yes bash backend-rust/tests/install-smoke.sh --upgrade`。脚本安装插件，模拟启动失败，检查自动回退和正常升级后插件仍可执行，最后卸载插件。
+- 跨版本测试只在专用测试机进行。先安装旧面板和旧插件，确认有 `/root/.armguard-install-test` 标记并提供可用的测试密码，再以 root 运行 `AG_DISPOSABLE=yes bash backend-rust/tests/upgrade-smoke.sh`。脚本核对插件文件和启用标记。随后单独更新插件并手动回退面板，确认新插件可用，旧会话已注销，历史升级任务不会重放。
+- 发布前继续核对低配 ARM 真机的长时资源占用。正式插件资产可用后，补测 GitHub 下载及已有节点与共享 443 的兼容性。
+
+## 1.3.0-alpha.3 任务恢复
 
 - `backend-rust/src/jobs/recovery.rs` 在调度器启动前处理遗留任务。只保留与计划编号、所有者及手动标记都匹配的排队任务。升级状态由 systemd 提供，恢复快照前先将历史升级记录标为中断。
 - `POST /api/v1/tasks/{id}/retry` 仅管理员可用，只支持当前同类最后一条失败或中断的面板备份和网站备份。网站备份详情的第一个字段是域名，读取后再次校验。变更详情格式时需考虑旧记录。检查原编号和插入新任务通过同一条 SQL 完成。计划重试继续使用 `/schedules`。

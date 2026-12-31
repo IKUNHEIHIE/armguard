@@ -5,7 +5,10 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 version=$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml)
 old=$(cat /opt/armguard-v1/VERSION)
-[[ $old == "$version" || $old == 1.3.0-alpha.2 || $old == 1.2.1 || $old == 1.2.0 || $old == 1.0.0 || $old == 1.1.0 || $old == 1.0.0-alpha.12 || $old == 1.0.0-beta.1 || $old == 1.0.0-beta.2 || $old == 1.0.0-beta.3 || $old =~ ^1\.0\.0-rc\.[1-5]$ || $old =~ ^1\.1\.0-rc\.[1-9][0-9]*$ ]]
+case "$old" in
+    "$version"|1.3.0-alpha.[23]|1.2.[01]|1.1.0|1.0.0|1.0.0-alpha.12|1.0.0-beta.[1-3]|1.0.0-rc.[1-5]) ;;
+    *) [[ $old =~ ^1\.1\.0-rc\.[1-9][0-9]*$ ]] ;;
+esac
 checks=(--upgrade)
 if [[ $old == 1.0.0-alpha.12 ]]; then checks+=(--legacy); fi
 cd release
@@ -25,6 +28,35 @@ access_state() {
     systemctl show armguard-v1 -p Environment --value | tr ' ' '\n' | sed -n '/^ARMGUARD_HTTPS_PORT=/p'
 }
 original_access=$(access_state)
+# Preserve independently installed plugins even if the new bundle carries
+# an identical version. Comparing the inode catches an unintended reinstall.
+worker=/opt/armguard-v1/plugins/armguard-xray
+marker=/var/lib/armguard-xray/enabled
+plugin_state() {
+    if [[ -f $worker ]]; then
+        stat -c '%d:%i' "$worker"
+        sha256sum "$worker" "$marker"
+    fi
+}
+original_plugin=$(plugin_state)
+legacy_enabled=false
+if [[ -z $original_plugin && -f $marker ]]; then legacy_enabled=true; fi
+verify_plugin() {
+    if [[ -n $original_plugin ]]; then
+        [[ $(plugin_state) == "$original_plugin" ]]
+        "$worker" --plugin-info
+    elif [[ $legacy_enabled == true ]]; then
+        # 1.2 shipped the management code inside the panel. The first
+        # successful upgrade should provision the bundled worker.
+        test -f "$marker"
+        if [[ $1 == upgraded ]]; then
+            cmp "$worker" /opt/armguard-v1/modules/armguard-xray
+            "$worker" --plugin-info
+        fi
+    else
+        [[ ! -e $worker && ! -e $marker ]]
+    fi
+}
 if [[ -z ${AG_TEST_PASSWORD:-} ]]; then
     AG_TEST_PASSWORD=$(<"$state/initial_admin_password")
 fi
@@ -33,6 +65,7 @@ runuser -u ag-panel -- bash -c 'set -C; if [[ ! -f $1 ]]; then echo keep-12 > "$
 armguard backup
 verify_old() {
     [[ $(access_state) == "$original_access" ]]
+    verify_plugin original
     armguard doctor
     AG_TEST_PASSWORD="$AG_TEST_PASSWORD" python3 -B ../tests/installed.py "$old" "${checks[@]}"
 }
@@ -61,6 +94,7 @@ test "$pid" = "$(systemctl show -p MainPID --value armguard-v1)"
 verify_old
 armguard update "$file" "$(cut -d ' ' -f1 "$file.sha256")"
 [[ $(access_state) == "$original_access" ]]
+verify_plugin upgraded
 armguard doctor
 AG_TEST_PASSWORD="$AG_TEST_PASSWORD" python3 -B ../tests/installed.py "$version" --upgrade
 python3 -I - "$state/panel.sqlite3" <<'PY'
