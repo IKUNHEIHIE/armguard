@@ -4,6 +4,8 @@
 
 ## 选择安装方式
 
+安装稳定版 v1.1.0 可直接复制[项目首页的一键安装命令](https://github.com/IKUNHEIHIE/armguard#一键安装)，首次登录请按[稳定版手册](https://github.com/IKUNHEIHIE/armguard/blob/v1.1.0/backend-rust/GUIDE.md)建立 SSH 隧道。
+
 适用于使用 systemd 的 Debian 13、Ubuntu 24.04 及更新版本。发布包包含 ARM64、AMD64 和 ARMv7，ARMv7 尚未完成真机测试。低配主机可先用核心面板和内置 SQLite。版本验证记录见 [TESTING.md](TESTING.md)。
 
 **一键安装**　在 [Releases](https://github.com/IKUNHEIHIE/armguard/releases) 选择已发布的 1.0.0 或更新版本，复制页面「一键安装」的整行命令。命令使用临时目录，先核对安装器 SHA-256，再由安装器校验并解压对应版本的 Linux 包。服务器需要 Bash、curl、可信 CA 和 root 或 sudo 权限。若没有目标版本或网络不通，请使用本地包。

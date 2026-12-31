@@ -2,7 +2,26 @@
 
 为小型 Linux 服务器设计的轻量运维面板。Rust 服务内嵌 Angular Material 界面，装好就能管理文件、查看监控和打开终端。网站、数据库和 Docker 按需安装。
 
-[下载安装](https://github.com/IKUNHEIHIE/armguard/releases/latest) · [用户手册](backend-rust/GUIDE.md) · [版本记录](CHANGELOG.md) · [开发指南](DEVELOPMENT.md) · [实测数据](backend-rust/TESTING.md)
+## 一键安装
+
+**稳定版 v1.1.0 · 全新安装**　复制整个代码块，在服务器的 Bash 终端粘贴执行。已有面板请使用[升级命令](https://github.com/IKUNHEIHIE/armguard/releases/tag/v1.1.0)。
+
+```bash
+(
+  d=$(mktemp -d) && f="$d/setup.sh" &&
+  trap 'rm -f "$f"; rmdir "$d"' EXIT &&
+  curl -qfsSL --proto '=https' --proto-redir '=https' --max-time 90 \
+    'https://github.com/IKUNHEIHIE/armguard/releases/download/v1.1.0/armguard-v1.1.0-setup.sh' -o "$f" &&
+  echo "e477d0210fc3a72665f234397b0cb92ea801ae4a94fb9a9ed03566a173863952  $f" | sha256sum -c - &&
+  bash "$f" install
+)
+```
+
+支持使用 systemd 的 Debian 13、Ubuntu 24.04 及更新版本。需要 curl、可信 CA 证书和 root 或 sudo 权限。脚本会校验安装器和安装包的 SHA-256。
+
+**首次登录**　按终端提示建立 SSH 隧道，无需开放公网端口。在服务器私有终端执行 `sudo cat /var/lib/armguard-v1/initial_admin_password` 查看初始密码。在本机打开 [http://127.0.0.1:18089](http://127.0.0.1:18089)，使用 `admin` 登录并修改密码。
+
+[稳定版手册](https://github.com/IKUNHEIHIE/armguard/blob/v1.1.0/backend-rust/GUIDE.md) · [其他版本](https://github.com/IKUNHEIHIE/armguard/releases) · [版本记录](CHANGELOG.md) · [开发指南](DEVELOPMENT.md) · [实测数据](backend-rust/TESTING.md)
 
 ![ArmGuard 主机概览与首次使用引导（演示数据）](docs/screenshots/overview.png)
 
@@ -16,15 +35,11 @@
 
 下方截图使用演示数据，展示 1.2 开发版。已发布版本的功能以对应标签为准。
 
-## 安装与登录
+提供 ARM64、AMD64 和 ARMv7 构建，ARMv7 尚未完成真机验证。运行面板无需 Node.js 或 Docker。
 
-支持使用 systemd 的 Debian 13、Ubuntu 24.04 及更新版本。提供 ARM64、AMD64 和 ARMv7 构建，ARMv7 尚未完成真机验证。运行面板无需 Node.js 或 Docker。
+**试用 1.2**　复制目标版本发布页的「一键安装」命令。新装后按安装器输出的完整 HTTPS 地址访问，保留末尾入口路径。在云安全组中为自己的来源地址放行对应 TCP 端口，首次访问前[核对证书指纹](backend-rust/GUIDE.md#首次登录)。使用 `admin` 登录后修改初始密码。管理员可以修改宿主机系统文件，请妥善保管账号和备份。
 
-1. 打开目标版本的发布页，复制「一键安装」下的完整命令，在服务器终端执行。需要 Bash、curl、可信 CA 和 root 或 sudo 权限。命令会校验安装器和对应的 Linux 包。
-2. **v1.1.0** 默认通过 SSH 隧道访问。**1.2 新装**按安装器输出的完整 HTTPS 地址访问，保留末尾入口路径。在云安全组中为自己的来源地址放行对应 TCP 端口，首次访问前[核对证书指纹](backend-rust/GUIDE.md#首次登录)。旧安装升级保留原访问方式。
-3. 使用 `admin` 登录并修改初始密码。1.2 开发版可点击左下角头像直达「设置 → 账户」。管理员可以修改宿主机系统文件，请妥善保管账号和备份。
-
-已有面板请使用发布页的**升级命令**。先备份网站、数据库及容器卷，再执行[升级与回退](backend-rust/GUIDE.md#升级与回退)。
+**升级已有面板**　先备份网站、数据库及容器卷，再使用目标版本发布页的升级命令。升级后保留原访问方式。详见 [1.2 用户手册](backend-rust/GUIDE.md#升级与回退)。
 
 ## 1.2 能做什么
 
