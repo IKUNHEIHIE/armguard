@@ -55,6 +55,20 @@ unset summary entry
 armguard doctor
 python3 -B ../tests/installed.py "$version" --seed-plan --first-login
 AG_TEST_PASSWORD="$password" python3 -B ../tests/host-transfer.py
+# Exercise the separately shipped worker without installing Xray-core.
+arch=$(dpkg --print-architecture)
+plugin="armguard-v$version-xray-$arch"
+worker=/opt/armguard-v1/plugins/armguard-xray
+[[ ! -e $worker ]]
+sha256sum --strict -c "$plugin.sha256"
+pid=$(systemctl show -p MainPID --value armguard-v1)
+armguard plugin xray install
+cmp "$worker" "$plugin"
+if armguard plugin xray update "$plugin" "$(printf '%064d' 0)"; then exit 1; fi
+cmp "$worker" "$plugin"
+armguard plugin xray update "$plugin" "$(cut -d ' ' -f1 "$plugin.sha256")"
+armguard plugin xray remove
+[[ ! -e $worker && $pid == "$(systemctl show -p MainPID --value armguard-v1)" ]]
 armguard backup
 if [[ ${1:-} == --upgrade ]]; then
     touch /root/.armguard-install-test

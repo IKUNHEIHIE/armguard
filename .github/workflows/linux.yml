@@ -172,6 +172,9 @@ jobs:
           subject-path: |
             bundle/*-linux.tar.gz
             bundle/*-setup.sh
+            bundle/*-xray-arm64
+            bundle/*-xray-amd64
+            bundle/*-xray-armv7
       - name: Publish verified tag
         working-directory: bundle
         env:
@@ -188,5 +191,6 @@ jobs:
           args=()
           if [[ $tag == *-* ]]; then args+=(--prerelease --latest=false); fi
           gh release create "$tag" "$archive" "$archive.sha256" "$setup" "$setup.sha256" \
+            "armguard-$tag-xray-"{arm64,amd64,armv7}{,.sha256} \
             --repo "$GITHUB_REPOSITORY" --verify-tag --title "ArmGuard $tag" \
             --notes-file release-notes.md "${args[@]}"

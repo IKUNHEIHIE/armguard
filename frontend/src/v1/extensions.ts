@@ -1,3 +1,4 @@
+import {JobFeed} from './job-feed'
 import {Component,EventEmitter,Input,Output,signal} from '@angular/core'
 import {MatButtonModule} from '@angular/material/button'
 import {MatCardModule} from '@angular/material/card'
@@ -9,7 +10,7 @@ import {XrayManager} from './xray/manager'
   template:`
     @if(available?.['xray']!==false){
     @defer (when requested()){
-      <ag-xray [api]="api" (expanded)="expanded.emit($event)"/>
+      <ag-xray [feed]="feed" [api]="api" (expanded)="expanded.emit($event)"/>
     }@placeholder{
       <h2>扩展插件</h2>
       <mat-card appearance="outlined" class="dashboard-card store-tile">
@@ -34,6 +35,7 @@ import {XrayManager} from './xray/manager'
   `
 })
 export class Extensions{
+  @Input({required:true}) feed!:JobFeed
   @Input() available?:Record<string,boolean>
   @Input({required:true}) api!:<T>(url:string,method?:string,body?:unknown)=>Promise<T>
   @Output() expanded=new EventEmitter<boolean>()

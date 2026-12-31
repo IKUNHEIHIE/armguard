@@ -1,3 +1,5 @@
+import {JobFeed} from '../job-feed'
+import {PluginMenu} from './plugin-menu'
 import {Component, Input, Output, EventEmitter, OnInit, inject, signal} from '@angular/core'
 import {FormsModule} from '@angular/forms'
 import {MatButtonModule} from '@angular/material/button'
@@ -11,7 +13,7 @@ import {Dialogs,PanelDialog,DialogIcon} from '../dialogs'
 import {XrayIcon} from './icon'
 
 interface Service {reason?:string;unit:string;active:boolean;managed:boolean;supported:boolean;version:string;count:number;shared?:boolean}
-interface Inventory {enabled:boolean;instances:Service[];arch:string;external:boolean;more:boolean}
+interface Inventory {plugin_version?:string;enabled:boolean;instances:Service[];arch:string;external:boolean;more:boolean}
 interface Row {bound:boolean|null;id:string;name:string;port:number;publicPort?:number;host?:string;network:string;security:string;protocol:string;disabled:boolean;devices:string[];cert?:string;expiry?:string;shared?:boolean;portMode?:string}
 interface Instance extends Service {
   address?:string;checked:boolean;sharedReady?:boolean;
@@ -32,9 +34,10 @@ function empty(){
 
 @Component({
  selector:'ag-xray',standalone:true,templateUrl:'./manager.html',styleUrl:'./manager.scss',
- imports:[FormsModule,MatCardModule,MatButtonModule,MatMenuModule,MatCheckboxModule,MatSelectModule,MatFormFieldModule,PanelDialog,Feedback,DialogIcon,XrayIcon]
+ imports:[PluginMenu,FormsModule,MatCardModule,MatButtonModule,MatMenuModule,MatCheckboxModule,MatSelectModule,MatFormFieldModule,PanelDialog,Feedback,DialogIcon,XrayIcon]
 })
 export class XrayManager implements OnInit {
+ @Input({required:true}) feed!:JobFeed
  @Input({required:true}) api!:Api
  @Output() expanded=new EventEmitter<boolean>()
  private dialogs=inject(Dialogs)
@@ -142,6 +145,19 @@ export class XrayManager implements OnInit {
   }else if(!list.length&&!this.inventory()?.external){
     this.tab=1
     if(!this.releaseLoaded||refresh)await this.fetch(1)
+  }
+ }
+ get canRemovePlugin(){
+  const inv=this.inventory()
+  return !!inv&&!inv.more&&!inv.instances.some(i=>i.managed||i.shared)
+ }
+ pluginChanged(version:string){
+  if(!version){
+   this.inventory.set({enabled:false,instances:[],arch:'',external:false,more:false})
+   this.current.set(null);this.open.set(false);this.expanded.emit(false)
+   this.versions=[];this.releaseLoaded=false;this.preview=false
+  }else{
+   this.inventory.update(inv=>inv&&{...inv,plugin_version:version})
   }
  }
  private async show(){

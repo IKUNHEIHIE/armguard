@@ -6,25 +6,7 @@ const BASE: &str = "/www/wwwroot";
 const INVALID: Failure = (400, "根目录无效，请检查路径和权限");
 const EXISTS: Failure = (409, "根目录已存在，未覆盖原文件");
 
-pub fn validate(path: &str) -> Result<()> {
-    let rel = path.strip_prefix("/www/wwwroot/").ok_or(INVALID)?;
-    if rel.len() > 960
-        || rel.split('/').count() > 16
-        || !rel.split('/').all(|leaf| {
-            leaf.len() <= 200
-                && leaf
-                    .as_bytes()
-                    .first()
-                    .is_some_and(u8::is_ascii_alphanumeric)
-                && leaf
-                    .bytes()
-                    .all(|c| c.is_ascii_alphanumeric() || b"._-".contains(&c))
-        })
-    {
-        return Err(INVALID);
-    }
-    Ok(())
-}
+use super::validate_root as validate;
 
 fn verify_dir(path: &str) -> Result<()> {
     let m = fs::symlink_metadata(path).map_err(|_| INVALID)?;

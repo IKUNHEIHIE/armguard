@@ -140,7 +140,7 @@ fn reserved_ports() -> Vec<u16> {
             .unwrap_or(default)
     })
     .collect();
-    if let Some(port) = crate::admin::firewall::detect_panel_entry_port() {
+    if let Some(port) = crate::firewall::detect_panel_entry_port() {
         ports.push(port)
     }
     ports

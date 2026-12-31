@@ -382,6 +382,19 @@ pub async fn admin(
     {
         return Err(Error::invalid("请检查操作和文件名"));
     }
+    if req.op == "xray" && req.name == "plugin_update" {
+        let id = Task {
+            kind: "xray_update".into(),
+            label: "Xray 管理插件".into(),
+            action: "host_xray".into(),
+            target: Some("plugin_update".into()),
+            conflict: "已有插件更新任务",
+        }.start(db, user.name, move |_| async move {
+            let reply = module_jobs::dispatch(req).await?;
+            Ok(format!("已更新到 {}",reply.data["version"].as_str().unwrap_or_default()))
+        }).await?;
+        return Ok(ok(json!({"task_id":id}))?.into_response());
+    }
     if req.op == "panel_update" && req.scope == "background" {
         let version = req.name.clone();
         let id = panel_update::submit(db, user.name, req).await?;
@@ -411,7 +424,7 @@ pub async fn admin(
     } else {
         25
     };
-    let is_read_only = (req.op == "xray" && matches!(req.name.as_str(), "status" | "inspect" | "releases" | "certs" | "logs" | "node" | "probe"))
+    let is_read_only = (req.op == "xray" && matches!(req.name.as_str(), "status" | "plugin_check" | "inspect" | "releases" | "certs" | "logs" | "node" | "probe"))
         || (req.op == "toolbox" && matches!(req.name.as_str(), "read" | "test" | "bench"))
         || (req.op == "security_fw" && req.name == "read")
         || (req.op == "security_ssh"
@@ -512,7 +525,7 @@ pub(crate) use site_copies::{backup_site, copies, copy_header, copy_path};
 // Only whitelisted operation names belong in audit records, never credentials or caller-supplied labels.
 pub fn xray_label(action: &str) -> &str {
     match action {
-        "validate" | "enable" | "install" | "adopt" | "start" | "stop" | "restart" |
+        "validate" | "enable" | "plugin_remove" | "install" | "adopt" | "start" | "stop" | "restart" |
         "boot" | "save" | "delete" | "toggle" | "share" | "share443" | "prepare443" |
         "certbot" | "issue" | "import" | "self" | "uninstall" | "purge" | "device" | "pin" | "sync" => action,
         _ => "xray"

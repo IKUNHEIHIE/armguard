@@ -25,8 +25,8 @@ fn safe_arg(v: &str) -> bool {
 }
 pub(super) fn units() -> Result<std::collections::BTreeSet<String>> {
     let mut units = std::collections::BTreeSet::new();
-    // With name filters systemctl list-unit-files exits 1 on a clean host.
-    // Filter locally so a genuine systemd failure still fails discovery.
+    // Limit systemd to the supported names. Include journald as a known match:
+    // list-unit-files returns 1 if no files match on a fresh host.
     for kind in ["list-unit-files", "list-units"] {
         let lines = command(
             "/usr/bin/systemctl",
@@ -37,6 +37,10 @@ pub(super) fn units() -> Result<std::collections::BTreeSet<String>> {
                 "--all",
                 "--no-pager",
                 "--type=service",
+                "systemd-journald.service",
+                "xray.service",
+                "xray@*.service",
+                UNIT,
             ],
             &[],
             "6",

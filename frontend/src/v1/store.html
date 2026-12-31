@@ -143,4 +143,4 @@
 }
 
 }
-@if(state();as modules){<ag-extensions [available]="modules.plugins" [api]="api" (expanded)="extension.set($event)"/>}
+@if(state();as modules){<ag-extensions [feed]="feed" [available]="modules.plugins" [api]="api" (expanded)="extension.set($event)"/>}

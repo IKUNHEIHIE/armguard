@@ -49,6 +49,9 @@ ArmGuard · 管理命令（直接运行 sudo armguard 或 sudo ag 打开交互�
   notify-test CHANNEL         测试 smtp / webhook / telegram
   check-update FILE_OR_HTTPS SHA256  升级前检查，不停服
   update FILE_OR_HTTPS SHA256 校验并升级
+  plugin xray install [FILE SHA256]   默认安装随面板提供的管理插件
+  plugin xray update FILE SHA256      从本地文件更新管理插件
+  plugin xray remove          移除未管理实例的插件，保留内核及配置
   snapshots                   查看可回退的快照
   rollback upgrade-XXXXXXXX   回退程序和面板状态
   uninstall                   归档并卸载核心面板，保留业务数据
@@ -462,8 +465,20 @@ PY
         [[ -n ${2:-} ]] || die 'Specify the backup filename'
         confirm '将替换面板数据库、注销会话并暂停计划。' RESTORE
         exec bash "$base/restore-panel.sh" "${flags[@]}" "$2" ;;
+    plugin)
+        [[ $unit == armguard-v1 && ${2:-} == xray ]] || die '仅支持 Xray 管理插件'
+        shift 2
+        case ${1:-} in
+            install) [[ $# == 1 || $# == 3 ]] || die '请同时提供本地插件包和 SHA256' ;;
+            update) [[ $# == 3 ]] || die '需要本地插件包和 SHA256' ;;
+            remove) [[ $# == 1 ]] || die '无效参数' ;;
+            *) die '使用 install、update 或 remove' ;;
+        esac
+        exec bash "$base/modules/install-plugin.sh" "$@" ;;
     online-update)
-        [[ $# == 4 && $unit == armguard-v1 ]] || die 'Invalid update'
+        [[ $# == 4 || $# == 5 ]] || die 'Invalid update'
+        export ARMGUARD_UPDATE_JOB=${5:-0}
+        [[ $ARMGUARD_UPDATE_JOB =~ ^[0-9]+$ && $unit == armguard-v1 ]] || die 'Invalid update'
         # Keep the result across panel restarts, independent of the HTTP connection.
         printf 'running %s\n' "$4" > /run/armguard-update.status
         if "$cli" update "$2" "$3" && [[ $(cat "$base/VERSION") == "$4" ]]; then

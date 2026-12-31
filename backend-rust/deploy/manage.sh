@@ -18,7 +18,7 @@ admin_units=()
 if [[ $unit == armguard-v1 ]]; then
     admin_units=(armguard-admin.socket armguard-admin@.service)
 fi
-modules=(initialize.sh install-native.sh install-maintenance.sh install-web.sh install-ops.sh install-data.sh configure-vault.sh docker-inventory.sh armguard-ops-sysusers.conf armguard-web.socket armguard-web@.service armguard-ops.socket armguard-ops@.service armguard-inventory.service armguard-inventory.timer web-include.conf renew-nginx.sh ops-policy.example.json)
+modules=(initialize.sh install-plugin.sh install-native.sh install-maintenance.sh install-web.sh install-ops.sh install-data.sh configure-vault.sh docker-inventory.sh armguard-ops-sysusers.conf armguard-web.socket armguard-web@.service armguard-ops.socket armguard-ops@.service armguard-inventory.service armguard-inventory.timer web-include.conf renew-nginx.sh ops-policy.example.json)
 tools=(observe.py control.sh manage.sh setup.sh restore-panel.sh notify.example.json notify.py)
 action=${1:-help}
 # Drop-ins are retained by systemd. Read their effective port for checks instead of
@@ -83,7 +83,16 @@ if [[ $action != rollback ]]; then
     # A truncated manifest can still pass sha256sum. Check all files that
     # activation will read before the installed service is stopped.
     required=(armguard-v1.service armguard-sysusers.conf "${tools[@]}" "${admin_units[@]}")
-    if [[ $unit == armguard-v1 ]]; then required+=("${modules[@]}"); fi
+    if [[ $unit == armguard-v1 ]]; then
+        required+=("${modules[@]}")
+        [[ -x armguard-xray-$arch && ! -L armguard-xray-$arch ]] || die '缺少独立 Xray 插件包'
+        case $arch in
+            arm64) cpu=aarch64 ;;
+            armv7) cpu=arm ;;
+            amd64) cpu=x86_64 ;;
+        esac
+        [[ $(timeout 8 "./armguard-xray-$arch" --plugin-info) == "armguard-xray 1 $cpu $(cat VERSION)" ]] || die 'Xray 插件包架构或版本错误'
+    fi
     for item in "${required[@]}"; do
         [[ -f deploy/$item && ! -L deploy/$item && -s deploy/$item ]] || die "安装包缺少 deploy/$item，现有服务未变更。"
         if [[ $item == *.sh ]]; then bash -n "deploy/$item" || die "安装脚本无效 deploy/$item"; fi
@@ -119,13 +128,18 @@ for item in "${admin_units[@]}"; do
     if [[ -e $dest && $action == install ]]; then die "Existing unit: $dest"; fi
 done
 idle() {
-        runuser -u ag-panel -- python3 -I - "$state/panel.sqlite3" <<'PY'
+        local job=0 version=''
+        if [[ $action == upgrade && ${ARMGUARD_UPDATE_JOB:-0} =~ ^[1-9][0-9]*$ ]]; then
+            job=$ARMGUARD_UPDATE_JOB
+            version=$(cat VERSION)
+        fi
+        runuser -u ag-panel -- python3 -I - "$state/panel.sqlite3" "$job" "$version" <<'PY'
 import sqlite3,sys
 c=sqlite3.connect('file:'+sys.argv[1]+'?mode=ro',uri=True)
 if c.execute('PRAGMA quick_check').fetchone()!=('ok',): sys.exit('Database check failed')
 version=c.execute('PRAGMA user_version').fetchone()[0]
 if not 1<=version<=11:sys.exit('Unsupported database schema. Check the installed version.')
-if version>=2 and c.execute("SELECT count(*) FROM jobs WHERE stage IN ('queued','running')").fetchone()[0]:sys.exit('Wait for active jobs')
+if version>=2 and c.execute("SELECT count(*) FROM jobs WHERE stage IN ('queued','running') AND NOT (id=? AND kind='panel_update' AND stage='running' AND detail=?)", (sys.argv[2],sys.argv[3])).fetchone()[0]:sys.exit('Wait for active jobs')
 if version>=8 and c.execute('SELECT count(*) FROM schedules WHERE manual=1').fetchone()[0]:sys.exit('Wait for pending manual schedules')
 PY
     }
@@ -232,6 +246,14 @@ with sqlite3.connect(sys.argv[1]) as db:
     if db.execute('PRAGMA user_version').fetchone()[0]>=8:
         db.execute('UPDATE schedules SET manual=0')
 PY
+    # Keep independent plugin changes in sync with their state outside the
+    # panel snapshot. Only repair a missing enabled worker from a saved copy.
+    if [[ $unit == armguard-v1 && -f /var/lib/armguard-xray/enabled &&
+          ! -L $base/plugins && ! -e $base/plugins/armguard-xray &&
+          ! -L $base/plugins/armguard-xray && -x $from/plugins/armguard-xray ]]; then
+        install -d -m0700 "$base/plugins"
+        install -m0700 "$from/plugins/armguard-xray" "$base/plugins/armguard-xray"
+    fi
     if [[ -d $base/modules ]]; then mv "$base/modules" "$failed/modules"; fi
     if [[ -d $from/modules ]]; then cp -a "$from/modules" "$base/modules"; fi
     for tool in "${tools[@]}"; do
@@ -302,6 +324,7 @@ else
     snapshot=$(mktemp -d "$snapshots/upgrade-XXXXXXXX")
     echo "Snapshot $snapshot"
     cp -p "$service" "$snapshot/unit"
+    if [[ -d $base/plugins ]]; then cp -a "$base/plugins" "$snapshot/plugins"; fi
     if [[ -d $base/modules ]]; then cp -a "$base/modules" "$snapshot/modules"; fi
     for item in "${admin_units[@]}"; do
         if [[ -f /etc/systemd/system/$item ]]; then cp -p "/etc/systemd/system/$item" "$snapshot/"; fi
@@ -331,6 +354,11 @@ install -m0644 VERSION "$base/VERSION"
 if [[ $unit == armguard-v1 ]];then
     install -d -m0700 "$base/modules"
     for part in "${modules[@]}"; do install -m0600 "deploy/$part" "$base/modules/$part";done
+    install -m0700 "armguard-xray-$arch" "$base/modules/armguard-xray"
+    sha256sum "$base/modules/armguard-xray" > "$base/modules/armguard-xray.sha256"
+    if [[ -f /var/lib/armguard-xray/enabled && ! -x $base/plugins/armguard-xray ]]; then
+        bash "$base/modules/install-plugin.sh" migrate
+    fi
     if [[ ! -e /srv/armguard && ! -L /srv/armguard ]];then
         install -d -m0700 /srv/armguard
         touch /srv/armguard/.armguard-managed

@@ -23,6 +23,10 @@
     @if(i){<span class="status" [class.quiet]="!i.active">{{i.active?'运行中':'已停止'}}</span>}
    </div>
    <div class="row head-actions">
+    @if(inv.plugin_version){
+     <ag-plugin-menu [version]="inv.plugin_version" [api]="api" [feed]="feed" [disabled]="busy()" [removable]="canRemovePlugin"
+      (pending)="busy.set($event)" (changed)="pluginChanged($event)" (failure)="error.set($event)" (notice)="notice.set($event)"/>
+    }
     <button matButton="text" class="refresh" aria-label="重新检测" title="重新检测" [disabled]="busy()" (click)="refresh()"><xr-icon name="refresh"/><span>刷新</span></button>
     @if(i?.managed){
      @if(!i?.active&&i?.nodes?.length){<button matButton="outlined" [disabled]="busy()" (click)="run('start',{},'服务已启动')">启动服务</button>}

@@ -14,7 +14,7 @@ fn task(version: &str) -> Task {
     }
 }
 
-pub(super) async fn submit(db: Db, owner: String, req: Admin) -> Result<i64> {
+pub(super) async fn submit(db: Db, owner: String, mut req: Admin) -> Result<i64> {
     let version = req.name.clone();
     if version.len() > 32
         || version.split('.').count() != 3
@@ -27,7 +27,8 @@ pub(super) async fn submit(db: Db, owner: String, req: Admin) -> Result<i64> {
         return Err(Error::invalid("请重新检查升级版本和校验值"));
     }
     task(&version)
-        .start(db, owner, move |_| async move {
+        .start(db, owner, move |id| async move {
+            req.path = id.to_string();
             dispatch(req).await?;
             monitor(version).await
         })

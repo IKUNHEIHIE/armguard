@@ -4,7 +4,7 @@ use crate::protocol::Admin;
 #[path = "module_settings.rs"]
 mod module_settings;
 #[path = "release_info.rs"]
-mod release_info;
+pub(crate) mod release_info;
 #[path = "system_files.rs"]
 pub(super) mod system_files;
 #[path = "firewall.rs"]
@@ -340,7 +340,7 @@ pub fn handle(r: Admin) -> Result<Value> {
     match r.op.as_str() {
         "module_info" | "module_change" => return module_settings::handle(r),
         "panel_release" => return release_info::latest(),
-        "panel_update" => return release_info::start(&r.name, &r.target),
+        "panel_update" => return release_info::start(&r.name, &r.target, &r.path),
         "update_status" => return Ok(release_info::status()),
         "panel_access" => return super::panel_access::handle(r),
         "modules" => return Ok(lifecycle::inventory()),

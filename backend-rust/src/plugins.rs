@@ -1,93 +1,147 @@
-//! Broker boundary for optional extensions. Keep the existing certificate
-//! references visible even when the plugin is omitted from a local build.
-use crate::{protocol::Admin, Result, Site};
-use serde_json::Value;
-use std::{fs, path::Path};
+//! Only a fixed, root-owned worker may process extension requests. The broker
+//! handles one socket request per process, including the optional plugin reply.
+use crate::{
+    checked_site, owners,
+    protocol::{Admin, Reply},
+    shared_443::SNIPPET,
+    trusted, Failure, Result,
+};
+use serde_json::{json, Value};
+use std::{
+    fs,
+    io::{Read, Write},
+    path::Path,
+    process::{Command, Stdio},
+    sync::OnceLock,
+};
 
 const ROOT: &str = "/var/lib/armguard-xray";
-const SNIPPET: &str = "/etc/nginx/modules-enabled/zz-armguard-443.conf";
-#[cfg(feature = "xray")]
-#[path = "xray/mod.rs"]
-mod xray;
-#[cfg(feature = "xray")]
-pub(crate) use xray::{certs::renew, diagnostic, handle, shared::website};
-
-fn shared_config() -> Result<bool> {
-    let path = Path::new(SNIPPET);
-    Ok(path.try_exists().map_err(|_| crate::IO)? || path.is_symlink())
-}
-
-fn checked_site(domain: &str, revision: Option<&str>) -> Result<Site> {
-    if !crate::domain_valid(domain) {
-        return Err(crate::BAD);
-    }
-    let site = crate::load(domain)?;
-    if Some(site.revision.as_str()) != revision || site.tls || !site.enabled {
-        return Err(crate::CONFLICT);
-    }
-    Ok(site)
-}
-
-fn owners() -> Result<String> {
-    crate::text(
-        "/usr/bin/timeout",
-        &["-k", "2", "4", "/usr/bin/ss", "-H", "-lntp", "sport = :443"],
-    )
-    .ok_or((502, "无法检查 443 端口占用"))
-}
+const WORKER: &str = "/opt/armguard-v1/plugins/armguard-xray";
+const PACKAGE: &str = "/opt/armguard-v1/modules/armguard-xray";
+const INSTALLER: &str = "/opt/armguard-v1/modules/install-plugin.sh";
+const OFFLINE: Failure = (503, "Xray 管理插件未就绪，请重新安装或检查插件版本");
+const FAILED: Failure = (502, "插件安装失败，请检查架构、校验值和维护任务");
 
 pub fn available() -> Value {
-    serde_json::json!({"xray":cfg!(feature = "xray")})
+    json!({"xray":cfg!(feature="xray") && (Path::new(PACKAGE).is_file() || Path::new(WORKER).is_file())})
+}
+fn installed() -> bool {
+    trusted(Path::new(WORKER)) && Path::new(WORKER).is_file()
+}
+fn enabled() -> bool {
+    Path::new(ROOT).join("enabled").is_file()
+}
+fn version() -> Result<String> {
+    if !installed() {
+        return Err(OFFLINE);
+    }
+    let info = crate::text("/usr/bin/timeout", &["5", WORKER, "--plugin-info"]).ok_or(OFFLINE)?;
+    let prefix = format!("armguard-xray 1 {} ", std::env::consts::ARCH);
+    info.strip_prefix(&prefix).map(str::to_owned).ok_or(OFFLINE)
 }
 
-// An ordinary HTTPS site needs neither the plugin lock nor an Xray inventory.
-pub fn prepare_https(r: Admin) -> Result<Value> {
-    #[cfg(feature = "xray")]
-    if shared_config()? {
-        return xray::prepare(r);
+fn launch(action: &str, r: Option<&Admin>) -> Result<Value> {
+    if !cfg!(feature = "xray") || !installed() {
+        return Err(OFFLINE);
     }
-    #[cfg(not(feature = "xray"))]
-    if shared_config()? {
-        return Err(DISABLED);
+    let mut child = Command::new(WORKER)
+        .arg(action)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .map_err(|_| OFFLINE)?;
+    if let Some(req) = r {
+        let mut input = child.stdin.take().ok_or(OFFLINE)?;
+        serde_json::to_writer(&mut input, req).map_err(|_| OFFLINE)?;
+        input.flush().map_err(|_| OFFLINE)?;
     }
-    let _site = checked_site(&r.target, r.revision.as_deref())?;
-    let listeners = owners()?;
-    if listeners.lines().any(|l| !l.contains("\"nginx\"")) {
-        #[cfg(feature = "xray")]
-        if xray::enabled() {
-            // A migration can change listeners. Revalidate ownership under the plugin lock.
-            return xray::prepare(r);
-        }
-        return Err((409, "443 已被其他服务占用，请先检查端口或启用共享 443"));
+    drop(child.stdin.take());
+    let mut buf = Vec::new();
+    child
+        .stdout
+        .take()
+        .ok_or(OFFLINE)?
+        .take(8 * 1024 * 1024)
+        .read_to_end(&mut buf)
+        .map_err(|_| OFFLINE)?;
+    if !child.wait().is_ok_and(|s| s.success()) {
+        return Err(OFFLINE);
     }
-    Ok(Value::Null)
+    if r.is_none() {
+        return serde_json::from_slice(&buf).map_err(|_| OFFLINE);
+    }
+    let reply: Reply = serde_json::from_slice(&buf).map_err(|_| OFFLINE)?;
+    if reply.code != 0 {
+        static REASON: OnceLock<String> = OnceLock::new();
+        return Err((reply.code, REASON.get_or_init(|| reply.message)));
+    }
+    Ok(reply.data)
 }
-
-#[cfg(not(feature = "xray"))]
-const DISABLED: crate::Failure = (409, "此构建不包含 Xray 管理插件，请安装完整版本");
-#[cfg(not(feature = "xray"))]
-pub fn handle(_: Admin) -> Result<Value> {
-    Err(DISABLED)
-}
-#[cfg(not(feature = "xray"))]
 pub fn diagnostic() -> Result<Value> {
-    Err(DISABLED)
+    launch("--xray-check", None)
 }
-#[cfg(not(feature = "xray"))]
 pub fn renew() -> Result<()> {
-    if Path::new(ROOT).join("enabled").is_file() {
-        Err(DISABLED)
-    } else {
-        Ok(())
+    if !enabled() {
+        return Ok(());
     }
+    launch("--xray-renew", None).map(|_| ())
 }
-#[cfg(not(feature = "xray"))]
-pub fn website(site: &Site, conf: String) -> Result<String> {
-    if site.tls && shared_config()? {
-        Err(DISABLED)
-    } else {
-        Ok(conf)
+
+pub fn prepare_https(mut r: Admin) -> Result<Value> {
+    let path = Path::new(SNIPPET);
+    if !path.try_exists().map_err(|_| crate::IO)? && !path.is_symlink() {
+        checked_site(&r.target, r.revision.as_deref())?;
+        if owners()?.lines().all(|l| l.contains("\"nginx\"")) {
+            return Ok(Value::Null);
+        }
+        if !enabled() {
+            return Err((409, "443 已被其他服务占用，请先检查端口或启用共享 443"));
+        }
     }
+    r.op = "prepare_https".into();
+    launch("--request", Some(&r))
+}
+
+fn maintain(args: &[&str]) -> Result<()> {
+    if !trusted(Path::new(INSTALLER)) {
+        return Err(OFFLINE);
+    }
+    if !crate::run("/bin/bash", &[&[INSTALLER][..], args].concat()) {
+        return Err(FAILED);
+    }
+    Ok(())
+}
+
+pub fn handle(r: Admin) -> Result<Value> {
+    if !cfg!(feature = "xray") {
+        return Err(OFFLINE);
+    }
+    match r.name.as_str() {
+        "status" if !enabled() => return Ok(json!({"enabled":false,"instances":[]})),
+        "enable" => maintain(&["install"])?,
+        "plugin_check" => return crate::admin::release_info::plugin_latest(&version()?),
+        "plugin_update" => {
+            let release = crate::admin::release_info::plugin_latest(&version()?)?;
+            if release["newer"] != true
+                || release["version"] != r.target
+                || release["hash"].as_str() != r.revision.as_deref()
+            {
+                return Err((409, "插件版本已变化，请重新检查更新"));
+            }
+            maintain(&["download", &r.target, r.revision.as_deref().ok_or(FAILED)?])?;
+            return Ok(json!({"version":version()?}));
+        }
+        "plugin_remove" => {
+            maintain(&["remove"])?;
+            return Ok(json!({"enabled":false,"instances":[]}));
+        }
+        _ => {}
+    }
+    let mut data = launch("--request", Some(&r))?;
+    if matches!(r.name.as_str(), "status" | "enable") {
+        data["plugin_version"] = json!(version()?);
+    }
+    Ok(data)
 }
 
 pub fn affected(domain: &str) -> Vec<String> {

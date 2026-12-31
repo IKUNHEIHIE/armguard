@@ -53,16 +53,7 @@ fn hash(b: &[u8]) -> String {
 fn strpath(p: &Path) -> Result<&str> {
     p.to_str().ok_or(INVALID)
 }
-fn trusted(p: &Path) -> bool {
-    p.is_absolute()
-        && p.ancestors().all(|a| {
-            fs::symlink_metadata(a).is_ok_and(|m| {
-                m.uid() == 0
-                    && m.mode() & 0o022 == 0
-                    && (m.is_dir() || (a == p && m.is_file() && m.nlink() == 1))
-            })
-        })
-}
+use crate::trusted;
 fn mkdir(p: &Path, mode: u32) -> Result<()> {
     if !p.exists() {
         fs::create_dir(p).map_err(err)?;
@@ -186,10 +177,8 @@ pub fn handle(r: Admin) -> Result<Value> {
         return Ok(json!({"enabled":false,"instances":[]}));
     }
     let _lock = lock()?;
-    if action == "enable" {
-        mkdir(Path::new(ROOT), 0o700)?;
-        store(&Path::new(ROOT).join("enabled"), &true)?;
-    }
+    // Only the installer owns the marker. A delayed request must not
+    // recreate it after a concurrent removal.
     if !enabled() {
         return Err((409, "请先启用 Xray 管理插件"));
     }

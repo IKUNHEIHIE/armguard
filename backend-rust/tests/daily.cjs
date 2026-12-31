@@ -38,8 +38,22 @@ const {chromium}=require('playwright-core'),assert=require('node:assert/strict')
     }
     if(q.op==='xray'){
       pluginReads++
-      assert.equal(q.name,'status')
-      return route.fulfill({status:503,json:{code:503,message:'插件暂不可用'}})
+      if(pluginReads===1){
+        assert.equal(q.name,'status')
+        return route.fulfill({status:503,json:{code:503,message:'插件暂不可用'}})
+      }
+      if(pluginReads===2){
+        assert.equal(q.name,'status')
+        data={enabled:true,instances:[],external:true,plugin_version:'1.3.0-alpha.2'}
+      }else if(q.name==='plugin_check'){
+        data=pluginReads===3?{newer:false}:{newer:true,version:'1.3.0',hash:'b'.repeat(64)}
+      }else{
+        assert.equal(q.name,'plugin_update')
+        assert.equal(q.target,'1.3.0')
+        assert.equal(q.revision,'b'.repeat(64))
+        job={task_id:17,kind:'xray_update',stage:'running',detail:'Xray 管理插件',created_at:1}
+        data={task_id:17}
+      }
     }
     if(q.op==='modules')data={running:false,mariadb:false,pgsql:false,web:false,docker:false,states:{mariadb:'repair',pgsql:'external'},last:'mariadb native_start',hint:'MariaDB 启动失败，请检查 3306 端口'}
     if(q.op==='list'){
@@ -101,6 +115,20 @@ const {chromium}=require('playwright-core'),assert=require('node:assert/strict')
  await p.getByText('插件暂不可用').waitFor()
  assert.equal(pluginReads,1)
  await p.getByRole('button',{name:'修复 MariaDB'}).waitFor()
+ await click('重新检测')
+ await p.getByRole('button',{name:/管理插件/}).click()
+ await p.getByRole('menuitem',{name:'检查插件更新'}).click()
+ await p.getByText(/管理插件 v1.3.0-alpha.2 暂无可用更新/).waitFor()
+ await p.getByRole('button',{name:/管理插件/}).click()
+ await p.getByRole('menuitem',{name:'检查插件更新'}).click()
+ await click('确认')
+ await p.getByText(/正在更新管理插件/).waitFor()
+ job={...job,stage:'done',detail:'管理插件已更新至 1.3.0',finished_at:2}
+ await p.locator('ag-xray').getByText(/管理插件已更新至 1.3.0/).waitFor()
+ await p.getByRole('button',{name:/管理插件/}).click()
+ await p.getByText('当前插件 v1.3.0',{exact:true}).waitFor()
+ await p.keyboard.press('Escape')
+ console.log('PASS independent plugin update via task center')
  await click('网站')
  await click('example.org 更多操作')
  await p.getByRole('menuitem',{name:'网站备份'}).click()
@@ -114,7 +142,7 @@ const {chromium}=require('playwright-core'),assert=require('node:assert/strict')
  await p.getByText('example.org 已完成备份').waitFor()
  await click('关闭')
  assert.equal(individualReads,0)
- assert.equal(pluginReads,1)
+ assert.equal(pluginReads,5)
  console.log('PASS optional plugin isolation and site backup across navigation')
  await click('设置')
  await click('版本更新')

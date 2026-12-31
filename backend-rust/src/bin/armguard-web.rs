@@ -8,15 +8,12 @@ mod plugins;
 mod engine_status;
 #[path = "../hosting_protocol.rs"]
 mod protocol;
-#[path = "../proxy_target.rs"]
-mod proxy_target;
-use proxy_target::Target;
+include!("../web_common.rs");
+include!("../site_render.rs");
 #[path = "../panel_access.rs"]
 mod panel_access;
 #[path = "../site_root.rs"]
 mod site_root;
-#[path = "../site_rules.rs"]
-mod site_rules;
 #[path = "../static_site.rs"]
 mod static_site;
 use protocol::{domain_valid, Reply, Request};
@@ -29,18 +26,6 @@ use std::{
     path::Path,
     process::{Command, Stdio},
 };
-
-const DIR: &str = "/etc/nginx/armguard";
-const WWW: &str = "/var/www/armguard-sites";
-const ACME: &str = "/var/www/armguard-acme";
-const POLICY: &str = "/etc/armguard-v1/web.json";
-const PREFIX: &str = "# armguard-v1 ";
-type Failure = (u16, &'static str);
-type Result<T> = std::result::Result<T, Failure>;
-const BAD: Failure = (400, "请检查域名、网站类型和内容");
-const IO: Failure = (500, "网站配置读写失败，请检查服务日志");
-const MISSING: Failure = (404, "未找到托管网站");
-const CONFLICT: Failure = (409, "网站已变更，请刷新后重试");
 
 #[derive(Deserialize)]
 struct Policy {
@@ -67,73 +52,6 @@ impl Policy {
     }
 }
 
-#[derive(Serialize, Deserialize, Clone)]
-struct Site {
-    domain: String,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    aliases: Vec<String>,
-    port: Option<u16>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    upstream: Option<String>,
-    enabled: bool,
-    #[serde(default)]
-    route: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    rules: Option<protocol::SiteRules>,
-    #[serde(default)]
-    bundle: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    root: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    remark: Option<String>,
-    tls: bool,
-    #[serde(default = "default_force_https")]
-    force_https: bool,
-    revision: String,
-}
-
-// Sites created before this setting always redirected once TLS was active.
-fn default_force_https() -> bool {
-    true
-}
-
-impl Site {
-    fn is_proxy(&self) -> bool {
-        self.upstream.is_some() || self.port.is_some()
-    }
-    fn revision_content(&self) -> bool {
-        !self.is_proxy() && self.root.is_none()
-    }
-    fn target(&self) -> Result<Option<Target>> {
-        match (&self.upstream, self.port) {
-            (Some(url), None) => Target::parse(url).map(Some),
-            (None, Some(port)) => Target::parse(&format!("http://127.0.0.1:{port}")).map(Some),
-            (None, None) => Ok(None),
-            _ => Err(BAD),
-        }
-    }
-}
-
-fn failure(e: io::Error) -> Failure {
-    eprintln!("website operation: {e}");
-    IO
-}
-
-fn revision() -> Result<String> {
-    let id = fs::read_to_string("/proc/sys/kernel/random/uuid").map_err(failure)?;
-    Ok(id.trim().to_owned())
-}
-
-fn path(domain: &str) -> String {
-    format!("{DIR}/{domain}.conf")
-}
-fn content(site: &Site) -> String {
-    if site.bundle {
-        format!("{WWW}/{}", site.revision)
-    } else {
-        format!("{WWW}/{}.html", site.revision)
-    }
-}
 fn discard(site: &Site) {
     if site.bundle {
         let _ = fs::remove_dir_all(content(site));
@@ -141,117 +59,6 @@ fn discard(site: &Site) {
         let _ = fs::remove_file(content(site));
     }
 }
-fn issued(domain: &str) -> bool {
-    Path::new(&format!("/etc/letsencrypt/live/{domain}/cert.pem")).is_file()
-}
-
-fn load(domain: &str) -> Result<Site> {
-    let data = fs::read_to_string(path(domain)).map_err(|e| {
-        if e.kind() == io::ErrorKind::NotFound {
-            MISSING
-        } else {
-            failure(e)
-        }
-    })?;
-    let site: Site = serde_json::from_str(
-        data.lines()
-            .next()
-            .and_then(|s| s.strip_prefix(PREFIX))
-            .ok_or(IO)?,
-    )
-    .map_err(|_| IO)?;
-    if site.domain != domain
-        || !domain_valid(domain)
-        || !protocol::aliases_valid(domain, &site.aliases)
-        || site.revision.len() != 36
-        || !site
-            .revision
-            .bytes()
-            .all(|c| c.is_ascii_hexdigit() || c == b'-')
-    {
-        return Err(IO);
-    }
-    if let Some(root) = &site.root {
-        site_root::validate(root)?;
-        if site.bundle || site.is_proxy() {
-            return Err(IO);
-        }
-    }
-    Ok(site)
-}
-
-fn body(site: &Site, proxy: Option<&str>) -> String {
-    if !site.enabled {
-        return "location / { return 404; }".into();
-    }
-    if let Some(proxy) = proxy {
-        let extra = match site.route.as_deref() {
-            Some("php") => "proxy_intercept_errors on; error_page 404 = /index.php;",
-            Some("socket") => {
-                r#"proxy_set_header Connection "upgrade"; proxy_set_header Upgrade $http_upgrade; proxy_read_timeout 300s;"#
-            }
-            _ => "",
-        };
-        let headers = if site.route.as_deref() == Some("socket") {
-            ""
-        } else {
-            r#"proxy_set_header Connection ""; proxy_set_header Upgrade "";"#
-        };
-        format!(
-            r#"location / {{
-        {proxy}
-        proxy_http_version 1.1;
-        proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $remote_addr;
-        proxy_set_header X-Forwarded-Proto $scheme;
-        {headers}
-        {extra}
-        proxy_connect_timeout 5s;
-    }}"#
-        )
-    } else if let Some(root) = &site.root {
-        let fallback = match site.route.as_deref() {
-            Some("spa") => "/index.html",
-            Some("html") => "$uri.html =404",
-            _ => "=404",
-        };
-        format!(
-            r#"root {root};
-    index index.html;
-    error_page 404 /404.html;
-    location = /404.html {{ try_files $uri =404; }}
-    autoindex off;
-    disable_symlinks on;
-    location ~ /[.] {{ return 404; }}
-    location ~* [.]((php[0-9]?|phtml|cgi|py|sh|sql|bak|key|pem)(/|$)) {{ return 404; }}
-    location = /index.html {{ try_files $uri =404; }}
-    location / {{ try_files $uri $uri/ {fallback}; }}"#
-        )
-    } else if site.bundle {
-        let fallback = match site.route.as_deref() {
-            Some("spa") => "/index.html",
-            Some("html") => "$uri.html =404",
-            _ => "=404",
-        };
-        format!(
-            "root {}; index index.html; location / {{ try_files $uri $uri/ {fallback}; }}",
-            content(site)
-        )
-    } else {
-        format!(
-            r#"location = / {{ rewrite ^ /index.html last; }}
-    location = /index.html {{ alias {}; default_type text/html; charset utf-8; }}
-    location / {{ {} }}"#,
-            content(site),
-            if site.route.as_deref() == Some("spa") {
-                "rewrite ^ /index.html last;"
-            } else {
-                "return 404;"
-            }
-        )
-    }
-}
-
 // Read only a bounded tail from the current managed site's own log.
 fn recent_lines(mut input: impl Read + io::Seek) -> io::Result<String> {
     use io::SeekFrom;
@@ -296,100 +103,6 @@ fn site_log(site: &Site, errors: bool) -> Result<Value> {
     Ok(json!({"configured":true,"body":body}))
 }
 
-fn render(site: &Site) -> Result<String> {
-    let name = &site.domain;
-    if let Some(root) = &site.root {
-        site_root::validate(root)?;
-    }
-    if !protocol::aliases_valid(name, &site.aliases) {
-        return Err(BAD);
-    }
-    let hosts = std::iter::once(name.as_str())
-        .chain(site.aliases.iter().map(String::as_str))
-        .collect::<Vec<_>>()
-        .join(" ");
-    let meta = serde_json::to_string(site).map_err(|_| IO)?;
-    let proxy = if site.enabled {
-        site.target()?.map(|t| t.directives()).transpose()?
-    } else {
-        None
-    };
-    let extra = site
-        .rules
-        .as_ref()
-        .map(site_rules::render)
-        .transpose()?
-        .unwrap_or_default();
-    let route = if site.enabled {
-        format!("{extra}{}", body(site, proxy.as_deref()))
-    } else {
-        body(site, None)
-    };
-    let plain = if site.tls && site.enabled && site.force_https {
-        let host = if site.aliases.is_empty() { name.as_str() } else { "$host" };
-        format!("location / {{ add_header X-Content-Type-Options nosniff always; add_header Cache-Control no-store always; return 308 https://{host}$request_uri; }}")
-    } else {
-        route.clone()
-    };
-    let mut conf = format!(
-        r#"{PREFIX}{meta}
-server {{
-    listen 80;
-    listen [::]:80;
-    server_name {hosts};
-    access_log /var/log/nginx/armguard-{name}.access.log;
-    error_log /var/log/nginx/armguard-{name}.error.log warn;
-    add_header X-Content-Type-Options nosniff always;
-    location ^~ /.well-known/acme-challenge/ {{ root {ACME}; }}
-    {plain}
-}}
-"#
-    );
-    if site.tls {
-        conf.push_str(&format!(
-            r#"server {{
-    listen 443 ssl;
-    listen [::]:443 ssl;
-    server_name {hosts};
-    access_log /var/log/nginx/armguard-{name}.access.log;
-    error_log /var/log/nginx/armguard-{name}.error.log warn;
-    ssl_certificate /etc/letsencrypt/live/{name}/fullchain.pem;
-    ssl_certificate_key /etc/letsencrypt/live/{name}/privkey.pem;
-    ssl_protocols TLSv1.2 TLSv1.3;
-    add_header X-Content-Type-Options nosniff always;
-    {route}
-}}
-"#
-        ));
-    }
-    Ok(conf)
-}
-
-fn run(exe: &str, args: &[&str]) -> bool {
-    Command::new(exe)
-        .args(args)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .status()
-        .is_ok_and(|s| s.success())
-}
-
-fn validated() -> bool {
-    let Ok(out) = Command::new("/usr/sbin/nginx")
-        .arg("-t")
-        .stdin(Stdio::null())
-        .output()
-    else {
-        return false;
-    };
-    let message = String::from_utf8_lossy(&out.stderr);
-    if !out.status.success() || message.contains("conflicting server name") {
-        eprintln!("nginx check: {message}");
-        return false;
-    }
-    true
-}
-
 fn file(path: &str, bytes: &[u8], mode: u32) -> Result<()> {
     let mut f = fs::OpenOptions::new()
         .write(true)
@@ -414,9 +127,6 @@ fn replace(target: &str, data: Option<&[u8]>) -> Result<()> {
         .and_then(|d| d.sync_all())
         .map_err(failure)
 }
-fn reload() -> bool {
-    run("/usr/bin/systemctl", &["reload", "nginx"])
-}
 fn apply(
     old: Option<&Site>,
     new: Option<&Site>,
@@ -434,7 +144,7 @@ fn apply(
         None
     };
     let conf = new
-        .map(|site| plugins::website(site, render(site)?))
+        .map(|site| for_listener(site, render(site)?))
         .transpose()?;
     if let Some(site) = new.filter(|s| s.revision_content()) {
         if site.bundle {
@@ -502,17 +212,6 @@ fn apply(
     Ok(json!(new))
 }
 
-fn text(exe: &str, args: &[&str]) -> Option<String> {
-    let out = Command::new(exe)
-        .args(args)
-        .stdin(Stdio::null())
-        .stderr(Stdio::null())
-        .output()
-        .ok()?;
-    out.status
-        .success()
-        .then(|| String::from_utf8_lossy(&out.stdout).trim().to_owned())
-}
 fn certificate(domain: &str) -> Value {
     let file = format!("/etc/letsencrypt/live/{domain}/cert.pem");
     let Some(info) = text(
@@ -787,7 +486,7 @@ fn execute(req: Request, archive: &mut Option<fs::File>) -> Result<Value> {
                 });
             }
             if let Some(root) = next.root.as_deref() {
-                site_root::validate(root)?;
+                validate_root(root)?;
                 if assets.is_some() && req.action != "create" {
                     return Err(BAD);
                 }
@@ -1183,7 +882,9 @@ mod tests {
         let dual = render(&site).unwrap();
         assert!(!dual.contains("return 308"));
         assert_eq!(dual.matches("root /www/wwwroot/web.example.org;").count(), 2);
-        assert!(dual.contains("listen 443 ssl;"));
+        use shared_443::{DIRECT, LOCAL};
+        assert!(dual.contains(DIRECT));
+        assert_eq!(dual.replace(DIRECT, LOCAL).replace(LOCAL, DIRECT), dual);
         for config in [&dual, &multi] {
             assert!(config.contains("location ^~ /.well-known/acme-challenge/"));
         }

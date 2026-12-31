@@ -21,6 +21,9 @@ install -m 0755 "$build_dir"/armv7-unknown-linux-gnueabihf/release/armguard-web 
 install -m 0755 "$build_dir"/release/armguard-ops "$out/armguard-ops-arm64"
 install -m 0755 "$build_dir"/x86_64-unknown-linux-gnu/release/armguard-ops "$out/armguard-ops-amd64"
 install -m 0755 "$build_dir"/armv7-unknown-linux-gnueabihf/release/armguard-ops "$out/armguard-ops-armv7"
+install -m 0755 "$build_dir"/release/armguard-xray "$out/armguard-xray-arm64"
+install -m 0755 "$build_dir"/x86_64-unknown-linux-gnu/release/armguard-xray "$out/armguard-xray-amd64"
+install -m 0755 "$build_dir"/armv7-unknown-linux-gnueabihf/release/armguard-xray "$out/armguard-xray-armv7"
 # Reject stale cross-target output, including a previous embedded UI.
 main=$(grep -oE 'main-[A-Z0-9]+\.js' "$ARMGUARD_WEB_DIR/index.html")
 [[ $main =~ ^main-[A-Z0-9]+\.js$ ]]
@@ -30,7 +33,7 @@ for arch in arm64 amd64 armv7; do
         amd64) machine='Advanced Micro Devices X86-64'; strip_tool=x86_64-linux-gnu-strip ;;
         armv7) machine=ARM; strip_tool=arm-linux-gnueabihf-strip ;;
     esac
-    for bin in armguard armguard-web armguard-ops; do
+    for bin in armguard armguard-web armguard-ops armguard-xray; do
         header=$(LC_ALL=C readelf -h "$out/$bin-$arch")
         grep -Eq "Machine: +$machine$" <<<"$header" || { echo "Wrong architecture: $bin-$arch" >&2; exit 1; }
         # Some builders retain the symbol table with per-package Cargo profiles.
@@ -69,4 +72,10 @@ tar -czf "release/$base.tar.gz" -C "$stage" "$base"
     done
     bash ../deploy/release-notes.sh "v$version" > release-notes.md
     sha256sum "$base.tar.gz" "$setup" release-notes.md > release-manifest.sha256
+    for arch in arm64 amd64 armv7; do
+        asset="armguard-v$version-xray-$arch"
+        install -m0755 "$out/armguard-xray-$arch" "$asset"
+        sha256sum "$asset" > "$asset.sha256"
+        sha256sum "$asset" "$asset.sha256" >> release-manifest.sha256
+    done
 )

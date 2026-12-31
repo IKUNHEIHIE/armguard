@@ -2,21 +2,10 @@
 use super::*;
 use std::collections::BTreeSet;
 
-use super::super::{checked_site, owners, SNIPPET};
-const HEADER: &str = "# ArmGuard HTTPS mux ";
-const DIRECT: &str = "    listen 443 ssl;\n    listen [::]:443 ssl;";
-const LOCAL: &str = "    listen unix:/run/armguard-site-443.sock ssl proxy_protocol;\n    set_real_ip_from unix:;\n    real_ip_header proxy_protocol;\n    port_in_redirect off;";
-const COLLISION: Failure = (
-    409,
-    "共享 443 需要独立的 SNI。请使用与网站、别名及其他节点不同的域名",
-);
+use crate::{checked_site,owners,shared_443::{Routes, current, DIRECT, LOCAL, SNIPPET, COLLISION, DRIFT}};
 const PORT: Failure = (
     409,
     "443 已被其他服务或未接管的实例占用，请先接管节点或改用独立端口",
-);
-const DRIFT: Failure = (
-    409,
-    "共享 443 配置已变更或由其他实例管理，请核对 Nginx 配置",
 );
 pub(super) const MODULE: Failure = (
     409,
@@ -27,11 +16,6 @@ const RELOAD: Failure = (
     "共享 443 未生效，已尝试恢复原配置，请检查 Nginx 和端口占用",
 );
 
-#[derive(Serialize, Deserialize, PartialEq, Default)]
-struct Routes {
-    unit: String,
-    names: BTreeMap<String, u16>,
-}
 impl Routes {
     fn of(unit: &str, plan: &Plan) -> Result<Self> {
         let mut r = Self {
@@ -58,27 +42,6 @@ impl Routes {
             }
         }
         Ok(r)
-    }
-    fn check(&self, site: &crate::Site) -> Result<()> {
-        if std::iter::once(&site.domain)
-            .chain(&site.aliases)
-            .any(|n| self.names.contains_key(n))
-        {
-            return Err(COLLISION);
-        }
-        Ok(())
-    }
-    fn config(&self) -> Result<String> {
-        let mut out = format!("{HEADER}{}\n", serde_json::to_string(self).map_err(|_| IO)?);
-        out.push_str("stream {\n    map $ssl_preread_server_name $ag443 {\n        default unix:/run/armguard-site-443.sock;\n");
-        for (name, port) in &self.names {
-            if !domain_valid(name) || *port < 1024 {
-                return Err(DRIFT);
-            }
-            out.push_str(&format!("        {name} 127.0.0.1:{port};\n"));
-        }
-        out.push_str("    }\n    server {\n        listen 443;\n        listen [::]:443;\n        ssl_preread on;\n        proxy_protocol on;\n        proxy_connect_timeout 3s;\n        proxy_pass $ag443;\n    }\n}\n");
-        Ok(out)
     }
 }
 pub(super) fn names(v: &Value, meta: &Value) -> Result<BTreeSet<String>> {
@@ -120,38 +83,6 @@ pub(super) fn ready() -> bool {
         && output("/usr/bin/systemctl", &["is-active", "nginx"]) == "active"
 }
 
-fn current() -> Result<Option<Routes>> {
-    let path = Path::new(SNIPPET);
-    if !path.try_exists().map_err(err)? && !path.is_symlink() {
-        return Ok(None);
-    }
-    if !trusted(path) || fs::metadata(path).map_err(err)?.len() > LIMIT {
-        return Err(DRIFT);
-    }
-    let src = fs::read_to_string(path).map_err(err)?;
-    let routes: Routes = serde_json::from_str(
-        src.lines()
-            .next()
-            .and_then(|s| s.strip_prefix(HEADER))
-            .ok_or(DRIFT)?,
-    )
-    .map_err(|_| DRIFT)?;
-    if routes.config()? != src {
-        return Err(DRIFT);
-    }
-    Ok(Some(routes))
-}
-
-pub(crate) fn website(site: &crate::Site, conf: String) -> Result<String> {
-    if site.tls {
-        if let Some(routes) = current()? {
-            routes.check(site)?;
-            return Ok(conf.replace(DIRECT, LOCAL));
-        }
-    }
-    Ok(conf)
-}
-
 pub(super) fn prepare(domain: &str, rev: Option<&str>) -> Result<Value> {
     let site = checked_site(domain, rev)?;
     if let Some(routes) = current()? {
@@ -179,7 +110,7 @@ pub(super) fn prepare(domain: &str, rev: Option<&str>) -> Result<Value> {
             Routes::of(&unit, &p)?.check(&site)?;
             // Avoid restarting a node when the firewall would reject issuance.
             // The website worker rechecks under lock before starting Certbot.
-            crate::admin::firewall::website_ports(true)?;
+            crate::firewall::website_ports(true)?;
             i.commit(p, false)?;
             return Ok(Value::Null);
         }
@@ -428,8 +359,5 @@ mod tests {
             .config()
             .unwrap()
             .contains("node.example.org 127.0.0.1:24443;"));
-        let config = crate::render(&site).unwrap();
-        assert!(config.contains(DIRECT));
-        assert_eq!(config.replace(DIRECT, LOCAL).replace(LOCAL, DIRECT), config);
     }
 }

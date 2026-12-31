@@ -4,13 +4,16 @@
 
 接手时先查看[开发路线图](ROADMAP.md)。v1.2.1 已在 Ubuntu 24.04 和 Debian 13 的 AMD64、ARM64 环境验证。核对低配主机的 24 小时报告时，先检查 `sudo ag report` 中的 `complete`、`failures` 和 `process_changes`。公开证书重新签发与续期、原生数据库修复和手机软键盘仍待专项验证，详见[实测记录](backend-rust/TESTING.md#121-发布验证)。
 
-## 1.3.0-alpha.1 开发分支
+## 1.3.0-alpha.2 开发分支
 
+- 网站管理服务不再编入 Xray 业务代码。插件入口为 `src/bin/armguard-xray.rs`，按请求启动，标准输入输出使用现有 Admin / Reply JSON 协议。`--plugin-info` 输出名称、协议号、架构、版本。修改协议时保留旧插件兼容性。公共网站类型和检查在 `web_common.rs`，配置生成在 `site_render.rs`，共享路由只读解析在 `shared_443.rs`。
+- `deploy/install-plugin.sh` 负责校验、互斥、原子替换和失败撤销。面板包保留离线副本，已安装插件位于 `/opt/armguard-v1/plugins`。插件 UI 随前端发布。在线更新只查 ArmGuard 最新稳定版的同架构插件，服务端重新校验目标版本和摘要，使用 `xray_update` 任务。禁止将用户传入的路径或 URL 作为在线插件来源。
+- 更新服务将任务编号传递给安装器。仅当编号、运行状态、类型和目标版本都匹配时跳过该任务的空闲检查。alpha.1 的更新服务不会传递任务编号，从该开发版升级请使用命令行 `sudo ag update 文件路径 SHA256`。
 - 后台写操作优先使用 `backend-rust/src/jobs/runner.rs` 的 `Task::start`。先鉴权和校验，再按 `kind` 预留运行位置。任务详情和审计中只能保存可公开给管理员的说明，不要保存请求正文、凭据或下载地址。计划任务仍由调度器原子维护排队、取消与重试。
 - `POST /api/v1/copies` 的备份和恢复传 `background: true` 时返回 `task_id`，省略时沿用同步响应。归档读写与旧格式兼容逻辑见 `hosting/site_copies.rs`。
 - `panel_update` 使用 `scope: "background"` 接入任务中心。运行中的任务用 `detail` 保存目标版本，面板重启后由 `hosting/panel_update.rs` 只查询 systemd 更新结果。服务报告成功且当前运行版本匹配才标记完成。其余运行中任务在重启后标为中断。
 - 前端从 `JobFeed.wait` 订阅进度，页面销毁时取消订阅。任务列表最多 50 条，缺少正在等待的任务时再单独查询。Docker 的资源采样由 `docker-stats.ts` 管理。
-- `backend-rust/src/plugins.rs` 负责网站和插件的交互，普通 HTTPS 预检走 `prepare_https`。默认构建带 Xray。可在 `backend-rust` 下用 `cargo test --locked --bin armguard-web --no-default-features` 检查无插件构建。该构建会隐藏插件入口，遇到已有的共享 443 配置会阻止改写 TLS 监听。现有共享 443 主机继续使用完整构建。
+- `backend-rust/src/plugins.rs` 负责网站和插件的交互，普通 HTTPS 预检走 `prepare_https`。默认构建带 Xray。可在 `backend-rust` 下用 `cargo test --locked --bin armguard-web --no-default-features` 检查无插件构建。该构建会隐藏插件入口。已生成的共享 443 路由仍由网站模块校验，新增共享 HTTPS 站点的预检需要可用的管理插件。现有共享 443 主机继续使用完整构建。
 
 ## 日常维护
 
@@ -31,7 +34,7 @@ Xray 管理是独立于四个基础应用的可选插件，面向个人用户的
 - 前端 `frontend/src/v1/xray/` 由应用商店延迟加载，无独立路由。二维码库只在生成时加载。请求经 `POST /api/v1/admin` 的 `op=xray` 进入管理员套接字。请求体的 `content` 可能包含密钥，审计只记录操作名。
 - Rust 代码在 `backend-rust/src/xray/`。`service.rs` 处理实例、版本切换和失败自动回滚，`releases.rs` 处理 GitHub 资产，`nodes.rs` 处理入站和分享，`certs.rs` 处理证书和目标检查。`armguard-web --xray-check` 用于只读发现和校验，`--xray-renew` 供 Certbot 部署钩子使用。
 - 操作通过 `/run/armguard-xray.lock` 串行执行。配置或内核变更前仅记录上一份 `previous`。旧版 `initial`、`backup`、`version` 文件仅供清理内核时识别引用。已移除 `detach`、`backup`、`restore` 操作及 `inspect` 的快照字段。新装实例的 systemd 服务为 `armguard-xray.service`。内核在 `/opt/armguard-xray`，管理数据与实际配置位置见用户手册。禁止提交业务配置、分享链接和证书密钥。
-- 最小验证可先运行 `cargo test --manifest-path backend-rust/Cargo.toml --locked --bin armguard-web xray` 与 `npm run build:v1`。独立空白 systemd 客机上的集成测试说明见 [验证记录](backend-rust/TESTING.md)。
+- 最小验证可先运行 `cargo test --manifest-path backend-rust/Cargo.toml --locked --bin armguard-xray xray` 与 `npm run build:v1`。独立空白 systemd 客机上的集成测试说明见 [验证记录](backend-rust/TESTING.md)。
 
 ### 共享 TCP 443
 
