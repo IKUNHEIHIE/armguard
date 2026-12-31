@@ -15,6 +15,13 @@ snapshots=/var/backups/$unit
 cli=/usr/local/bin/armguard
 if [[ $unit == armguard-trial ]]; then cli=/usr/local/bin/armguard-trial; fi
 admin_units=()
+brand_cli=/usr/local/bin/mintpanel
+# Stable paths are also used by pre-1.4 upgrades and systemd jobs.
+remove_brand_cli() {
+    if [[ $unit == armguard-v1 && -L $brand_cli && $(readlink "$brand_cli") == "$base/control.sh" ]]; then
+        unlink "$brand_cli"
+    fi
+}
 if [[ $unit == armguard-v1 ]]; then
     admin_units=(armguard-admin.socket armguard-admin@.service)
 fi
@@ -121,10 +128,13 @@ fi
 if [[ -e $cli || -L $cli ]]; then
     [[ $(readlink "$cli") == "$base/control.sh" ]] || die "Existing command: $cli"
 fi
+if [[ $unit == armguard-v1 && $action != rollback && ( -e $brand_cli || -L $brand_cli ) ]]; then
+    [[ -L $brand_cli && $(readlink "$brand_cli") == "$base/control.sh" ]] || die "命令已被其他程序占用，未覆盖：$brand_cli"
+fi
 for item in "${admin_units[@]}"; do
     dest=/etc/systemd/system/$item
     if [[ -L $dest || ( -e $dest && ! -f $dest ) ]]; then die "Unexpected unit: $dest"; fi
-    if [[ -f $dest ]] && ! grep -q '^Description=ArmGuard ' "$dest"; then die "Existing unit: $dest"; fi
+    if [[ -f $dest ]] && ! grep -Eq '^Description=(ArmGuard|MintPanel) ' "$dest"; then die "Existing unit: $dest"; fi
     if [[ -e $dest && $action == install ]]; then die "Existing unit: $dest"; fi
 done
 idle() {
@@ -287,6 +297,7 @@ PY
     systemctl reset-failed "$unit" 2>/dev/null || true
     systemctl start "$unit"
     healthy
+    if ! grep -Fq 'sudo mintpanel' "$base/control.sh"; then remove_brand_cli; fi
     echo "Restored $from. Displaced files preserved under $failed"
 }
 if [[ $action == install ]]; then
@@ -307,6 +318,7 @@ if [[ $action == install ]]; then
         if [[ -d $state ]]; then mv "$state" "$saved/state"; fi
         if [[ -L $cli && $(readlink "$cli") == "$base/control.sh" ]]; then unlink "$cli"; fi
         if [[ $unit == armguard-v1 && -L /usr/local/bin/ag && $(readlink /usr/local/bin/ag) == "$base/control.sh" ]]; then unlink /usr/local/bin/ag; fi
+        remove_brand_cli
         if [[ -d $base ]]; then mv "$base" "$saved/bin"; fi
         systemctl daemon-reload
         exit 1
@@ -426,7 +438,7 @@ else
             fi
         done
         openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 3650 \
-            -subj '/CN=ArmGuard Panel' \
+            -subj '/CN=MintPanel' \
             -addext "subjectAltName=$san" \
             -addext 'basicConstraints=CA:FALSE' \
             -addext 'keyUsage=digitalSignature,keyEncipherment' \
@@ -470,11 +482,13 @@ healthy
 if [[ $unit == armguard-v1 ]]; then
     systemctl is-active --quiet armguard-admin.socket
     runuser -u ag-panel -- test -w /run/armguard-admin.sock
+    if [[ ! -L $brand_cli ]]; then ln -sT "$base/control.sh" "$brand_cli"; fi
+    cli=$brand_cli
 fi
 trap - ERR
 if [[ $action == install ]]; then
     echo
-    echo "ArmGuard $(cat "$base/VERSION") 安装完成"
+    echo "MintPanel $(cat "$base/VERSION") 安装完成"
     if [[ -n $https_port ]]; then
         address=${public_ip:-${lan_ip:-127.0.0.1}}
         echo "面板地址：https://$address:$https_port${entry_path:+/$entry_path}"
@@ -482,6 +496,7 @@ if [[ $action == install ]]; then
         echo "面板地址：http://127.0.0.1:$port"
     fi
     echo "用户名：admin"
+    echo "管理命令：sudo ${cli##*/}"
     if [[ -s $state/initial_admin_password && ! -L $state/initial_admin_password && ! -e $state/initial_password_pending ]]; then
         if IFS= read -r init_pw < "$state/initial_admin_password"; then
             echo "初始密码：$init_pw"
@@ -493,7 +508,7 @@ if [[ $action == install ]]; then
         echo "未检测到公网 IP，外网访问请将地址中的 IP 换成服务器公网 IP。"
     fi
 else
-    echo "ArmGuard $(cat "$base/VERSION") 已启动，服务状态正常。"
+    echo "MintPanel $(cat "$base/VERSION") 已启动，服务状态正常。"
     echo "请刷新浏览器。原有账号保持不变。回退命令：sudo ${cli##*/} rollback ${snapshot##*/}"
     echo "健康检查：sudo ${cli##*/} doctor"
 fi

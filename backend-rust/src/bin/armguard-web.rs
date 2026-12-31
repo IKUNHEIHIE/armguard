@@ -728,7 +728,7 @@ fn main() {
     }
     if std::env::args().nth(1).as_deref() == Some("--xray-renew") {
         if plugins::renew().is_err() {
-            eprintln!("Xray certificate deployment failed, check ArmGuard.");
+            eprintln!("Xray certificate deployment failed, check MintPanel.");
             std::process::exit(1);
         }
         return;

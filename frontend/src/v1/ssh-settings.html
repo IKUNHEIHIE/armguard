@@ -258,7 +258,7 @@
           <button matButton="outlined" [disabled]="busy()||!rk.has_private" (click)="downloadRootKey()">下载私钥</button>
         </div>
       }@else{
-        <p class="muted">当前尚未生成由 ArmGuard 托管的 Root Ed25519 密钥对（<code>/root/.ssh/authorized_keys</code> 现有 {{rk.authorized_count||0}} 条公钥）。</p>
+        <p class="muted">当前尚未生成由 MintPanel 托管的 Root Ed25519 密钥对（<code>/root/.ssh/authorized_keys</code> 现有 {{rk.authorized_count||0}} 条公钥）。</p>
         <div><button matButton="filled" [disabled]="busy()" (click)="generateRootKey()">立即生成 Ed25519 密钥对</button></div>
       }
       @if(rk.private_key){

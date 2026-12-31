@@ -252,7 +252,7 @@ export class Toolbox implements OnInit{
     })
   }
   async restoreDns(){
-    if(!await this.dialogs.confirm('将移除 ArmGuard 写入的自定义 DNS 配置并恢复系统默认 DNS。','恢复默认 DNS？'))return
+    if(!await this.dialogs.confirm('将移除 MintPanel 写入的自定义 DNS 配置并恢复系统默认 DNS。','恢复默认 DNS？'))return
     this.act(async()=>{
       const d=await this.call<DnsData>('dns','restore')
       this.applyDnsData(d)
@@ -317,7 +317,7 @@ export class Toolbox implements OnInit{
   }
   async savePassword(){
     if(!this.passValid)return
-    if(!await this.dialogs.confirm('即将修改 Linux 系统用户「'+this.selectedUser+'」的登录密码（用于 SSH / 终端登录，不影响 ArmGuard 面板密码）。请确认已妥善保存新密码。','确认修改系统密码？'))return
+    if(!await this.dialogs.confirm('即将修改 Linux 系统用户「'+this.selectedUser+'」的登录密码（用于 SSH / 终端登录，不影响 MintPanel 面板密码）。请确认已妥善保存新密码。','确认修改系统密码？'))return
     const user=this.selectedUser,pwd=this.newPass
     this.act(async()=>{
       await this.call('passwd','set',{target:user,content:pwd})

@@ -2,7 +2,7 @@
 # Run from the release directory. No token or network access required.
 set -euo pipefail
 tag=$1
-repo=${GITHUB_REPOSITORY:-IKUNHEIHIE/armguard}
+repo=${GITHUB_REPOSITORY:-IKUNHEIHIE/MintPanel}
 [[ $tag =~ ^v1\.[0-9]+\.[0-9]+(-(alpha|beta|rc)\.[0-9]+)?$ ]]
 [[ $repo =~ ^[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+$ ]]
 base="https://github.com/$repo/releases/download/$tag"
@@ -18,9 +18,15 @@ grep -Fxq "release_url='$base/$archive'" "$setup"
 [[ $(tar -xOzf "$archive" "armguard-$tag-linux/VERSION") == "${tag#v}" ]]
 
 cat <<EOF
-## ArmGuard $tag
+## MintPanel $tag
 
-ArmGuard 采用 Rust 后端和内嵌 Angular Material 界面，核心服务无需 Node.js 或 Docker。
+MintPanel（薄荷面板，原 ArmGuard）采用 Rust 后端和内嵌 Angular Material 界面，核心服务无需 Node.js 或 Docker。
+
+### 1.4 品牌升级
+
+- 新版使用薄荷叶标志和明暗两套薄荷绿主题。安装或升级后执行 \`sudo mintpanel\`，兼容 \`armguard\` 和 \`ag\`。
+- 原 ArmGuard 1.x 用户请用本页下方的升级命令。旧面板可能无法识别更名后的 GitHub 更新地址。
+- 保留原服务、数据路径、访问地址、插件和安装包文件名前缀，无需重装。
 
 ### 1.3 升级与兼容性
 
@@ -38,7 +44,7 @@ ArmGuard 采用 Rust 后端和内嵌 Angular Material 界面，核心服务无�
 - 区分原生数据库安装、端口占用、启动和授权故障，商店与任务记录提供对应处理建议。
 - 终端断网时等待网络恢复，短时连续中断最多重连三次。全屏高度跟随可视区域，重连会新建会话。
 - 首次申请网站证书可确认条款并无邮箱注册。证书已签发但 HTTPS 启用失败时可重试。
-- 新装提前检查内部端口冲突。服务器终端运行 \`sudo ag\`，可查看修复建议、校验升级包、回退快照或归档卸载。
+- 新装提前检查内部端口冲突。服务器终端运行 \`sudo mintpanel\`，可查看修复建议、校验升级包、回退快照或归档卸载。
 
 ### 从 1.1 升级的用户
 
@@ -65,7 +71,7 @@ ArmGuard 采用 Rust 后端和内嵌 Angular Material 界面，核心服务无�
 (d=\$(mktemp -d) && f="\$d/setup.sh" && trap 'rm -f "\$f"; rmdir "\$d"' EXIT && curl -qfsSL --proto '=https' --proto-redir '=https' --max-time 90 '$base/$setup' -o "\$f" && echo "$installer_sha  \$f" | sha256sum -c - && bash "\$f" install)
 \`\`\`
 
-请保存终端显示的完整 HTTPS 地址和初始密码。首次访问请核对自签证书指纹，按需在云安全组中向自己的 IP 放行对应端口。管理员首次登录成功后，\`sudo armguard info\` 不再显示密码。登录后请到「设置 → 账户」修改密码。
+请保存终端显示的完整 HTTPS 地址和初始密码。首次访问请核对自签证书指纹，按需在云安全组中向自己的 IP 放行对应端口。管理员首次登录成功后，\`sudo mintpanel info\` 不再显示密码。登录后请到「设置 → 账户」修改密码。
 
 ### 升级已有的 ArmGuard 1.x
 

@@ -1,5 +1,5 @@
 [Unit]
-Description=ArmGuard container and database operations
+Description=MintPanel container and database operations
 
 [Socket]
 ListenStream=/run/armguard-ops.sock

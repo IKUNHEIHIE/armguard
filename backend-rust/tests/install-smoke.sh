@@ -23,7 +23,7 @@ done
 bash ../deploy/release-notes.sh "v$version" > release-notes.md
 line=$(grep -F '(d=$(mktemp -d)' release-notes.md)
 [[ $line != *$'\n'* ]]
-export fixture="$PWD" base="https://github.com/${GITHUB_REPOSITORY:-IKUNHEIHIE/armguard}/releases/download/v$version"
+export fixture="$PWD" base="https://github.com/${GITHUB_REPOSITORY:-IKUNHEIHIE/MintPanel}/releases/download/v$version"
 export archive="$file" setup="armguard-v$version-setup.sh"
 curl() {
     local src= out=
@@ -51,8 +51,12 @@ password=$(<"$state/initial_admin_password")
 entry=$(<"$state/entry_path")
 [[ -n $password && -n $entry && $summary == *"面板地址：https://"*"/$entry"* ]]
 [[ $summary == *"用户名：admin"* && $summary == *"初始密码：$password"* ]]
+[[ $summary == *"MintPanel $version"* ]]
 unset summary entry
-armguard doctor
+[[ $(mintpanel --version) == "MintPanel $version" ]]
+[[ $(mintpanel --help) == "$(armguard --help)" ]]
+[[ $(mintpanel --help) == "$(/usr/local/bin/ag --help)" ]]
+mintpanel doctor
 python3 -B ../tests/installed.py "$version" --seed-plan --first-login
 AG_TEST_PASSWORD="$password" python3 -B ../tests/host-transfer.py
 # Exercise the separately shipped worker without installing Xray-core.

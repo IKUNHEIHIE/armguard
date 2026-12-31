@@ -54,7 +54,7 @@ rust_dir = root / "backend-rust"
 cargo = tomllib.loads((rust_dir / "Cargo.toml").read_text(encoding="utf-8"))
 version = cargo["package"]["version"]
 if not re.fullmatch(r"1\.[0-9]+\.[0-9]+(-(alpha|beta|rc)\.[0-9]+)?", version):
-    sys.exit(f"Invalid ArmGuard version in Cargo.toml: {version}")
+    sys.exit(f"Invalid MintPanel version in Cargo.toml: {version}")
 
 lock = tomllib.loads((rust_dir / "Cargo.lock").read_text(encoding="utf-8"))
 lock_versions = [p["version"] for p in lock["package"] if p["name"] == "armguard"]

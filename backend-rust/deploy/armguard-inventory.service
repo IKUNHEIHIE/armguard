@@ -1,5 +1,5 @@
 [Unit]
-Description=ArmGuard Docker inventory
+Description=MintPanel Docker inventory
 After=docker.service
 ConditionPathExists=/run/docker.sock
 

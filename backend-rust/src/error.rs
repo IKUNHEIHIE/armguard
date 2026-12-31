@@ -15,7 +15,7 @@ pub fn ok(data: Value) -> Api {
 pub struct Error(pub StatusCode, pub &'static str);
 impl Error {
     pub fn internal(e: impl std::fmt::Display) -> Self {
-        eprintln!("ArmGuard: {e}");
+        eprintln!("MintPanel: {e}");
         Self(
             StatusCode::INTERNAL_SERVER_ERROR,
             "操作失败，请检查服务日志",

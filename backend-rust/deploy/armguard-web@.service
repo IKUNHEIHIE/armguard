@@ -1,5 +1,5 @@
 [Unit]
-Description=ArmGuard single website operation
+Description=MintPanel single website operation
 
 [Service]
 ExecStart=/opt/armguard-v1/armguard-web

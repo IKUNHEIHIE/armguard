@@ -458,7 +458,7 @@ pub async fn admin(
     let mut reply = result.map_err(|_| {
         Error(
             S::SERVICE_UNAVAILABLE,
-            "系统管理未连接，请运行 armguard doctor",
+            "系统管理未连接，请运行 mintpanel doctor",
         )
     })?;
     if modules && reply.code == 0 && reply.data["running"] == false {
@@ -510,7 +510,7 @@ pub async fn services(
     let reply = result.map_err(|_| {
         Error(
             S::SERVICE_UNAVAILABLE,
-            "系统管理服务未连接，请在服务器运行 armguard doctor",
+            "系统管理服务未连接，请在服务器运行 mintpanel doctor",
         )
     })?;
     if reply.code != 0 {

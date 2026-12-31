@@ -6,9 +6,9 @@ die() { echo "$*" >&2; exit 1; }
 base=$(dirname "$(readlink -f "$0")")
 flags=()
 case $base in
-    /opt/armguard-v1) unit=armguard-v1; port=18089; cli=/usr/local/bin/armguard; alias_cli=/usr/local/bin/ag ;;
-    /opt/armguard-trial) unit=armguard-trial; port=18489; flags=(--trial); cli=/usr/local/bin/armguard-trial; alias_cli='' ;;
-    *) die 'Use the installed armguard command' ;;
+    /opt/armguard-v1) unit=armguard-v1; port=18089; cli=/usr/local/bin/armguard; aliases=(/usr/local/bin/mintpanel /usr/local/bin/ag) ;;
+    /opt/armguard-trial) unit=armguard-trial; port=18489; flags=(--trial); cli=/usr/local/bin/armguard-trial; aliases=() ;;
+    *) die 'Use the installed mintpanel command' ;;
 esac
 service=/etc/systemd/system/$unit.service
 state=/var/lib/$unit
@@ -30,7 +30,8 @@ refresh_ports
 
 usage() {
     cat <<'HELP'
-ArmGuard · 管理命令（直接运行 sudo armguard 或 sudo ag 打开交互菜单）
+MintPanel · 管理命令（运行 sudo mintpanel 打开交互菜单，兼容 sudo armguard 和 sudo ag）
+  version                     查看面板版本
   info                        查看面板访问地址、端口与安全入口
   status | doctor | start | stop | restart
   logs                        查看面板最近运行日志
@@ -115,7 +116,7 @@ show_info() {
     if [[ -n $entry ]]; then suffix="/$entry"; fi
     state_active=$(systemctl is-active "$unit" 2>/dev/null || true)
     echo "=================================================="
-    echo "ArmGuard $(cat "$base/VERSION") 面板访问信息"
+    echo "MintPanel $(cat "$base/VERSION") 面板访问信息"
     echo "=================================================="
     echo "运行状态：${state_active:-unknown}"
     if [[ -n $https_port ]]; then
@@ -136,7 +137,7 @@ show_info() {
     if [[ -n $entry ]]; then
         echo "安全入口：/$entry（已启用）"
     else
-        echo "安全入口：未启用（建议运行 sudo armguard entry random 开启）"
+        echo "安全入口：未启用（建议运行 sudo mintpanel entry random 开启）"
     fi
     echo "用户名：admin"
     if [[ -s $state/initial_admin_password && ! -L $state/initial_admin_password && ! -e $state/initial_password_pending ]]; then
@@ -155,7 +156,7 @@ change_port() {
     fi
     local new_port=${1:-}
     if [[ -z $new_port ]]; then
-        [[ -t 0 ]] || die 'Usage: armguard port NEW_PORT'
+        [[ -t 0 ]] || die 'Usage: mintpanel port NEW_PORT'
         read -r -p "请输入新的面板 HTTPS 端口 (1024-65535，当前 ${https_port:-未开启}) > " new_port
     fi
     [[ $new_port =~ ^[0-9]{1,5}$ ]] || die '端口必须为 1024 至 65535 的整数'
@@ -213,7 +214,7 @@ PY
 set_entry() {
     local arg=${1:-}
     if [[ -z $arg ]]; then
-        [[ -t 0 ]] || die 'Usage: armguard entry [SLUG|random|off]'
+        [[ -t 0 ]] || die 'Usage: mintpanel entry [SLUG|random|off]'
         local cur
         cur=$(read_entry_path)
         read -r -p "请输入新的安全入口（4-32位字母/数字，留空随机生成，输入 off 关闭；当前：${cur:-未启用}）> " arg
@@ -251,7 +252,7 @@ with socket.socket(socket.AF_UNIX) as s:
     sys.exit(0 if json.load(s.makefile('rb'))['code'] == 0 else 1)
 PY
     then
-        echo '已关闭 ArmGuard 系统防火墙，保留独立的禁 ping 和转发设置。'
+        echo '已关闭 MintPanel 系统防火墙，保留独立的禁 ping 和转发设置。'
         return
     fi
     # If the broker is down, stop boot-time replay of stale rules. Do not
@@ -266,12 +267,12 @@ PY
             nft delete table inet armguard_fw
         fi
     fi
-    echo '已应急停用 ArmGuard 过滤规则和开机加载。磁盘配置保留，修复管理服务后请重新核对防火墙及转发。'
+    echo '已应急停用 MintPanel 过滤规则和开机加载。磁盘配置保留，修复管理服务后请重新核对防火墙及转发。'
 }
 
 show_menu() {
     cat <<'MENU'
-================== ArmGuard 面板命令行 ==================
+================== MintPanel 面板命令行 ==================
  (1) 重启面板服务            (8) 修改面板端口
  (2) 停止面板服务            (9) 修改面板安全入口
  (3) 启动面板服务           (10) 关闭面板安全入口
@@ -291,7 +292,7 @@ if [[ $# == 0 ]]; then
         exit 0
     fi
     if ((EUID != 0)); then
-        command -v sudo >/dev/null || die '请以 root 运行 armguard'
+        command -v sudo >/dev/null || die '请以 root 运行 mintpanel'
         exec sudo -- "$cli"
     fi
     show_menu
@@ -334,9 +335,12 @@ if [[ $# == 0 ]]; then
     esac
 fi
 
-case ${1:-} in help|--help|-h) usage; exit ;; esac
+case ${1:-} in
+    help|--help|-h) usage; exit ;;
+    version|--version|-V) echo "MintPanel $(cat "$base/VERSION")"; exit ;;
+esac
 if ((EUID != 0)); then
-    command -v sudo >/dev/null || die '请以 root 运行 armguard'
+    command -v sudo >/dev/null || die '请以 root 运行 mintpanel'
     exec sudo -- "$cli" "$@"
 fi
 case ${1:-} in
@@ -388,7 +392,7 @@ PY
         ;;
     doctor)
         refresh_ports
-        echo "ArmGuard $(cat "$base/VERSION") · $(uname -m) · 127.0.0.1:$port${https_port:+ · https://127.0.0.1:$https_port}"
+        echo "MintPanel $(cat "$base/VERSION") · $(uname -m) · 127.0.0.1:$port${https_port:+ · https://127.0.0.1:$https_port}"
         grep '^PRETTY_NAME=' /etc/os-release
         systemctl show "$unit" -p ActiveState -p MemoryCurrent -p CPUUsageNSec -p NRestarts
         df -h "$state"
@@ -459,7 +463,7 @@ PY
             [[ $first == "$second" ]] || die '两次密码不一致'
             printf '%s\n' "$first" | as_panel "$base/armguard" reset-password
             unset first second
-            echo '密码已更新，admin 旧会话已撤销。若来源 IP 受限，请执行 sudo armguard unlock。'
+            echo '密码已更新，admin 旧会话已撤销。若来源 IP 受限，请执行 sudo mintpanel unlock。'
         fi ;;
     restore)
         [[ -n ${2:-} ]] || die 'Specify the backup filename'
@@ -488,10 +492,10 @@ PY
             exit 1
         fi ;;
     check-update)
-        [[ $# == 3 ]] || die 'Usage: armguard check-update FILE_OR_HTTPS SHA256'
+        [[ $# == 3 ]] || die 'Usage: mintpanel check-update FILE_OR_HTTPS SHA256'
         exec bash "$base/setup.sh" "${flags[@]}" check "$2" "$3" ;;
     update)
-        [[ $# == 3 ]] || die 'Usage: armguard update FILE_OR_HTTPS SHA256'
+        [[ $# == 3 ]] || die 'Usage: mintpanel update FILE_OR_HTTPS SHA256'
         exec bash "$base/setup.sh" "${flags[@]}" upgrade "$2" "$3" ;;
     snapshots)
         for f in "$snapshots"/upgrade-????????; do
@@ -534,9 +538,11 @@ PY
         mv "$state" "$saved/state"
         mv "$base" "$saved/bin"
         unlink "$cli"
-        if [[ -n $alias_cli && -L $alias_cli && $(readlink "$alias_cli") == "$base/control.sh" ]]; then
-            unlink "$alias_cli"
-        fi
+        for alias_cli in "${aliases[@]}"; do
+            if [[ -L $alias_cli && $(readlink "$alias_cli") == "$base/control.sh" ]]; then
+                unlink "$alias_cli"
+            fi
+        done
         systemctl daemon-reload ;;
     *) usage; exit 2 ;;
 esac

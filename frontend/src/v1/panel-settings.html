@@ -49,10 +49,10 @@
     </div>
   }@else{
     <article>
-      <h2>ArmGuard {{info()?.version}}</h2>
+      <h2>MintPanel {{info()?.version}}</h2>
       <p>手动检查时读取 GitHub 最新正式版。确认升级后将再次核验版本和校验值。</p>
       <div class="inline"><button matButton="filled" [disabled]="busy()" (click)="check()">检查更新</button>
-      <a matButton="outlined" href="https://github.com/IKUNHEIHIE/armguard/releases" target="_blank" rel="noopener noreferrer">发布记录 ↗</a></div>
+      <a matButton="outlined" href="https://github.com/IKUNHEIHIE/MintPanel/releases" target="_blank" rel="noopener noreferrer">发布记录 ↗</a></div>
       @if(progress();as s){
         @if(s.state==='running'){<p role="status">正在升级 {{s.version}}，面板可能短暂断开，请稍候…</p><mat-progress-bar mode="indeterminate"/>}
         @if(s.state==='failed'){<p role="alert">上次升级 {{s.version}} 未完成。请核对当前版本，使用 sudo journalctl -u armguard-online-update 查看原因。</p>}
@@ -64,8 +64,8 @@
           <p>升级前自动校验安装包和保存快照。新版本启动检查失败时自动恢复。</p>
           <button matButton="filled" [disabled]="busy()||progress()?.state==='running'" (click)="upgrade(r)">在线升级</button>
           <p>也可以在 SSH 中手动执行以下命令。</p>
-          <pre>sudo armguard check-update {{r.url}} {{r.hash}}</pre>
-          <pre>sudo armguard update {{r.url}} {{r.hash}}</pre>
+          <pre>sudo mintpanel check-update {{r.url}} {{r.hash}}</pre>
+          <pre>sudo mintpanel update {{r.url}} {{r.hash}}</pre>
         }
       }
     </article>

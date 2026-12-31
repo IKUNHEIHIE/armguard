@@ -15,16 +15,18 @@
 .file-actions button.mat-mdc-menu-item.danger{color:var(--danger)}
 
 html {
-  @include mat.theme((color: mat.$azure-palette, typography: system-ui, density: -2));
+  @include mat.theme((color: mat.$spring-green-palette, typography: system-ui, density: -2));
   color-scheme: light;
-  --paper:#fff; --bg:#f4f7fc; --fg:#1c2534; --muted:#536174;
-  --line:#e2e8f1; --edge:#bdc8d9; --input:#fafcff;
-  --accent:#0b57d0; --on-accent:#fff; --soft:#e8f0fe; --selected:#d3e3fd;
+  --paper:#fff; --bg:#f2f8f5; --fg:#162e29; --muted:#506862;
+  --line:#dceae4; --edge:#afc8be; --input:#fbfefc;
+  --accent:#006b52; --on-accent:#fff; --soft:#e2f7ef; --selected:#bff1dd;
   --success:#0e6a40; --mint:#d9f5e6; --caution:#874400; --amber:#fff0d6;
   --danger:#b3261e; --rose:#ffebe9; --violet:#6841bd; --lilac:#f0e9ff;
   --cpu:#246ce3; --ram:#0c9169; --disk:#dc7903; --threshold:#d7513e;
-  --elevation:0 2px 5px #25477907,0 1px 2px #25477906;
+  --elevation:0 2px 5px #17584107,0 1px 2px #17584106;
   --mat-sys-primary:var(--accent); --mat-sys-on-primary:var(--on-accent);
+  --mat-sys-primary-container:var(--selected); --mat-sys-on-primary-container:var(--fg);
+  --mat-sys-secondary-container:var(--soft); --mat-sys-on-secondary-container:var(--fg);
   --mat-sys-outline:var(--edge); --mat-sys-outline-variant:var(--line);
   --mat-sys-on-surface:var(--fg); --mat-sys-on-surface-variant:var(--muted);
   --mat-sys-surface:var(--paper); --mat-sys-surface-container:var(--bg);
@@ -34,9 +36,9 @@ html {
 }
 html.night {
   color-scheme:dark;
-  --paper:#202733; --bg:#121720; --fg:#e7edf9; --muted:#b2bfd1;
-  --line:#343f50; --edge:#55637a; --input:#191f2b;
-  --accent:#a8c7fa; --on-accent:#07316c; --soft:#203959; --selected:#284b78;
+  --paper:#182924; --bg:#101c19; --fg:#e4f4ec; --muted:#aec9bd;
+  --line:#304941; --edge:#537369; --input:#14231f;
+  --accent:#74e6bc; --on-accent:#003828; --soft:#183c32; --selected:#225442;
   --success:#85dfb4; --mint:#173e35; --caution:#ffc77f; --amber:#46341f;
   --danger:#ffb4ab; --rose:#52292c; --violet:#ceb6ff; --lilac:#382d58;
   --cpu:#80b4ff; --ram:#5cdbaf; --disk:#ffb545; --threshold:#ff897c;
@@ -88,7 +90,7 @@ label:where(:not(.mdc-floating-label)){display:block;margin:16px 0}
 textarea:not([matInput]){display:block;width:100%;padding:11px 14px;background:var(--input);border:1px solid var(--edge);margin-top:6px}
 textarea:not([matInput]){margin:16px 0;min-height:42vh;font-family:monospace}
 
-pre{background:#171e2d;color:#eef3ff;border-radius:16px;overflow:auto;padding:16px}
+pre{background:#101f1d;color:#e9faf3;border-radius:16px;overflow:auto;padding:16px}
 .row,.item,.entry{font-size:14px}
 @media(max-width:1100px){
   .workspace,.account-grid{grid-template-columns:minmax(0,1fr)}

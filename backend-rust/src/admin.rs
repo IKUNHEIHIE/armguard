@@ -229,7 +229,7 @@ fn files(r: Admin) -> Result<Value> {
     {
         return Err((
             403,
-            "此目录尚未托管，请在服务器运行 armguard doctor 查看原因",
+            "此目录尚未托管，请在服务器运行 mintpanel doctor 查看原因",
         ));
     }
     if matches!(r.op.as_str(), "trash" | "recover" | "recycle") {

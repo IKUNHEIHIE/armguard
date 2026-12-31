@@ -1,5 +1,5 @@
 [Unit]
-Description=ArmGuard panel (local administration)
+Description=MintPanel panel (local administration)
 After=network.target armguard-admin.socket
 Wants=armguard-admin.socket
 

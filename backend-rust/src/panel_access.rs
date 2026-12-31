@@ -23,7 +23,7 @@ fn read() -> Result<(Option<Entry>, Option<String>)> {
                 .lines()
                 .next()
                 .and_then(|s| s.strip_prefix(PREFIX))
-                .ok_or((409, "入口文件不属于 ArmGuard，未更改"))?;
+                .ok_or((409, "入口文件不属于 MintPanel，未更改"))?;
             let entry: Entry = serde_json::from_str(header).map_err(|_| IO)?;
             if !domain_valid(&entry.domain) || entry.port < 1024 {
                 return Err(IO);
@@ -179,7 +179,7 @@ pub(super) fn handle(req: Admin) -> Result<Value> {
     super::replace(CONFIG, config.as_deref().map(str::as_bytes))?;
     let applied = if super::validated() && super::reload() && next.as_ref().is_none_or(probe) {
         next.as_ref().map_or(Ok(()), |e| {
-            admin::firewall::ensure_port_allowed(e.port, "ArmGuard 面板入口（自动放行）")
+            admin::firewall::ensure_port_allowed(e.port, "MintPanel 面板入口（自动放行）")
         })
     } else {
         Err((409, "入口验证未通过，已回退。请检查证书、端口和 Nginx 配置"))

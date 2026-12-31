@@ -1,5 +1,5 @@
 [Unit]
-Description=ArmGuard root system manager
+Description=MintPanel root system manager
 PartOf=armguard-v1.service
 
 [Service]

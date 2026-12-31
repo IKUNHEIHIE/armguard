@@ -1,5 +1,5 @@
 [Unit]
-Description=Refresh ArmGuard Docker inventory
+Description=Refresh MintPanel Docker inventory
 
 [Timer]
 OnActiveSec=1s

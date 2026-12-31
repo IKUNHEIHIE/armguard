@@ -49,7 +49,7 @@ import type {FitAddon} from '@xterm/addon-fit'
         <mat-card-header><mat-card-title>请使用 HTTPS 或 SSH 隧道</mat-card-title></mat-card-header>
         <mat-card-content>
           <p>在本机打开仓库根目录，使用 PowerShell 运行连接脚本。按提示输入服务器地址和密钥路径。</p>
-          <pre>.\\backend-rust\\deploy\\Connect-ArmGuard.ps1</pre>
+          <pre>.\\backend-rust\\deploy\\Connect-MintPanel.ps1</pre>
           <p>保持隧道窗口开启，在本机面板重新登录，选择「终端」。</p>
           <a matButton="outlined" href="http://127.0.0.1:18089/" target="_blank" rel="noreferrer">打开本机面板 ↗</a>
           <p>本机面板 http://127.0.0.1:18089/ · 终端端口 18091。公网访问请使用 HTTPS。</p>
@@ -161,7 +161,7 @@ export class TerminalSession implements OnDestroy {
       if(id!==this.generation)return
       this.terminal?.dispose()
       const term=this.terminal=new Terminal({fontSize:this.font(),cursorBlink:false,scrollback:1500,
-        theme:{background:'#171e2d',foreground:'#eef3ff',cursor:'#a8c7fa'}})
+        theme:{background:'#101f1d',foreground:'#e9faf3',cursor:'#74e6bc'}})
       this.fit=new FitAddon()
       term.loadAddon(this.fit)
       term.open(this.screen.nativeElement)

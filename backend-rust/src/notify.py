@@ -27,7 +27,7 @@ def send(path, channel, event, data):
     with open(path, encoding='utf-8') as f:
         config = json.load(f)
     settings = config[channel]
-    name = config.get('name', 'ArmGuard')
+    name = config.get('name', 'MintPanel')
     if event == 'backup_failed':
         text = '计划备份失败 · {} · 计划 #{} · 任务 #{}'.format(data['engine'], data['schedule'], data['job'])
     elif event == 'test':

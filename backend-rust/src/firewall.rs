@@ -61,7 +61,7 @@ pub(super) fn handle(r: Admin) -> Result<Value> {
     if r.name == "allow_panel" {
         ensure_port_allowed(
             r.target.parse().map_err(|_| BAD)?,
-            "ArmGuard HTTPS 面板端口（自动放行）",
+            "MintPanel HTTPS 面板端口（自动放行）",
         )?;
         return Ok(Value::Null);
     }
@@ -211,7 +211,7 @@ use nft::*;
 
 fn ensure_boot_unit(active: bool) -> Result<()> {
     let unit_content = format!(
-        "[Unit]\nDescription=ArmGuard System Firewall\nAfter=network-pre.target\nBefore=network.target\n\n[Service]\nType=oneshot\nRemainAfterExit=yes\nExecStart={} -f {NFT_FILE}\n\n[Install]\nWantedBy=multi-user.target\n",
+        "[Unit]\nDescription=MintPanel System Firewall\nAfter=network-pre.target\nBefore=network.target\n\n[Service]\nType=oneshot\nRemainAfterExit=yes\nExecStart={} -f {NFT_FILE}\n\n[Install]\nWantedBy=multi-user.target\n",
         nft_bin()
     );
     write_atomic(Path::new(UNIT_FILE), unit_content.as_bytes(), 0o644)?;
@@ -376,13 +376,13 @@ fn detect_panel_ports(client_port: Option<u16>) -> Vec<(u16, String)> {
     };
 
     if let Some(p) = client_port {
-        push_unique(p, "ArmGuard 当前面板端口（自动保护）");
+        push_unique(p, "MintPanel 当前面板端口（自动保护）");
     }
     if let Some(p) = detect_armguard_https_port() {
-        push_unique(p, "ArmGuard HTTPS 面板端口（自动保护）");
+        push_unique(p, "MintPanel HTTPS 面板端口（自动保护）");
     }
     if let Some(p) = detect_panel_entry_port() {
-        push_unique(p, "ArmGuard 自定义面板入口（自动保护）");
+        push_unique(p, "MintPanel 自定义面板入口（自动保护）");
     }
     if super::active("nginx.service") {
         for dir in [
@@ -409,7 +409,7 @@ fn detect_panel_ports(client_port: Option<u16>) -> Vec<(u16, String)> {
         push_unique(443, "HTTPS 网站与面板（自动保护）");
     } else {
         let panel_port = detect_armguard_http_port();
-        push_unique(panel_port, "ArmGuard 面板服务端口（自动保护）");
+        push_unique(panel_port, "MintPanel 面板服务端口（自动保护）");
     }
     found
 }

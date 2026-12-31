@@ -6,7 +6,7 @@ cd "$(dirname "$0")/.."
 version=$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml)
 old=$(cat /opt/armguard-v1/VERSION)
 case "$old" in
-    "$version"|1.3.0-alpha.[23]|1.2.[01]|1.1.0|1.0.0|1.0.0-alpha.12|1.0.0-beta.[1-3]|1.0.0-rc.[1-5]) ;;
+    "$version"|1.3.0|1.3.0-beta.1|1.3.0-alpha.[23]|1.2.[01]|1.1.0|1.0.0|1.0.0-alpha.12|1.0.0-beta.[1-3]|1.0.0-rc.[1-5]) ;;
     *) [[ $old =~ ^1\.1\.0-rc\.[1-9][0-9]*$ ]] ;;
 esac
 checks=(--upgrade)
@@ -92,10 +92,17 @@ test "$pid" = "$(systemctl show -p MainPID --value armguard-v1)"
     grep 'Activation failed' "$stage/attempt.log"
 )
 verify_old
+if [[ $old == 1.3.0 ]]; then
+    [[ ! -e /usr/local/bin/mintpanel && ! -L /usr/local/bin/mintpanel ]]
+    armguard check-update "$file" "$(cut -d ' ' -f1 "$file.sha256")"
+fi
 armguard update "$file" "$(cut -d ' ' -f1 "$file.sha256")"
 [[ $(access_state) == "$original_access" ]]
 verify_plugin upgraded
-armguard doctor
+[[ $(mintpanel --version) == "MintPanel $version" ]]
+[[ $(readlink /usr/local/bin/mintpanel) == /opt/armguard-v1/control.sh ]]
+[[ $(armguard --version) == "$(mintpanel --version)" ]]
+mintpanel doctor
 AG_TEST_PASSWORD="$AG_TEST_PASSWORD" python3 -B ../tests/installed.py "$version" --upgrade
 python3 -I - "$state/panel.sqlite3" <<'PY'
 import sqlite3, sys

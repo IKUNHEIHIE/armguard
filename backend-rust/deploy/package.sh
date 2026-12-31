@@ -44,7 +44,7 @@ done
 printf '%s\n' "$version" > "$out/VERSION"
 install -m 0644 README.md TESTING.md GUIDE.md ../LICENSE "$out/"
 install -m 0755 deploy/setup.sh "$out/install.sh"
-install -m 0644 deploy/*.service deploy/*.socket deploy/*.timer deploy/Connect-ArmGuard.ps1 deploy/*.conf deploy/*-policy.example.json "$out/deploy/"
+install -m 0644 deploy/*.service deploy/*.socket deploy/*.timer deploy/Connect-ArmGuard.ps1 deploy/Connect-MintPanel.ps1 deploy/*.conf deploy/*-policy.example.json "$out/deploy/"
 install -m 0755 deploy/initialize.sh deploy/manage.sh deploy/restore-panel.sh deploy/configure-vault.sh deploy/docker-inventory.sh deploy/renew-nginx.sh deploy/install-*.sh "$out/deploy/"
 install -m 0755 deploy/control.sh deploy/setup.sh "$out/deploy/"
 install -m 0644 deploy/observe.py deploy/notify.example.json src/notify.py "$out/deploy/"
@@ -56,7 +56,7 @@ mkdir -p release
 tar -czf "release/$base.tar.gz" -C "$stage" "$base"
 (
     cd release
-    repo=${GITHUB_REPOSITORY:-IKUNHEIHIE/armguard}
+    repo=${GITHUB_REPOSITORY:-IKUNHEIHIE/MintPanel}
     [[ $repo =~ ^[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+$ ]] || exit 1
     url="https://github.com/$repo/releases/download/v$version/$base.tar.gz"
     hash=$(sha256sum "$base.tar.gz" | cut -d ' ' -f1)

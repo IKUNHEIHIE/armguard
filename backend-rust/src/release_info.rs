@@ -3,7 +3,7 @@ use super::{active, run, Result};
 use serde_json::{json, Value};
 use std::process::{Command, Stdio};
 
-const BASE: &str = "https://github.com/IKUNHEIHIE/armguard/releases";
+const BASE: &str = "https://github.com/IKUNHEIHIE/MintPanel/releases";
 const UNAVAILABLE: crate::Failure = (502, "无法读取 GitHub 正式版本，请稍后重试或查看发布页");
 fn fetch(url: &str, extra: &[&str]) -> Result<String> {
     let out = Command::new("/usr/bin/curl")

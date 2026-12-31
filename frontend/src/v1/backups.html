@@ -34,7 +34,7 @@
 }@else if(tab==='remote'&&vaultReady()===false){
  <article><h2>配置加密异地存储</h2>
  <p>在源服务器和目标服务器上配置同一个加密 S3 或 WebDAV 存储，随后刷新。密钥只保存在服务器上。</p>
- <code>sudo armguard vault /root/armguard-rclone.conf</code></article>
+ <code>sudo mintpanel vault /root/armguard-rclone.conf</code></article>
 }@else{
 <article>
  <h2>{{tab==='remote'?'异地版本':'本地版本'}} · {{visible.length}}</h2>
@@ -69,7 +69,7 @@
   <p>{{c.created_at*1000|date:'yyyy-MM-dd HH:mm:ss'}}</p>
   @if(c.engine==='panel'){
    <p>面板恢复涉及账户和权限，请从服务器 SSH 终端操作。恢复前自动备份当前面板库，恢复后会话失效，计划将暂停。</p>
-   <code>sudo armguard restore {{c.id}}</code>
+   <code>sudo mintpanel restore {{c.id}}</code>
    <div class="controls"><button matButton="filled" (click)="close()">关闭</button></div>
   }@else{
    <form (ngSubmit)="run(c,c)">

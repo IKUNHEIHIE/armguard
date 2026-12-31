@@ -9,7 +9,7 @@ release_url=''
 release_sha=''
 
 if [[ ${1:-} == --help || ${1:-} == -h ]]; then
-    echo 'ArmGuard · bash install.sh check|install|upgrade [FILE_OR_HTTPS SHA256]'
+    echo 'MintPanel · bash install.sh check|install|upgrade [FILE_OR_HTTPS SHA256]'
     if [[ -n $release_url ]]; then printf 'URL %s\nSHA256 %s\n' "$release_url" "$release_sha"; fi
     exit 0
 fi
@@ -44,11 +44,11 @@ case "$(uname -m):$(dpkg --print-architecture)" in
 esac
 case "$ID" in debian|ubuntu) ;; *) die 'Automatic setup supports Debian and Ubuntu only' ;; esac
 if [[ $action == upgrade && ! -f /opt/$unit/VERSION ]];then
-    die '未检测到可升级的 ArmGuard 1.x 安装。首次安装请使用 install。'
+    die '未检测到可升级的 MintPanel / ArmGuard 1.x 安装。首次安装请使用 install。'
 fi
 if [[ $action == install || ( $action == check && ! -f /opt/$unit/VERSION ) ]]; then
     if [[ -f /opt/$unit/VERSION ]]; then
-        die "已安装 ArmGuard $(cat "/opt/$unit/VERSION")，如需升级请使用 upgrade。"
+        die "已安装面板 $(cat "/opt/$unit/VERSION")，如需升级请使用 upgrade。"
     fi
     [[ ! -e /opt/$unit && ! -e /var/lib/$unit && ! -e /etc/systemd/system/$unit.service ]] || die '检测到已有目录或保留数据，请先核对，未覆盖现有安装。'
     if [[ $ID == debian && ${VERSION_ID%%.*} -lt 13 ]] || [[ $ID == ubuntu && ${VERSION_ID%%.*} -lt 24 ]]; then

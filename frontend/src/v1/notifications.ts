@@ -52,7 +52,7 @@ export class Notifications {
     try{
       if(this.desktop()){localStorage.removeItem('ag-notify');this.desktop.set(false);return}
       if(!('Notification' in window)||await Notification.requestPermission()!=='granted')throw Error()
-      new Notification('ArmGuard',{body:'桌面通知已启用'})
+      new Notification('MintPanel',{body:'桌面通知已启用'})
       localStorage.setItem('ag-notify','yes');this.desktop.set(true)
     }catch{this.error.set('浏览器未允许桌面通知，仍可在铃铛中查看告警。')}
     finally{this.asking.set(false)}

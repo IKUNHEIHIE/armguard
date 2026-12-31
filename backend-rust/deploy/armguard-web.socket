@@ -1,5 +1,5 @@
 [Unit]
-Description=ArmGuard website administration socket
+Description=MintPanel website administration socket
 
 [Socket]
 ListenStream=/run/armguard-web.sock

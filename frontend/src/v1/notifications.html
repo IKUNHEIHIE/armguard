@@ -52,7 +52,7 @@
           @if(inbox();as data){
             <strong>服务器通知 · {{data.channels.join(' · ')||'未配置'}}</strong>
             @if(data.channels.length){<p>资源超限、恢复和计划备份最终失败时发送。关闭浏览器后仍可接收，待发送 {{data.pending}} 条。</p>}
-            @else{<p>通过 SSH 配置邮件、Telegram 或 HTTPS Webhook。运行 <code>sudo armguard doctor</code> 查看配置位置。</p>}
+            @else{<p>通过 SSH 配置邮件、Telegram 或 HTTPS Webhook。运行 <code>sudo mintpanel doctor</code> 查看配置位置。</p>}
           }
         </details>
         <button matButton="text" [disabled]="asking()" (click)="notify()">{{desktop()?'关闭桌面通知':'启用桌面通知'}}</button>

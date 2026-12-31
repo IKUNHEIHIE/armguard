@@ -6,12 +6,21 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 stage=$(mktemp -d)
 trap 'rm -rf -- "$stage"' EXIT
-name=armguard-v1.0.0-linux
+baseline=${1:-1.0.0}
+case $baseline in
+    1.0.0) sha=96b22d8b0de510a94192291cc5ac5e1b2d18f5a903eef284214cba018464ccbb ;;
+    1.3.0) sha=2c4399727588231175964a7980a252e23add3db702c50dc362d5ccb265f74bf0 ;;
+    *) exit 2 ;;
+esac
+name=armguard-v$baseline-linux
 curl -qfsSL --proto '=https' --proto-redir '=https' --retry 2 --max-time 180 \
-    "https://github.com/IKUNHEIHIE/armguard/releases/download/v1.0.0/$name.tar.gz" -o "$stage/baseline.tar.gz"
-echo "96b22d8b0de510a94192291cc5ac5e1b2d18f5a903eef284214cba018464ccbb  $stage/baseline.tar.gz" | sha256sum --strict -c -
+    "https://github.com/IKUNHEIHIE/MintPanel/releases/download/v$baseline/$name.tar.gz" -o "$stage/baseline.tar.gz"
+echo "$sha  $stage/baseline.tar.gz" | sha256sum --strict -c -
 tar -xzf "$stage/baseline.tar.gz" -C "$stage"
-bash "$stage/$name/install.sh" install
-python3 -B tests/installed.py 1.0.0 --seed-plan
+# Keep the initial login details off the CI log even on failure.
+bash "$stage/$name/install.sh" install > "$stage/install.log"
+export AG_TEST_PASSWORD
+AG_TEST_PASSWORD=$(</var/lib/armguard-v1/initial_admin_password)
+python3 -B tests/installed.py "$baseline" --seed-plan
 touch /root/.armguard-install-test
 bash tests/upgrade-smoke.sh

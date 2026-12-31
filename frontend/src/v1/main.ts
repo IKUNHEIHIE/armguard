@@ -356,7 +356,7 @@ class Console implements OnDestroy {
       try{
       if(last<0||localStorage.getItem('ag-notify')!=='yes'||!('Notification' in window)||Notification.permission!=='granted')return
       for(const e of events.filter(e=>!e.seen&&e.id>last&&e.id>this.seenThrough).slice(0,3))
-        new Notification('ArmGuard · '+names[e.metric],{body:e.metric==='login_ban'?'已暂停该来源登录 '+e.value+' 分钟，请查看登录安全':e.metric.startsWith('xray_')?(e.active?'请在应用商店检查 Xray 证书':'已恢复'):(e.active?'告警':'已恢复')+' · '+e.value.toFixed(1)+'%',tag:'ag-'+e.metric})
+        new Notification('MintPanel · '+names[e.metric],{body:e.metric==='login_ban'?'已暂停该来源登录 '+e.value+' 分钟，请查看登录安全':e.metric.startsWith('xray_')?(e.active?'请在应用商店检查 Xray 证书':'已恢复'):(e.active?'告警':'已恢复')+' · '+e.value.toFixed(1)+'%',tag:'ag-'+e.metric})
       }catch{/* Browser notifications are optional. */}
     }catch{if(request===this.noticeRequest)this.noticeFailed.set(true)}
   }

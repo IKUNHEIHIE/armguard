@@ -753,7 +753,7 @@ pub fn fresh(d: &Value) -> Result<Value> {
     if !conf.exists() {
         save(&conf,br#"{"log":{"loglevel":"warning"},"inbounds":[],"outbounds":[{"protocol":"freedom","tag":"direct"}]}"#,0o640,gid)?;
     }
-    let data=format!("# ArmGuard Xray\n[Unit]\nDescription=ArmGuard Xray\nAfter=network.target\n[Service]\nUser=ag-xray\nGroup=ag-xray\nExecStart={bin} run -config {ETC}/config.json\nRestart=on-failure\nRestartSec=5\nNoNewPrivileges=yes\nAmbientCapabilities=CAP_NET_BIND_SERVICE\nCapabilityBoundingSet=CAP_NET_BIND_SERVICE\nProtectSystem=strict\nProtectHome=yes\nPrivateTmp=yes\n[Install]\nWantedBy=multi-user.target\n");
+    let data=format!("# ArmGuard Xray\n[Unit]\nDescription=MintPanel Xray\nAfter=network.target\n[Service]\nUser=ag-xray\nGroup=ag-xray\nExecStart={bin} run -config {ETC}/config.json\nRestart=on-failure\nRestartSec=5\nNoNewPrivileges=yes\nAmbientCapabilities=CAP_NET_BIND_SERVICE\nCapabilityBoundingSet=CAP_NET_BIND_SERVICE\nProtectSystem=strict\nProtectHome=yes\nPrivateTmp=yes\n[Install]\nWantedBy=multi-user.target\n");
     save(&unit, data.as_bytes(), 0o644, 0)?;
     let result = (|| {
         ctl(&["daemon-reload"])?;

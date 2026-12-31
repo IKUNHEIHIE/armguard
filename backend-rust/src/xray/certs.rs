@@ -508,7 +508,7 @@ pub fn handle(i: &Instance, action: &str, d: &Value) -> Result<Value> {
                         "-key",
                         "/dev/stdin",
                         "-subj",
-                        "/CN=ArmGuard Xray",
+                        "/CN=MintPanel Xray",
                         "-addext",
                         &format!("subjectAltName={typ}:{name}"),
                         "-days",

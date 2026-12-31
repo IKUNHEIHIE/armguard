@@ -135,7 +135,7 @@ export class HostSecurity implements OnInit{
     const panelList=this.protectedPorts().join('、')
     const tip=enabled
       ?`开启系统防火墙后，默认拒绝未放行的入站连接。系统会自动放行当前 SSH 端口（${sshPort}）与面板访问端口（${panelList}），防止断开连接。确认开启？`
-      :'关闭系统防火墙后，将清空 ArmGuard 管理的入站过滤规则（不影响端口转发与 Docker 规则）。确认关闭？'
+      :'关闭系统防火墙后，将清空 MintPanel 管理的入站过滤规则（不影响端口转发与 Docker 规则）。确认关闭？'
     if(!await this.dialogs.confirm(tip,enabled?'开启系统防火墙':'关闭系统防火墙')){
       ev.source.checked=prev;return
     }
