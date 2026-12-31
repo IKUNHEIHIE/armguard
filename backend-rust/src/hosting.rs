@@ -17,6 +17,16 @@ use std::{
 
 const OFFLINE: Error = Error(S::SERVICE_UNAVAILABLE, "请先在应用商店安装并启动 Nginx");
 fn call(req: Request) -> Result<Reply> {
+    if req.action == "issue" {
+        let check = send(
+            "ARMGUARD_ADMIN_SOCKET",
+            &json!({"op":"xray","name":"prepare443","target":req.domain,"revision":req.revision}),
+            90,
+        )?;
+        if check.code != 0 {
+            return Ok(check);
+        }
+    }
     send(
         "ARMGUARD_WEB_SOCKET",
         &req,
@@ -743,7 +753,7 @@ pub async fn copies(
 pub fn xray_label(action: &str) -> &str {
     match action {
         "validate" | "enable" | "install" | "adopt" | "start" | "stop" | "restart" |
-        "boot" | "save" | "delete" | "toggle" | "share" |
+        "boot" | "save" | "delete" | "toggle" | "share" | "share443" | "prepare443" |
         "certbot" | "issue" | "import" | "self" | "uninstall" | "purge" | "device" | "pin" | "sync" => action,
         _ => "xray"
     }

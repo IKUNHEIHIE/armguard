@@ -139,7 +139,7 @@
         <mat-form-field appearance="outline" class="remark"><mat-label>备注</mat-label><input matInput name="remark" [(ngModel)]="d.remark" placeholder="可选" maxlength="100"></mat-form-field>
         @if(!d.site){
           <mat-checkbox name="issue" [(ngModel)]="d.issue">同时申请 SSL 证书</mat-checkbox>
-          @if(d.issue){<small>所有域名须能通过公网 80 端口访问。签发后自动启用 HTTPS，失败时保留 HTTP 网站。</small>}
+          @if(d.issue){<small>所有域名须能通过公网 80 端口访问。签发后自动启用 HTTPS，失败时保留 HTTP 网站。如需共享 443，已接管的自动模式节点将短暂重启。</small>}
         }
         @if(!d.site||d.type==='static'&&!d.adopt){<details [open]="d.route!=='plain'">
           <summary>高级设置</summary>

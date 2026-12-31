@@ -95,7 +95,7 @@
           <div><strong>{{n.name}}</strong><small>{{(n.protocol||'自定义').toUpperCase()}}@if(n.security&&n.security!=='none'){ · {{n.security.toUpperCase()}}}@if(n.network&&n.network!=='raw'&&n.network!=='tcp'){ · {{n.network.toUpperCase()}}}</small></div>
          </div>
          <div class="endpoint"><bdi>{{endpointText(n)}}</bdi>
-          <small>监听 {{n.port}}@if(n.expiry){ · 证书到期 {{date(n.expiry,true)}}}</small>
+          <small>@if(n.shared){共享 443 · 本机 {{n.port}}}@else{监听 {{n.port}}}@if(n.expiry){ · 证书到期 {{date(n.expiry,true)}}}</small>
          </div>
          <div class="condition">
           <span class="status" [class.quiet]="n.disabled||!i.active||n.bound===null" [class.warn]="!n.disabled&&i.active&&n.bound===false">{{n.disabled?'已停用':!i.active?'服务停止':n.bound===true?'监听正常':n.bound===false?'未监听':'已启用'}}</span>
@@ -112,6 +112,9 @@
             @if(n.protocol==='vless'){
              <button mat-menu-item (click)="devicePanel(n)">设备管理 · {{n.devices.length}}</button>
              <button mat-menu-item (click)="edit(n,true)">克隆节点</button>
+             @if(n.port===443 && !n.disabled && i.active && i.sharedReady && n.portMode!=='direct'){
+              <button mat-menu-item (click)="run('share443',{},'已切换为共享 443','由 Nginx 按 SNI 分流，节点连接地址不变。切换时 Xray 会短暂重启。')">与网站共享 443</button>
+             }
             }
             <button mat-menu-item (click)="run('toggle',{id:n.id},'节点状态已更新','更改「'+n.name+'」的状态将重载当前服务，其他节点可能短暂断线。')">{{n.disabled?'启用节点':'停用节点'}}</button>
             <button mat-menu-item class="danger" (click)="run('delete',{id:n.id},'已删除节点','删除「'+n.name+'」及其设备凭据？当前服务可能短暂断线。')">删除节点</button>
@@ -232,8 +235,16 @@
      <div class="group">
       <div class="pair">
        <label>节点名称<input [(ngModel)]="draft.name" maxlength="64" placeholder="例如，个人电脑"></label>
-       @if(!custom||draft.clone){<label>监听端口<input type="number" [(ngModel)]="draft.port" min="1" max="65535" placeholder="1 – 65535"></label>}
+       <label>端口模式<select [ngModel]="draft.portMode" (ngModelChange)="selectMode($event)">
+         <option value="auto">自动</option><option value="shared">与网站共享 443</option><option value="direct">独立端口</option>
+       </select></label>
       </div>
+      @if(draft.portMode!=='shared'&&(!custom||draft.clone)){<label>端口<input type="number" [(ngModel)]="draft.port" min="1" max="65535" placeholder="1 – 65535"></label>}
+      @if(sharing){
+       <small>{{current()?.sharedReady?'Nginx 按 SNI 分流，客户端使用 443。请使用与网站和其他节点不同的域名。':'请先在应用商店安装并启动 Nginx。'}}</small>
+      }@else if(draft.portMode==='auto'&&!custom&&draft.port===443){
+       <small>当前直接监听 443。以后为网站启用 HTTPS 时可自动切换为共享。</small>
+      }
       <label>客户端连接地址<input [(ngModel)]="draft.host" placeholder="服务器公网域名或 IP"></label>
       <small>请填写客户端能直连的地址，避免使用经过 CDN 的域名。</small>
      </div>
@@ -289,10 +300,10 @@
       </div>
      }
      <details class="advanced"><summary>高级参数</summary>
-      <label>公网映射端口<input type="number" min="1" max="65535" [(ngModel)]="draft.publicPort" placeholder="默认同监听端口"></label>
+      @if(!sharing){<label>公网映射端口<input type="number" min="1" max="65535" [(ngModel)]="draft.publicPort" placeholder="默认同监听端口"></label>}
       @if(!custom){
        <div class="grid">
-        <label>监听地址<input [(ngModel)]="draft.listen"></label>
+        @if(!sharing){<label>监听地址<input [(ngModel)]="draft.listen"></label>}
         <label>首个设备 UUID<input [(ngModel)]="draft.uuid" placeholder="留空自动生成" [readOnly]="draft.clone"></label>
         @if(draft.security==='reality'){
          <label>目标端口<input type="number" [(ngModel)]="draft.destPort"></label>

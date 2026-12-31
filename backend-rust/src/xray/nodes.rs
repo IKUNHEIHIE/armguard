@@ -99,7 +99,7 @@ fn find(p: &Plan, id: &str) -> Result<Node> {
     }
     Ok(n)
 }
-fn port(v: &Value) -> u16 {
+pub(super) fn port(v: &Value) -> u16 {
     v.as_u64()
         .and_then(|u| u.try_into().ok())
         .or_else(|| s(v).parse().ok())
@@ -207,7 +207,7 @@ pub fn summary(i: &Instance) -> Result<Vec<Value>> {
         };
         rows.push(json!({"bound":bound,"id":n.id(),"name":n.title(&i.plan),"file":n.file,"port":v["port"],"disabled":n.disabled,
  "security":v["streamSettings"]["security"],"protocol":v["protocol"],"network":v["streamSettings"]["network"],
- "host":meta["host"],"publicPort":meta["publicPort"],"devices":clients,"cert":meta["cert"],"expiry":certs::expiry(v)}));
+ "host":meta["host"],"publicPort":meta["publicPort"],"shared":meta["shared"]==true,"portMode":meta["portMode"],"devices":clients,"cert":meta["cert"],"expiry":certs::expiry(v)}));
     }
     Ok(rows)
 }
@@ -645,6 +645,91 @@ fn device(n: &mut Node, d: &Value, meta: &mut Value) -> Result<()> {
     }
     Ok(())
 }
+fn share(p: &Plan, n: &mut Node, meta: &mut Value, prev: Option<u16>) -> Result<()> {
+    if !shared::ready() {
+        return Err(shared::MODULE);
+    }
+    let v = &mut n.v;
+    let st = &mut v["streamSettings"];
+    if !st.is_object() || !st["sockopt"].is_null() && !st["sockopt"].is_object() {
+        return Err(INVALID);
+    }
+    if prev.is_none()
+        && (st["sockopt"]["acceptProxyProtocol"] == true
+            || st["tcpSettings"]["acceptProxyProtocol"] == true
+            || st["rawSettings"]["acceptProxyProtocol"] == true)
+    {
+        return Err((409, "节点已有 PROXY 协议设置，请保留独立端口"));
+    }
+    if !matches!(s(&v["listen"]), "" | "::" | "0.0.0.0" | "127.0.0.1") {
+        return Err((409, "指定网卡的节点请使用独立端口"));
+    }
+    shared::names(v, meta)?;
+    let local = if let Some(old) = prev {
+        old
+    } else {
+        let ports = reserved_ports();
+        let rows = all(p);
+        (24443..24543)
+            .find(|x| {
+                !ports.contains(x)
+                    && !rows.iter().any(|other| port(&other.v["port"]) == *x)
+                    && available(*x)
+            })
+            .ok_or(CONFLICT)?
+    };
+    v["listen"] = json!("127.0.0.1");
+    v["port"] = json!(local);
+    v["streamSettings"]["sockopt"]["acceptProxyProtocol"] = json!(true);
+    meta["shared"] = json!(true);
+    meta["publicPort"] = json!(443);
+    Ok(())
+}
+
+// Upgrade only a running, panel-managed direct listener. Retain UUIDs, tags,
+// certificate paths, device names and every unrelated inbound verbatim.
+pub(super) fn migrate(i: &Instance) -> Result<Plan> {
+    let mut p = i.plan.clone();
+    let mut rows = all(&p)
+        .into_iter()
+        .filter(|n| !n.disabled && port(&n.v["port"]) == 443);
+    let mut n = rows.next().ok_or(CONFLICT)?;
+    if !i.managed() || !i.active || rows.next().is_some() {
+        return Err(CONFLICT);
+    }
+    let id = n.id();
+    let mut meta = n.info(&p).clone();
+    if meta["portMode"] == "direct" || !matches!(port(&meta["publicPort"]), 0 | 443) {
+        return Err((
+            409,
+            "节点已指定独立端口或端口映射，请在节点设置中切换到共享 443",
+        ));
+    }
+    if meta.is_null() {
+        meta = json!({})
+    }
+    if !meta.is_object() {
+        return Err(UNSAFE);
+    }
+    if p.files.keys().any(|f| {
+        p.json(f).is_ok_and(|v| {
+            arr(&v["inbounds"]).iter().any(|x| {
+                arr(&x["settings"]["fallbacks"])
+                    .iter()
+                    .any(|fb| port(&fb["dest"]) == 443)
+            })
+        })
+    }) {
+        return Err((409, "已有回落规则引用 443，请先检查关联节点"));
+    }
+    n.remove(&mut p)?;
+    share(&p, &mut n, &mut meta, None)?;
+    p.meta["nodes"].as_object_mut().ok_or(UNSAFE)?.remove(&id);
+    p.meta["nodes"][n.id()] = meta;
+    n.insert(&mut p)?;
+    Ok(p)
+}
+
 pub fn edit(i: &mut Instance, action: &str, d: &Value) -> Result<Value> {
     let mut p = i.plan.clone();
     let id = s(&d["id"]);
@@ -716,6 +801,41 @@ pub fn edit(i: &mut Instance, action: &str, d: &Value) -> Result<Value> {
     if clone {
         n.disabled = false;
         n.index = usize::MAX;
+    }
+    if action == "save" {
+        let mode = s(&d["portMode"]);
+        if !matches!(mode, "" | "auto" | "shared" | "direct") {
+            return Err(INVALID);
+        }
+        let was = meta["shared"] == true;
+        let requested = port(&n.v["port"]);
+        let auto = mode == "auto" || mode.is_empty();
+        let mux = mode == "shared"
+            || auto && (requested == 443 && shared::ready() || was && !clone && requested == old);
+        if mux {
+            if !matches!(port(&d["publicPort"]), 0 | 443) {
+                return Err((409, "共享模式的公网端口固定为 443"));
+            }
+            share(&p, &mut n, &mut meta, (was && !clone).then_some(old))?;
+        } else if was {
+            if requested == 443 {
+                return Err((409, "请先改用其他独立端口，再释放共享 443"));
+            }
+            if d["inbound"].is_object() && requested == old && n.v["listen"] == "127.0.0.1" {
+                return Err((
+                    409,
+                    "请在入站 JSON 中指定独立端口和监听地址，避免客户端仍指向内部端口",
+                ));
+            }
+            if let Some(sock) = n.v["streamSettings"]["sockopt"].as_object_mut() {
+                sock.remove("acceptProxyProtocol");
+            }
+            meta["shared"] = json!(false);
+            if meta["publicPort"] == 443 {
+                meta["publicPort"] = Value::Null
+            }
+        }
+        meta["portMode"] = json!(if mode.is_empty() { "auto" } else { mode });
     }
     let num = port(&n.v["port"]);
     let changed = clone

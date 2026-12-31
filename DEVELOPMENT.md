@@ -1,6 +1,6 @@
 # ArmGuard 开发接手指南
 
-主线为 1.2.0-beta.1 开发代码。稳定版、预发布版和源码有不同的安装行为，按目标标签阅读对应手册。[维护约定](AGENTS.md) · [变更记录](CHANGELOG.md) · [审查记录](docs/REVIEW-1.2.md) · [实测数据](backend-rust/TESTING.md)
+当前开发版本为 1.2.0-beta.2。稳定版、预发布版和源码有不同的安装行为，按目标标签阅读对应手册。[维护约定](AGENTS.md) · [变更记录](CHANGELOG.md) · [审查记录](docs/REVIEW-1.2.md) · [实测数据](backend-rust/TESTING.md)
 
 ## 近期入口变更
 
@@ -16,6 +16,12 @@ Xray 管理是独立于四个基础应用的可选插件，面向个人用户的
 - Rust 代码在 `backend-rust/src/xray/`。`service.rs` 处理实例、版本切换和失败自动回滚，`releases.rs` 处理 GitHub 资产，`nodes.rs` 处理入站和分享，`certs.rs` 处理证书和目标检查。`armguard-web --xray-check` 用于只读发现和校验，`--xray-renew` 供 Certbot 部署钩子使用。
 - 操作通过 `/run/armguard-xray.lock` 串行执行。配置或内核变更前仅记录上一份 `previous`。旧版 `initial`、`backup`、`version` 文件仅供清理内核时识别引用。已移除 `detach`、`backup`、`restore` 操作及 `inspect` 的快照字段。新装实例的 systemd 服务为 `armguard-xray.service`。内核在 `/opt/armguard-xray`，管理数据与实际配置位置见用户手册。禁止提交业务配置、分享链接和证书密钥。
 - 最小验证可先运行 `cargo test --manifest-path backend-rust/Cargo.toml --locked --bin armguard-web xray` 与 `npm run build:v1`。独立空白 systemd 客机上的集成测试说明见 [验证记录](backend-rust/TESTING.md)。
+
+### 共享 TCP 443
+
+`xray/shared.rs` 负责检查 SNI、生成 Stream 配置和切换托管站点。节点配置先持有 Xray 锁，再以非阻塞方式获取网站策略锁。网站签发通过管理员通道预检并按需迁移，随后才进入网站服务。保留 `previous` 和 `previous-nginx` 用于本次回滚。禁止在测试记录中写入真实实例的连接参数。
+
+Nginx 通过 `modules-enabled/zz-armguard-443.conf` 读取共享路由。节点使用回环端口，网站使用 Unix 套接字，均接收 PROXY 协议。调整 `armguard-web.rs` 的 HTTPS 监听模板时，必须同步检查 `shared.rs` 的直接监听匹配和反向恢复。验证新增、重载、同名冲突、最后一个节点停用和再次启用。
 
 ## 接手和分支
 

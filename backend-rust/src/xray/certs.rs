@@ -669,7 +669,11 @@ pub fn live_matches(before: &Plan, after: &Plan) -> bool {
                 _ => return false,
             },
         };
-        let port = v["port"].as_u64().unwrap_or(0);
+        let port = if after.meta["nodes"][node.id()]["shared"] == true {
+            443
+        } else {
+            v["port"].as_u64().unwrap_or(0)
+        };
         let name = s(&after.meta["nodes"][node.id()]["sni"]);
         if !valid_name(name) || port == 0 {
             return false;

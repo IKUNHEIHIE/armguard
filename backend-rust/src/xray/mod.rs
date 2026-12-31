@@ -17,6 +17,7 @@ pub(crate) mod certs;
 mod nodes;
 mod releases;
 mod service;
+pub(crate) mod shared;
 use service::*;
 const ROOT: &str = "/var/lib/armguard-xray";
 const UNIT: &str = "armguard-xray.service";
@@ -181,6 +182,9 @@ pub fn handle(r: Admin) -> Result<Value> {
         return Ok(json!({"enabled":false,"instances":[]}));
     }
     let _lock = lock()?;
+    if action == "prepare443" {
+        return shared::prepare(&r.target, r.revision.as_deref());
+    }
     if action == "enable" {
         mkdir(Path::new(ROOT), 0o700)?;
         store(&Path::new(ROOT).join("enabled"), &true)?;
@@ -191,6 +195,7 @@ pub fn handle(r: Admin) -> Result<Value> {
     let changed = matches!(
         action,
         "save"
+            | "share443"
             | "toggle"
             | "delete"
             | "sync"
@@ -235,6 +240,7 @@ fn dispatch(r: Admin) -> Result<Value> {
         return Err((409, "请先检查并接管此实例"));
     }
     match action {
+        "share443" => inst.commit(nodes::migrate(&inst)?, false),
         "probe" => certs::probe(&data, &inst),
         "logs" => logs(&inst),
         "certbot" | "certs" | "issue" | "self" | "import" | "sync" => {

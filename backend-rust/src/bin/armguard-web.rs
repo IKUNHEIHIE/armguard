@@ -427,7 +427,9 @@ fn apply(
     } else {
         None
     };
-    let conf = new.map(render).transpose()?;
+    let conf = new
+        .map(|site| admin::xray::shared::website(site, render(site)?))
+        .transpose()?;
     if let Some(site) = new.filter(|s| s.revision_content()) {
         if site.bundle {
             let assets = assets.ok_or(BAD)?;

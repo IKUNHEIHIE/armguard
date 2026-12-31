@@ -6,7 +6,7 @@ fn ctl(args: &[&str]) -> Result<()> {
         .map(|_| ())
         .map_err(|_| SERVICE)
 }
-fn property(unit: &str, name: &str) -> String {
+pub(super) fn property(unit: &str, name: &str) -> String {
     output("/usr/bin/systemctl", &["show", unit, "-p", name, "--value"])
 }
 fn valid_unit(u: &str) -> bool {
@@ -23,7 +23,7 @@ fn safe_arg(v: &str) -> bool {
         && v.bytes()
             .all(|b| b.is_ascii_alphanumeric() || b"_@./-".contains(&b))
 }
-fn units() -> Result<std::collections::BTreeSet<String>> {
+pub(super) fn units() -> Result<std::collections::BTreeSet<String>> {
     let mut units = std::collections::BTreeSet::new();
     // With name filters systemctl list-unit-files exits 1 on a clean host.
     // Filter locally so a genuine systemd failure still fails discovery.
@@ -62,6 +62,7 @@ pub fn inventory() -> Result<Value> {
         let details = detected.ok();
         list.push(json!({"unit":u,"active":active=="active","managed":managed,
  "reason":reason,"supported":details.is_some(),"version":details.as_ref().map(|i|i.version.as_str()),
+ "shared":details.as_ref().is_some_and(|i|nodes::all(&i.plan).iter().any(|n|!n.disabled && i.plan.meta["nodes"][n.id()]["shared"]==true)),
  "count":details.as_ref().map(|i|nodes::all(&i.plan).len())}));
     }
     let external = [
@@ -369,13 +370,14 @@ impl Instance {
     pub fn inspect(&self) -> Result<Value> {
         let rows = nodes::summary(self)?;
         let port = nodes::free_port(&self.plan);
+        let shared = shared::ready();
         let checked = fs::read_to_string(self.home.join("checked"))
             .ok()
             .is_some_and(|r| r == self.rev());
         Ok(
             json!({"address":certs::public_address(),"checked":checked,"unit":self.unit,"version":self.version,"managed":self.managed(),"active":self.active,"boot":self.boot,
  "user":self.user,"binary":self.plan.bin,"files":self.plan.files.keys().collect::<Vec<_>>(),"revision":self.rev(),"nodes":rows,"port":port,
- "renewError":self.home.join("renew-error").exists(),"pinned":self.home.join("pin").exists(),
+ "sharedReady":shared,"renewError":self.home.join("renew-error").exists(),"pinned":self.home.join("pin").exists(),
  "owned":self.unit==UNIT,"external":!self.plan.bin.starts_with(OPT)}),
         )
     }
@@ -448,6 +450,11 @@ impl Instance {
             ]);
             if !self.working.is_empty() {
                 cmd.arg(format!("--working-directory={}", self.working));
+            }
+            // Xray opens log files even during -test. Keep the host read-only
+            // and discard validation logs with the transient service.
+            if Path::new("/var/log/xray").is_dir() {
+                cmd.args(["-p", &format!("TemporaryFileSystem=/var/log/xray:rw,nosuid,nodev,noexec,mode=0770,gid={},size=1M", self.gid)]);
             }
             cmd.args(["--", &p.bin, "run", "-test"]);
             let mut total = 0;
@@ -593,13 +600,18 @@ impl Instance {
         store(&self.home.join("previous"), &self.plan)?;
         let run = self.active || start;
         let changed = p.bin != self.plan.bin || p.files != self.plan.files;
+        let mut nginx = shared::Change::stage(self, &p)?;
         let result = (|| {
             self.apply(&p, false)?;
             if run && (changed || !self.active) {
                 self.start("restart")?;
-                if !self.running(&p) || !certs::live_matches(&self.plan, &p) {
+                if !self.running(&p) {
                     return Err(FAIL);
                 }
+            }
+            nginx.activate()?;
+            if run && changed && !certs::live_matches(&self.plan, &p) {
+                return Err(FAIL);
             }
             let current = Self::load(&self.unit)?;
             if current.plan.bin != p.bin {
@@ -613,14 +625,16 @@ impl Instance {
             )?;
             current.inspect()
         })();
-        if result.is_err() {
+        if let Err(reason) = result {
+            let restored = nginx.rollback();
             if self.apply(&self.plan, true).is_err()
                 || (self.active && (self.start("restart").is_err() || !self.running(&self.plan)))
                 || (!self.active && ctl(&["stop", &self.unit]).is_err())
+                || restored.is_err()
             {
                 return Err((500, "自动回滚未完成，请检查系统服务和 previous 中的配置"));
             }
-            return Err(FAIL);
+            return Err(reason);
         }
         if self.plan.bin != p.bin {
             let _ = self.collect_unused(&p, &p.bin);
@@ -672,6 +686,12 @@ impl Instance {
                 }
             }
             "uninstall" | "purge" => {
+                if nodes::all(&self.plan)
+                    .iter()
+                    .any(|n| self.plan.meta["nodes"][n.id()]["shared"] == true && !n.disabled)
+                {
+                    return Err((409, "请先停用或删除共享 443 的节点，再卸载内核"));
+                }
                 if self.unit != UNIT || self.active || s(&d["confirm"]) != self.unit {
                     return Err((409, "只能卸载已停止的面板原生实例，请先停止服务"));
                 }

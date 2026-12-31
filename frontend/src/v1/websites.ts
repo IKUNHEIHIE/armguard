@@ -257,7 +257,7 @@ export class Websites implements OnInit,OnDestroy {
     })
   }
   async certificate(host:Host,action:'issue'|'test'|'renew'){
-    if(action==='issue' && !await this.dialogs.confirm('确认 '+[host.domain,...(host as Site).aliases??[]].join('、')+' 已解析至本机、80 端口可访问，并向 Let’s Encrypt 申请正式证书？签发成功后将自动跳转到 HTTPS。','申请证书',false))return
+    if(action==='issue' && !await this.dialogs.confirm('确认 '+[host.domain,...(host as Site).aliases??[]].join('、')+' 已解析至本机、80 端口可访问，并向 Let’s Encrypt 申请正式证书？签发成功后将自动跳转到 HTTPS。如需共享 443，已接管的自动模式节点将短暂重启。','申请证书',false))return
     this.act(async()=>{
       await this.queueCertificate(host,action)
       this.draft.set(null);this.created.set(null)

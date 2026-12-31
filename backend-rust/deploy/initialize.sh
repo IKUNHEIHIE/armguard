@@ -79,8 +79,8 @@ with tempfile.NamedTemporaryFile(mode='w', dir=directory) as tmp:
     os.link(tmp.name,directory+'/web.json')
 PY
     fi
-    if [[ ! -x /usr/sbin/nginx || ! -x /usr/bin/certbot || ! -x /usr/bin/openssl ]];then
-        packages nginx certbot openssl
+    if [[ ! -x /usr/sbin/nginx || ! -x /usr/bin/certbot || ! -x /usr/bin/openssl || ! -f /usr/lib/nginx/modules/ngx_stream_module.so ]];then
+        packages nginx certbot openssl libnginx-mod-stream
     fi
     phase=nginx
     if [[ ! -d /etc/letsencrypt/live ]]; then install -d -m0700 /etc/letsencrypt/live; fi

@@ -10,11 +10,11 @@ import {Feedback} from '../feedback'
 import {Dialogs,PanelDialog,DialogIcon} from '../dialogs'
 import {XrayIcon} from './icon'
 
-interface Service {reason?:string;unit:string;active:boolean;managed:boolean;supported:boolean;version:string;count:number}
+interface Service {reason?:string;unit:string;active:boolean;managed:boolean;supported:boolean;version:string;count:number;shared?:boolean}
 interface Inventory {enabled:boolean;instances:Service[];arch:string;external:boolean;more:boolean}
-interface Row {bound:boolean|null;id:string;name:string;port:number;publicPort?:number;host?:string;network:string;security:string;protocol:string;disabled:boolean;devices:string[];cert?:string;expiry?:string}
+interface Row {bound:boolean|null;id:string;name:string;port:number;publicPort?:number;host?:string;network:string;security:string;protocol:string;disabled:boolean;devices:string[];cert?:string;expiry?:string;shared?:boolean;portMode?:string}
 interface Instance extends Service {
-  address?:string;checked:boolean;
+  address?:string;checked:boolean;sharedReady?:boolean;
   boot:boolean;owned:boolean;user:string;binary:string;files:string[];nodes:Row[];port:number|null
   revision:string;pinned:boolean;external:boolean;renewError:boolean
 }
@@ -26,7 +26,7 @@ interface Event {time:number;message:string;level:string}
 type Payload=Record<string,unknown>
 type Api=<T>(url:string,method?:string,body?:unknown)=>Promise<T>
 function empty(){
- return {id:'',name:'',host:'',port:443 as number|null,publicPort:null as number|null,security:'reality',sni:'',
+ return {id:'',name:'',host:'',portMode:'auto',port:443 as number|null,publicPort:null as number|null,security:'reality',sni:'',
   listen:'0.0.0.0',dest:'',destPort:443,vision:true,uuid:'',sid:'',rotate:false,clone:false,cert:'',alpn:''}
 }
 
@@ -124,7 +124,7 @@ export class XrayManager implements OnInit {
  })}
  private async focus(unit?:string,refresh=false){
   const list=this.inventory()?.instances??[]
-  const pick=list.find(x=>x.unit===unit&&x.supported)??list.find(x=>x.supported&&x.managed)??list.find(x=>x.supported)
+  const pick=list.find(x=>x.unit===unit&&x.supported)??list.find(x=>x.supported&&x.managed&&x.shared)??list.find(x=>x.supported&&x.managed)??list.find(x=>x.supported)
   const keep=refresh&&pick?.unit===unit&&pick?.managed
   if(!keep){
     this.clearFilters();this.tab=0;this.logs=[];this.current.set(null)
@@ -201,7 +201,7 @@ export class XrayManager implements OnInit {
    this.selected=row;this.targets=[];this.certs=[];this.custom=false;this.onlyRaw=false;this.raw=''
    this.certMode='existing';this.agree=false;this.candidates='';this.certbot=this.webroot=false
    this.creating=!row||clone
-   const d=this.draft={...empty(),port:i.port,host:this.endpoint,name:'节点 '+(i.nodes.length+1)}
+   const d=this.draft={...empty(),port:i.sharedReady?443:i.port,host:this.endpoint,name:'节点 '+(i.nodes.length+1)}
    if(row){
     const result=await this.call<{inbound:Record<string,any>;meta:Record<string,any>}>('node',{id:row.id})
     const v=result.inbound,t=v.streamSettings??{},r=t.realitySettings??{},client=v.settings?.clients?.[0]??{}
@@ -209,7 +209,8 @@ export class XrayManager implements OnInit {
     this.initialJson=v;this.raw=JSON.stringify(v,null,2)
     this.onlyRaw=this.custom=row.protocol!=='vless'||!['reality','tls'].includes(row.security)||!['raw','tcp',''].includes(row.network||'')||!client.id
     Object.assign(d,{id:row.id,name:row.name+(clone?' 副本':''),clone,host:row.host||this.endpoint,
-     port:clone?i.port:row.port,publicPort:clone?null:row.publicPort??null,listen:v.listen||'0.0.0.0',security:row.security||'custom',
+     portMode:clone?'auto':row.shared?'shared':row.portMode||'auto',
+     port:clone?i.port:row.shared?443:row.port,publicPort:clone||row.shared?null:row.publicPort??null,listen:row.shared?'0.0.0.0':v.listen||'0.0.0.0',security:row.security||'custom',
      vision:client.flow==='xtls-rprx-vision',uuid:clone?'':client.id,cert:row.cert||'',
      sni:r.serverNames?.[0]||result.meta?.sni||t.tlsSettings?.serverName||'',sid:clone?'':r.shortIds?.[0]||'',
      dest:dest[0],destPort:Number(dest[1]||443),alpn:(t.tlsSettings?.alpn||[]).join(',')})
@@ -262,6 +263,15 @@ export class XrayManager implements OnInit {
   }
  }
  certAction(action:string){return this.task(()=>this.loadCerts(action))}
+ get sharing(){
+   return this.draft.portMode==='shared'||(this.draft.portMode==='auto'&&!this.custom&&this.draft.port===443&&this.current()?.sharedReady)
+ }
+ selectMode(mode:string){
+   const d=this.draft
+   d.portMode=mode
+   if(mode==='shared'){d.port=443;d.publicPort=null}
+   if(mode==='direct'&&d.port===443&&this.current()?.sharedReady){d.port=this.current()?.port||8443}
+ }
  async save(){
   const d=this.draft
   if(!d.name.trim()||!d.host.trim()){this.error.set('请填写节点名称和客户端连接地址');return}
@@ -274,7 +284,7 @@ export class XrayManager implements OnInit {
     this.error.set('请先选择或生成匹配证书');return
   }
   const old=this.selected
-  const changes:Partial<Record<keyof typeof d,string>>={name:'名称',host:'连接地址',port:'端口',listen:'监听地址',publicPort:'公网端口',dest:'目标',destPort:'目标端口',security:'协议',sni:'SNI',vision:'Vision',rotate:'密钥',sid:'Short ID',uuid:'首个设备 UUID',cert:'证书',alpn:'ALPN'}
+  const changes:Partial<Record<keyof typeof d,string>>={name:'名称',host:'连接地址',portMode:'端口模式',port:'端口',listen:'监听地址',publicPort:'公网端口',dest:'目标',destPort:'目标端口',security:'协议',sni:'SNI',vision:'Vision',rotate:'密钥',sid:'Short ID',uuid:'首个设备 UUID',cert:'证书',alpn:'ALPN'}
   const diff=old&&!d.clone?(Object.keys(changes) as (keyof typeof d)[]).filter(k=>d[k]!==this.original[k]).map(k=>changes[k]):[]
   let inbound:Payload|undefined
   if(this.custom){
