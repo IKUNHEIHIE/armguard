@@ -1,6 +1,15 @@
+# 1.4.0-alpha.1 品牌升级验证
+
+[GitHub Actions](https://github.com/IKUNHEIHIE/MintPanel/actions/runs/52988395415) · 构建提交 `438c99a` · 手动验证，未发布
+
+- Ubuntu ARM64 和 AMD64 临时主机通过安装、首次登录、传输、插件维护、启动失败恢复和再次升级。三个管理命令的帮助输出一致，`mintpanel --version` 与安装版本一致。ARMv7 仅交叉构建并检查架构和内嵌前端。
+- AMD64 分别下载已发布的 ArmGuard 1.0.0、1.3.0 包并核对 SHA-256。模拟新版启动失败后旧版仍可登录。通过旧版命令升级，验证原账号、已有访问路径与 TLS 文件、备份、工作区文件、暂停的计划和数据库版本 11。
+- 从新旧仓库地址分别下载 1.3.0 安装器，从安装器内的旧地址下载 Linux 归档，均与发布摘要一致。旧仓库 latest 路径先跳转到新仓库 latest，旧版检查器无法直接识别，首次跨品牌升级使用[命令行](GUIDE.md#升级与回退)。
+- 本地生产构建与 Chromium 模拟接口检查登录、概览、深浅色、320 像素登录页、390 像素概览页及 daily.cjs。后续提交 `b3cc1dd` 调整终端和诊断提示、服务描述以及旧版本回退时的链接清理判断，另做了脚本语法、CLI 帮助与版本、临时目录链接清理和 PowerShell 参数转发检查，未重复完整构建矩阵或真机终端测试。
+
 # 1.3.0 发布验证
 
-[正式发布](https://github.com/IKUNHEIHIE/armguard/releases/tag/v1.3.0) · [GitHub Actions](https://github.com/IKUNHEIHIE/armguard/actions/runs/52979557952) · 提交 `1cacefd`
+[正式发布](https://github.com/IKUNHEIHIE/MintPanel/releases/tag/v1.3.0) · [GitHub Actions](https://github.com/IKUNHEIHIE/MintPanel/actions/runs/52979557952) · 提交 `1cacefd`
 
 - ARM64、AMD64 安装与回退以及从公开 1.0.0 包迁移通过。逐项下载 10 个发布文件，对照 GitHub 摘要、随包校验文件和安装器内的 SHA256。包内 50 项清单全部匹配。三个架构的插件与对应包内文件一致，ARMv7 仅核对构建产物。
 - AMD64 登录后通过面板接口检查更新，任务中心从 GitHub 下载独立插件，完成 1.3.0-beta.1 到 1.3.0 的更新。文件与正式资产一致，再次检查无更新，面板、Nginx 和 Xray 的进程编号及节点链接未变。隔离环境通过限定 GitHub 发布域名的 HTTPS 代理访问真实资产。
@@ -83,9 +92,9 @@ WSL Linux AMD64 使用 Rust 1.85.1，网站管理服务 40 项、插件 18 项�
 
 # 1.2.1 发布验证
 
-[正式发布工作流](https://github.com/IKUNHEIHIE/armguard/actions/runs/52963644473)全部通过。[v1.2.1 正式包](https://github.com/IKUNHEIHIE/armguard/releases/tag/v1.2.1)下载后核对了 GitHub 资产摘要、安装器内的包校验值和包内清单。三个架构的 9 个可执行文件及部署脚本均与候选包逐字节一致，差异仅为 `GUIDE.md`、`TESTING.md` 和 `SHA256SUMS`。
+[正式发布工作流](https://github.com/IKUNHEIHIE/MintPanel/actions/runs/52963644473)全部通过。[v1.2.1 正式包](https://github.com/IKUNHEIHIE/MintPanel/releases/tag/v1.2.1)下载后核对了 GitHub 资产摘要、安装器内的包校验值和包内清单。三个架构的 9 个可执行文件及部署脚本均与候选包逐字节一致，差异仅为 `GUIDE.md`、`TESTING.md` 和 `SHA256SUMS`。
 
-[候选构建 4a1a98d](https://github.com/IKUNHEIHIE/armguard/actions/runs/52962087238) 使用同一份 Linux 包在 Ubuntu 24.04 ARM64、AMD64 完成安装、首次登录、分片传输、失败恢复、回退和再次升级。AMD64 另验证从 1.0.0 迁移及计划任务保留。ARMv7 仅构建和校验架构、内嵌前端。
+[候选构建 4a1a98d](https://github.com/IKUNHEIHIE/MintPanel/actions/runs/52962087238) 使用同一份 Linux 包在 Ubuntu 24.04 ARM64、AMD64 完成安装、首次登录、分片传输、失败恢复、回退和再次升级。AMD64 另验证从 1.0.0 迁移及计划任务保留。ARMv7 仅构建和校验架构、内嵌前端。
 
 在两台 Debian 13 主机上校验候选包并执行 `armguard check-update` 和 `armguard update`。核验升级快照及其校验清单，逐个比对面板、网站和运维程序。两台主机升级前后账号标识、角色、启用状态及面板入口保持一致，原实例均无计划任务。未在业务主机上模拟升级失败。
 
@@ -128,7 +137,7 @@ Ubuntu 24.04 WSL2 AMD64，基于 v1.2.0 的开发分支，版本号未变。Rust
 
 # 1.2.0 正式版
 
-[GitHub Actions](https://github.com/IKUNHEIHIE/armguard/actions/runs/52955829046) 在 Ubuntu 24.04 ARM64、AMD64 上使用同一发布包通过安装、登录、回退和升级测试，并在 AMD64 验证从 1.0.0 迁移。发布后重新下载并校验安装器、压缩包和包内清单。ARMv7 仅核对构建产物，尚未真机运行。
+[GitHub Actions](https://github.com/IKUNHEIHIE/MintPanel/actions/runs/52955829046) 在 Ubuntu 24.04 ARM64、AMD64 上使用同一发布包通过安装、登录、回退和升级测试，并在 AMD64 验证从 1.0.0 迁移。发布后重新下载并校验安装器、压缩包和包内清单。ARMv7 仅核对构建产物，尚未真机运行。
 
 Debian 13 AMD64 的现有实例从 1.2.0-beta.2 升级至 1.2.0。使用发布提交本地构建的 AMD64 包，升级前完成预检和备份，升级后数据库结构由 10 迁移到 11。账号数量保持不变，内置防火墙配置校验值未变。通过公网 HTTPS 入口加载登录页和前端脚本，确认 Nginx 配置、Xray 服务、网站跳转和证书校验正常。
 
@@ -162,7 +171,7 @@ Debian 13 AMD64 的现有实例从 1.2.0-beta.2 升级至 1.2.0。使用发布�
 
 # 1.2.0-beta.1 安装与首次登录
 
-[预发布工作流](https://github.com/IKUNHEIHIE/armguard/actions/runs/52941423537) 对应提交 `12b29e1`。Ubuntu ARM64 和 AMD64 使用同一安装包，全新安装、登录、文件传输、激活失败回退、再次升级以及单独的 1.0.0 迁移任务均通过。ARMv7 仅完成交叉编译与包内检查。
+[预发布工作流](https://github.com/IKUNHEIHIE/MintPanel/actions/runs/52941423537) 对应提交 `12b29e1`。Ubuntu ARM64 和 AMD64 使用同一安装包，全新安装、登录、文件传输、激活失败回退、再次升级以及单独的 1.0.0 迁移任务均通过。ARMv7 仅完成交叉编译与包内检查。
 
 - 全新安装验证完整 HTTPS 地址、用户名和初始密码。登录失败仍可用 `armguard info` 查看密码，管理员成功登录后文件消失，查询不再返回密码。CI 不输出实际安装凭据。
 - 在隔离的 Linux AMD64 实例验证升级时清理已有登录记录的旧明文、重启和再次登录。改密前保留引导，改密后取消提醒。
@@ -353,7 +362,7 @@ AWS Debian 13 ARM64 从 rc.1 升级后，通过浏览器验证了编辑查找与
 
 ## 正式版
 
-[GitHub Actions 发布前验证](https://github.com/IKUNHEIHIE/armguard/actions/runs/50971373679) 使用 Ubuntu 24.04 ARM64 构建 Rust 和 Angular，并把同一个 Linux 包交给 Ubuntu 24.04 AMD64 验证。两个原生环境均通过校验失败拒绝、全新安装、管理员登录、系统服务检查、约 8 MiB 分片上传及下载、权限修改、模拟启动失败自动回退和再次升级。升级验证保留文件和已暂停的按周计划。ARMv7 仅交叉构建、检查 ELF 架构及内嵌前端，未进行原生安装测试。
+[GitHub Actions 发布前验证](https://github.com/IKUNHEIHIE/MintPanel/actions/runs/50971373679) 使用 Ubuntu 24.04 ARM64 构建 Rust 和 Angular，并把同一个 Linux 包交给 Ubuntu 24.04 AMD64 验证。两个原生环境均通过校验失败拒绝、全新安装、管理员登录、系统服务检查、约 8 MiB 分片上传及下载、权限修改、模拟启动失败自动回退和再次升级。升级验证保留文件和已暂停的按周计划。ARMv7 仅交叉构建、检查 ELF 架构及内嵌前端，未进行原生安装测试。
 
 Debian 13 的验证包括 AWS ARM64 上的多次候选版升级，以及 964 MiB 内存、无 Swap 的 AMD64 VPS 上从零安装 RC 5。后者通过 APT 自动补齐 curl、Python 和 bubblewrap，实际登录和分片传输成功。
 
