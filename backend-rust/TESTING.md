@@ -1,5 +1,11 @@
 # 1.3.0 发布验证
 
+[正式发布](https://github.com/IKUNHEIHIE/armguard/releases/tag/v1.3.0) · [GitHub Actions](https://github.com/IKUNHEIHIE/armguard/actions/runs/52979557952) · 提交 `1cacefd`
+
+- ARM64、AMD64 安装与回退以及从公开 1.0.0 包迁移通过。逐项下载 10 个发布文件，对照 GitHub 摘要、随包校验文件和安装器内的 SHA256。包内 50 项清单全部匹配。三个架构的插件与对应包内文件一致，ARMv7 仅核对构建产物。
+- AMD64 登录后通过面板接口检查更新，任务中心从 GitHub 下载独立插件，完成 1.3.0-beta.1 到 1.3.0 的更新。文件与正式资产一致，再次检查无更新，面板、Nginx 和 Xray 的进程编号及节点链接未变。隔离环境通过限定 GitHub 发布域名的 HTTPS 代理访问真实资产。
+- 通过下载的正式安装器和完整归档执行预检及同版升级，再次完成网站和节点续期，检查部署钩子、TLS 握手和两条数据通路。
+
 本地正式版构建使用 Rust 1.85.1，AMD64 的 96 项 Rust 测试和版本一致性检查通过。以下为 Ubuntu 24.04.4、systemd 255 的独立网络环境结果。
 
 - 接管运行中的 Xray-core 26.12.31，创建 VLESS + TLS 节点。Nginx 1.24 Stream 根据 SNI 将同一 TCP 443 的连接分发给节点和 HTTPS 网站。真实 Xray 客户端使用分享链接中的连接信息访问隔离测试服务，网站同时返回预期内容。

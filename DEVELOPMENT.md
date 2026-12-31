@@ -1,16 +1,16 @@
 # ArmGuard 开发接手指南
 
-当前正式版本为 [1.2.1](https://github.com/IKUNHEIHIE/armguard/releases/tag/v1.2.1)。稳定版、预发布版和源码有不同的安装行为，按目标标签阅读对应手册。[维护约定](AGENTS.md) · [变更记录](CHANGELOG.md) · [审查记录](docs/REVIEW-1.2.md) · [实测数据](backend-rust/TESTING.md)
+当前正式版本为 [1.3.0](https://github.com/IKUNHEIHIE/armguard/releases/tag/v1.3.0)。稳定版、预发布版和源码有不同的安装行为，按目标标签阅读对应手册。[维护约定](AGENTS.md) · [变更记录](CHANGELOG.md) · [审查记录](docs/REVIEW-1.2.md) · [实测数据](backend-rust/TESTING.md)
 
-接手时先查看[开发路线图](ROADMAP.md)。v1.2.1 已在 Ubuntu 24.04 和 Debian 13 的 AMD64、ARM64 环境验证。核对低配主机的 24 小时报告时，先检查 `sudo ag report` 中的 `complete`、`failures` 和 `process_changes`。公开证书重新签发与续期、原生数据库修复和手机软键盘仍待专项验证，详见[实测记录](backend-rust/TESTING.md#121-发布验证)。
+接手时先查看[开发路线图](ROADMAP.md)和[1.3.0 发布验证](backend-rust/TESTING.md#130-发布验证)。共享 443、证书续期和 GitHub 插件更新已在隔离环境验证。低配 ARM64 真机的 24 小时观测由维护者独立进行，核对报告时查看 `complete`、`failures` 和 `process_changes`。
 
-## 1.3.0-beta.1 功能冻结
+## 1.3.0 升级与插件回归
 
-当前分支只处理稳定性、兼容性和验证问题。保留稳定版安装入口，数据库版本仍为 11。见[双架构验证记录](backend-rust/TESTING.md#130-beta1-验证)。
+数据库版本仍为 11。ARM64 跨版本升级和回退范围见[预发布阶段记录](backend-rust/TESTING.md#130-beta1-验证)。
 
 - 在全新、可丢弃的隔离 systemd 环境中准备好本地发布包，以 root 运行 `AG_DISPOSABLE=yes bash backend-rust/tests/install-smoke.sh --upgrade`。脚本安装插件，模拟启动失败，检查自动回退和正常升级后插件仍可执行，最后卸载插件。
 - 跨版本测试只在专用测试机进行。先安装旧面板和旧插件，确认有 `/root/.armguard-install-test` 标记并提供可用的测试密码，再以 root 运行 `AG_DISPOSABLE=yes bash backend-rust/tests/upgrade-smoke.sh`。脚本核对插件文件和启用标记。随后单独更新插件并手动回退面板，确认新插件可用，旧会话已注销，历史升级任务不会重放。
-- 发布前继续核对低配 ARM 真机的长时资源占用。正式插件资产可用后，补测 GitHub 下载及已有节点与共享 443 的兼容性。
+- 更新独立插件时，对比前后的服务进程编号、节点链接、证书和共享 443 流量。续期部署钩子异步执行，完成后再核对实时握手和磁盘证书序列号。
 
 ## 1.3.0-alpha.3 任务恢复
 
