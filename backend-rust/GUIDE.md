@@ -8,9 +8,9 @@
 
 适用于使用 systemd 的 Debian 13、Ubuntu 24.04 及更新版本。发布包包含 ARM64、AMD64 和 ARMv7，ARMv7 尚未完成真机测试。低配主机可先用核心面板和内置 SQLite。版本验证记录见 [TESTING.md](TESTING.md)。
 
-**一键安装**　在 [Releases](https://github.com/IKUNHEIHIE/armguard/releases) 选择 v1.2.0 正式版，复制页面「一键安装」的整行命令。命令使用临时目录，先核对安装器 SHA-256，再由安装器校验并解压对应版本的 Linux 包。服务器需要 Bash、curl、可信 CA 和 root 或 sudo 权限。若没有目标版本或网络不通，请使用本地包。
+**一键安装**　在 [Releases](https://github.com/IKUNHEIHIE/armguard/releases) 选择 v1.2.1 正式版，复制页面「一键安装」的整行命令。命令使用临时目录，先核对安装器 SHA-256，再由安装器校验并解压对应版本的 Linux 包。服务器需要 Bash、curl、可信 CA 和 root 或 sudo 权限。若没有目标版本或网络不通，请使用本地包。
 
-**使用本地包**　把匹配的安装器和压缩包放在同一目录，先核验安装器的 SHA-256，再执行 `bash armguard-v1.2.0-setup.sh install`。可先用 `check` 预检，已有 1.x 时改用 `upgrade`。安装器拒绝使用校验失败的本地包。离线主机需提前备齐系统依赖。
+**使用本地包**　把匹配的安装器和压缩包放在同一目录，先核验安装器的 SHA-256，再执行 `bash armguard-v1.2.1-setup.sh install`。可先用 `check` 预检，已有 1.x 时改用 `upgrade`。安装器拒绝使用校验失败的本地包。离线主机需提前备齐系统依赖。
 
 **手动解压**　从可信渠道取得完整 Linux 压缩包，独立核对 SHA-256 后再解压，进入解压出的目录。新装和升级只选一种。以下命令在服务器上执行，普通账号会通过 sudo 提权。
 
