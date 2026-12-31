@@ -1,11 +1,11 @@
 # MintPanel 开发路线图
 
-当前稳定版为 **[v1.3.0](https://github.com/IKUNHEIHIE/MintPanel/releases/tag/v1.3.0)**。低配 ARM64 真机的 24 小时观测由维护者独立进行。已发布的变化见[变更记录](CHANGELOG.md)。
+当前稳定版为 **[v1.4.0](https://github.com/IKUNHEIHIE/MintPanel/releases/tag/v1.4.0)**。低配 ARM64 真机的 24 小时观测由维护者独立进行。已发布的变化见[变更记录](CHANGELOG.md)。
 
 ## v1.4.0 · 品牌升级
 
 - 统一仓库、薄荷叶标志、明暗主题和管理命令。保留旧版的安装路径和升级协议。
-- 发布前核对 1.0.0 和 1.3.0 升级、失败恢复、独立插件与旧命令兼容性。正式发布后再替换首页安装器和校验值。
+- [发布前验证](https://github.com/IKUNHEIHIE/MintPanel/actions/runs/52990584614)已覆盖 1.0.0 和 1.3.0 升级、失败恢复、独立插件与旧命令兼容性。[正式发布验证](backend-rust/TESTING.md#140-发布验证)记录正式包和首页命令核对结果。
 
 ## v1.2.1 · 稳定性与使用体验
 

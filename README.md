@@ -4,32 +4,45 @@
 
 MintPanel 为个人开发者和自托管用户设计。Rust 后端内嵌 Angular Material 界面，装好就能管理文件、查看监控、打开终端。需要建站或运行应用时，再按需安装 Nginx、数据库和 Docker。
 
-**ArmGuard 已更名为 MintPanel。** 下方安装命令仍指向稳定版 v1.3.0，界面显示 ArmGuard。新版薄荷绿主题与 `mintpanel` 命令正在 v1.4 开发中。
+**[v1.4.0 正式版](https://github.com/IKUNHEIHIE/MintPanel/releases/tag/v1.4.0)**　ArmGuard 已更名为 MintPanel。已安装 1.x 的用户可直接[一键升级](#一键升级)，无需重装。
 
 ## 一键安装
 
-**[v1.3.0 正式版](https://github.com/IKUNHEIHIE/MintPanel/releases/tag/v1.3.0) · 全新安装**　复制整个代码块，在服务器的 Bash 终端粘贴执行。
+**首次安装**请将整个代码块复制到服务器的 Bash 终端执行。脚本会校验安装器和安装包。
 
 ```bash
 (
   d=$(mktemp -d) && f="$d/setup.sh" &&
   trap 'rm -f "$f"; rmdir "$d"' EXIT &&
   curl -qfsSL --proto '=https' --proto-redir '=https' --max-time 90 \
-    'https://github.com/IKUNHEIHIE/MintPanel/releases/download/v1.3.0/armguard-v1.3.0-setup.sh' -o "$f" &&
-  echo "7976a33fbbc8364c3fe8e5ec041fef2a49275a7a3a1586a6739870bb3ad3757c  $f" | sha256sum -c - &&
+    'https://github.com/IKUNHEIHIE/MintPanel/releases/download/v1.4.0/armguard-v1.4.0-setup.sh' -o "$f" &&
+  echo "e76358359150251b3024e9a8254ff6f31fa769e22085e8d792ffd10e1831ca03  $f" | sha256sum -c - &&
   bash "$f" install
 )
 ```
 
-安装完成后，终端会显示**面板地址、用户名和初始密码**。保存完整的 HTTPS 地址和密码，首次访问前[核对证书指纹](https://github.com/IKUNHEIHIE/MintPanel/blob/v1.3.0/backend-rust/GUIDE.md#首次登录)。云服务器需在安全组中为自己的 IP 放行该端口。
+保存终端显示的**面板地址、用户名和初始密码**。首次访问前[核对证书指纹](backend-rust/GUIDE.md#首次登录)，并在云安全组中向自己的 IP 放行面板端口。管理员首次登录后，系统会删除初始密码明文，请及时在「设置 → 账户」修改密码。
 
-管理员首次成功登录后，系统会删除初始密码明文，`sudo armguard info` 仍可查看地址。请及时在「设置 → 账户」修改密码。忘记密码可在服务器执行 `sudo armguard reset-password`。
+## 一键升级
 
-**已有面板**　先备份数据，再使用 [v1.3.0 升级命令](https://github.com/IKUNHEIHIE/MintPanel/releases/tag/v1.3.0)。升级保留原访问方式，已有 SSH 隧道不会自动改为公网入口。
+适用于 **ArmGuard 1.x 和 MintPanel 1.x**。先备份面板和业务数据，再在服务器终端执行下方命令。预检通过后才会升级，期间面板会短暂重启。
 
-**旧版提示**　仓库更名后，ArmGuard 1.3.0 的「检查更新」无法识别新地址。下个版本发布后，请先备份，再从[发布页](https://github.com/IKUNHEIHIE/MintPanel/releases)复制目标版本的升级命令。继续使用 `sudo armguard` 即可，无需卸载。升级至 1.4 后可使用 `sudo mintpanel`，旧命令仍可用。
+**ArmGuard 1.3.0 用户**请用下方命令完成首次升级，旧面板的在线检查无法识别新仓库地址。0.x 用户请保留原环境并单独迁移。
 
-[稳定版手册](https://github.com/IKUNHEIHIE/MintPanel/blob/v1.3.0/backend-rust/GUIDE.md) · [1.4 手册](backend-rust/GUIDE.md) · [全部版本](https://github.com/IKUNHEIHIE/MintPanel/releases) · [版本记录](CHANGELOG.md) · [开发指南](DEVELOPMENT.md) · [实测数据](backend-rust/TESTING.md)
+```bash
+(
+  url='https://github.com/IKUNHEIHIE/MintPanel/releases/download/v1.4.0/armguard-v1.4.0-linux.tar.gz' &&
+  sha='1fb5b0a22bb860de0c6daad2dd71e345c4fdfee47a183d2eaa37afd99903df12' &&
+  sudo armguard check-update "$url" "$sha" &&
+  sudo armguard update "$url" "$sha"
+)
+```
+
+升级保留账号、访问方式、证书和数据目录。执行 `mintpanel --version` 确认版本，再运行 `sudo mintpanel doctor` 检查服务。原有 `armguard`、`ag` 命令和安装包文件名前缀继续保留。[升级与回退指南](backend-rust/GUIDE.md#升级与回退)
+
+**常用命令**　`sudo mintpanel` 打开管理菜单，`sudo mintpanel info` 查看入口，`sudo mintpanel reset-password` 重置管理员密码。
+
+[用户手册](backend-rust/GUIDE.md) · [全部版本](https://github.com/IKUNHEIHIE/MintPanel/releases) · [版本记录](CHANGELOG.md) · [开发指南](DEVELOPMENT.md) · [实测数据](backend-rust/TESTING.md)
 
 ## 系统要求
 
@@ -44,7 +57,7 @@ MintPanel 为个人开发者和自托管用户设计。Rust 后端内嵌 Angular
 ## 功能一览
 
 <details>
-<summary>查看 v1.3.0 稳定版界面（原 ArmGuard）</summary>
+<summary>查看 v1.3.0 历史界面（原 ArmGuard）</summary>
 
 ![ArmGuard 主机概览](docs/screenshots/overview.png)
 

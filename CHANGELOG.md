@@ -2,6 +2,8 @@
 
 ## 1.4.0 · MintPanel 薄荷面板
 
+[正式发布与安装命令](https://github.com/IKUNHEIHIE/MintPanel/releases/tag/v1.4.0) · [验证记录](backend-rust/TESTING.md#140-发布验证)
+
 - 登录页、导航、设置、通知和安装提示统一使用 MintPanel（薄荷面板）。新增薄荷叶标志、浅色和深色薄荷绿主题，保留用户的主题偏好。
 - 新增 `sudo mintpanel` 和 `mintpanel --version`。保留 `armguard`、`ag`、原服务、账号、证书、插件路径及数据库版本 11。
 - GitHub 仓库更名为 [IKUNHEIHIE/MintPanel](https://github.com/IKUNHEIHIE/MintPanel)。旧版若无法在线检查更新，请按[升级与回退](backend-rust/GUIDE.md#升级与回退)使用目标发行版的命令行升级步骤。

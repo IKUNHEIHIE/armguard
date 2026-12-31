@@ -1,3 +1,12 @@
+# 1.4.0 发布验证
+
+[正式发布](https://github.com/IKUNHEIHIE/MintPanel/releases/tag/v1.4.0) · [发布前验证](https://github.com/IKUNHEIHIE/MintPanel/actions/runs/52990584614) · [标签构建](https://github.com/IKUNHEIHIE/MintPanel/actions/runs/52991965787) · 提交 `56dba3b`
+
+- 两次构建均在 Ubuntu 24.04 ARM64 和 AMD64 临时主机上通过全新安装、首次登录、文件传输、独立插件维护、启动失败恢复和再次升级。核对了 `mintpanel`、`armguard`、`ag` 的帮助输出。ARMv7 仅交叉构建并检查产物，未在真机运行。
+- AMD64 分别从已发布的 ArmGuard 1.0.0 和 1.3.0 安装包升级。模拟启动失败后旧版仍可登录。使用原 `armguard` 命令和本地归档升级成功，核对原账号、已有入口与 TLS 文件、备份、工作区文件、暂停的计划和数据库版本 11。
+- 发布后下载全部 10 个文件，核对 GitHub 摘要、5 份校验文件、安装器内的下载地址和摘要、包内 51 项清单及离线文档链接。三个架构的独立插件与归档中的对应文件一致。正式包中的 AMD64 管理程序在线查询最新版本，返回 1.4.0 且无更新。
+- 从首页安装命令实际下载安装器并校验，执行到帮助输出为止。首页升级命令通过模拟调用核对地址、摘要和预检分支，确认预检失败时不会继续升级。实际安装和升级使用上述临时主机，未改动现有公网服务器。
+
 # 1.4.0-alpha.1 品牌升级验证
 
 [GitHub Actions](https://github.com/IKUNHEIHIE/MintPanel/actions/runs/52988395415) · 构建提交 `438c99a` · 手动验证，未发布
