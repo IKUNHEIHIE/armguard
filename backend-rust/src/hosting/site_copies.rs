@@ -179,6 +179,30 @@ fn list_copies(root: &std::path::Path) -> Result<serde_json::Value> {
     Ok(json!({"list":rows}))
 }
 
+pub(crate) async fn start_site_backup(
+    db: Db,
+    owner: String,
+    domain: String,
+    previous: Option<i64>,
+) -> Api {
+    let worker = db.clone();
+    let id = Task {
+        kind: "site_backup".into(),
+        label: domain.clone(),
+        action: "website_backup".into(),
+        target: Some(domain.clone()),
+        conflict: "同类网站任务正在运行，请在任务中心查看",
+    }
+    .start_after(db, owner, previous, move |_| async move {
+        backup_site(&worker, domain)
+            .await
+            .map(|_| "已完成备份，可在备份中恢复到新域名".to_owned())
+            .map_err(|e| e.1.to_owned())
+    })
+    .await?;
+    ok(json!({"task_id":id}))
+}
+
 pub async fn copies(
     State(db): State<Db>,
     Extension(user): Extension<User>,
@@ -195,11 +219,12 @@ pub async fn copies(
         .filter(|d| crate::hosting_protocol::domain_valid(d))
         .ok_or(Error::invalid("域名无效"))?;
     let action = change.action;
-    let (kind, done) = match action.as_str() {
-        "backup" => ("site_backup", "已完成备份，可在备份中恢复到新域名"),
-        "restore" if change.id.as_deref().is_some_and(crate::vault::valid_id) => {
-            ("site_restore", "已恢复到新域名，请核对网站后再启用")
+    match action.as_str() {
+        "backup" if change.background => {
+            return start_site_backup(db, user.name, domain, None).await
         }
+        "backup" => {}
+        "restore" if change.id.as_deref().is_some_and(crate::vault::valid_id) => {}
         "restore" => return Err(Error::invalid("无效备份")),
         _ => return Err(Error::invalid("无效操作")),
     };
@@ -207,7 +232,7 @@ pub async fn copies(
     if change.background {
         let worker = db.clone();
         let id = Task {
-            kind: kind.into(),
+            kind: "site_restore".into(),
             label,
             action: format!("website_{action}"),
             target: Some(domain.clone()),
@@ -216,7 +241,7 @@ pub async fn copies(
         .start(db, user.name, move |_| async move {
             perform(&worker, domain, &action, change.id)
                 .await
-                .map(|_| done.to_owned())
+                .map(|_| "已恢复到新域名，请核对网站后再启用".to_owned())
                 .map_err(|e| e.1.to_owned())
         })
         .await?;

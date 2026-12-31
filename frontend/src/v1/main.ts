@@ -386,6 +386,7 @@ class Console implements OnDestroy {
     finally{if(gen===this.generation)this.refreshTimer=setTimeout(()=>this.refresh(gen),document.hidden?15000:this.tab()==='概览'?2000:15000)}
   }
   @HostListener('document:visibilitychange')
+  @HostListener('window:online')
   resumePolling(){
     void this.feed.refresh()
     if(this.user()){

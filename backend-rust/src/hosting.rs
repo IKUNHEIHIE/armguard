@@ -521,6 +521,7 @@ pub async fn services(
 
 mod site_copies;
 pub(crate) use site_copies::{backup_site, copies, copy_header, copy_path};
+pub(crate) use site_copies::start_site_backup;
 
 // Only whitelisted operation names belong in audit records, never credentials or caller-supplied labels.
 pub fn xray_label(action: &str) -> &str {

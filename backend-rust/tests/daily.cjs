@@ -7,7 +7,7 @@ const {chromium}=require('playwright-core'),assert=require('node:assert/strict')
  const errors=[],pages=[]
  p.on('pageerror',e=>errors.push(e.message))
  const click=name=>p.getByRole('button',{name,exact:true}).click()
- let trash=0,fragment=0,pluginReads=0,job,individualReads=0
+ let trash=0,fragment=0,pluginReads=0,job,individualReads=0,disconnected=false
  await p.route('**/*',async route=>{
   const req=route.request(),url=new URL(req.url()),key=url.pathname
   if(url.hostname!=='127.0.0.1')return route.abort()
@@ -15,8 +15,15 @@ const {chromium}=require('playwright-core'),assert=require('node:assert/strict')
   let data={}
   if(key.endsWith('/login'))data={user:{username:'admin',role:'admin'},token:'fixture'}
   if(key.endsWith('/overview'))data={host:{},metrics:{timestamp:0}}
-  if(key.endsWith('/tasks'))data={list:job?[job]:[]}
-  if(key.includes('/tasks/'))individualReads++
+  if(key.endsWith('/tasks')){
+    if(disconnected)return route.fulfill({status:503,json:{code:503,message:'任务服务重启'}})
+    data={list:job?[job]:[]}
+  }
+  if(key.endsWith('/tasks/18/retry')){
+    assert.equal(req.method(),'POST')
+    job={task_id:20,kind:'site_backup',stage:'running',detail:'example.org',created_at:2}
+    data={task_id:20}
+  }else if(key.includes('/tasks/'))individualReads++
   if(key.endsWith('/websites'))data=req.method()==='GET'
     ?{nginx:true,list:[{domain:'example.org',enabled:true,revision:'one'}]}
     :{html:'test',revision:'one'}
@@ -123,7 +130,19 @@ const {chromium}=require('playwright-core'),assert=require('node:assert/strict')
  await p.getByRole('menuitem',{name:'检查插件更新'}).click()
  await click('确认')
  await p.getByText(/正在更新管理插件/).waitFor()
+ disconnected=true
+ await click('任务中心')
+ await p.getByText(/正在自动重连/).waitFor()
+ for(let i=0;i<2;i++){
+   const failed=p.waitForResponse(r=>r.url().endsWith('/tasks')&&r.status()===503)
+   await p.locator('mat-dialog-container').getByRole('button',{name:'刷新'}).click()
+   await failed
+ }
+ disconnected=false
  job={...job,stage:'done',detail:'管理插件已更新至 1.3.0',finished_at:2}
+ await p.evaluate(()=>window.dispatchEvent(new Event('online')))
+ await p.locator('mat-dialog-container').getByText('管理插件已更新至 1.3.0').waitFor()
+ await click('关闭')
  await p.locator('ag-xray').getByText(/管理插件已更新至 1.3.0/).waitFor()
  await p.getByRole('button',{name:/管理插件/}).click()
  await p.getByText('当前插件 v1.3.0',{exact:true}).waitFor()
@@ -137,7 +156,12 @@ const {chromium}=require('playwright-core'),assert=require('node:assert/strict')
  await click('应用商店')
  await click('任务中心')
  await p.locator('mat-dialog-container').getByText('网站备份').waitFor()
- job={...job,stage:'done',detail:'example.org 已完成备份',finished_at:2}
+ job={...job,stage:'failed',detail:'example.org · 空间不足',finished_at:2,retryable:true}
+ await p.locator('mat-dialog-container').getByRole('button',{name:'刷新'}).click()
+ await click('重新备份')
+ await click('确认')
+ await p.getByText('已提交新备份 #20').waitFor()
+ job={...job,stage:'done',detail:'example.org 已完成备份',finished_at:3}
  await p.locator('mat-dialog-container').getByRole('button',{name:'刷新'}).click()
  await p.getByText('example.org 已完成备份').waitFor()
  await click('关闭')

@@ -252,6 +252,7 @@ async fn main() -> error::Result<()> {
                 .layer(axum::extract::DefaultBodyLimit::max(320 * 1024)),
         )
         .route("/api/v1/tasks/{id}", get(jobs::get))
+        .route("/api/v1/tasks/{id}/retry", axum::routing::post(jobs::retry))
         .route(
             "/api/v1/settings/backup/create",
             axum::routing::post(jobs::backup),

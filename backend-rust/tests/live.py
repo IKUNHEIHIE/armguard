@@ -145,8 +145,8 @@ def identity():
 
 
 def jobs(password):
-    def backup():
-        job=check("/settings/backup/create",token,"POST")["task_id"]
+    def backup(endpoint="/settings/backup/create"):
+        job=check(endpoint,token,"POST")["task_id"]
         for _ in range(100):
             result=check(f"/tasks/{job}",token)
             if result["stage"] not in ("queued","running"):
@@ -159,10 +159,14 @@ def jobs(password):
         check("/tasks/999999",token,expected=404)
         folder=root/"backups"
         folder.write_text("simulate invalid directory")
-        assert backup()["stage"]=="failed"
+        failed=backup()
+        assert failed["stage"]=="failed" and failed["retryable"]
         folder.unlink()
-        done=backup()
+        retry=f"/tasks/{failed['task_id']}/retry"
+        done=backup(retry)
         assert done["stage"]=="done"
+        check(retry,token,"POST",expected=409)
+        assert not check(f"/tasks/{failed['task_id']}",token)["retryable"]
         with sqlite3.connect(folder/done["detail"]) as copy:
             assert copy.execute("pragma integrity_check").fetchone()==("ok",)
             assert copy.execute("select count(*) from sessions").fetchone()==(0,)

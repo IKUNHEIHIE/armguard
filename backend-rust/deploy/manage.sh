@@ -239,6 +239,11 @@ import sqlite3,sys
 with sqlite3.connect(sys.argv[1]) as db:
     db.execute('PRAGMA trusted_schema=OFF')
     db.execute('DELETE FROM sessions')
+    # An online update snapshot can contain the updater's own running job.
+    # After rollback its result cannot be inferred from a later systemd unit.
+    if db.execute('PRAGMA user_version').fetchone()[0]>=2:
+        db.execute("INSERT INTO audit(username,action,target,status) SELECT owner,'host_panel_update',detail,'failed' FROM jobs WHERE kind='panel_update' AND stage='running'")
+        db.execute("UPDATE jobs SET stage='interrupted',finished_at=unixepoch(),detail=detail||' · 已回退到升级前的快照' WHERE kind='panel_update' AND stage='running'")
     if db.execute('PRAGMA user_version').fetchone()[0]>=5:
         db.execute('DELETE FROM factors WHERE pending_session IS NOT NULL')
     if db.execute('PRAGMA user_version').fetchone()[0]>=7:

@@ -33,7 +33,7 @@
     <span class="connection" [class.down]="offline()">{{offline()?'连接中断':'已连接'}}</span>
     <span class="machine" [title]="host()?.hostname||''">{{host()?.hostname}}</span>
     @if(user()?.role==='admin'){
-      <ag-task-center [api]="webApi" [jobs]="feed.rows()" [loaded]="feed.loaded()" [failed]="feed.failed()" (refresh)="feed.refresh()" (history)="showJobs()"/>
+      <ag-task-center [api]="webApi" [jobs]="feed.rows()" [loaded]="feed.loaded()" [failed]="feed.failed()" (refresh)="feed.refresh()" (history)="showJobs()" (navigate)="open($event)"/>
       <ag-notifications [inbox]="inbox()" [failed]="noticeFailed()" [api]="webApi"
         (refresh)="checkNotices(true)" (readThrough)="readNotices($event)"/>
     }

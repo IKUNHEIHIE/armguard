@@ -4,7 +4,14 @@
 
 接手时先查看[开发路线图](ROADMAP.md)。v1.2.1 已在 Ubuntu 24.04 和 Debian 13 的 AMD64、ARM64 环境验证。核对低配主机的 24 小时报告时，先检查 `sudo ag report` 中的 `complete`、`failures` 和 `process_changes`。公开证书重新签发与续期、原生数据库修复和手机软键盘仍待专项验证，详见[实测记录](backend-rust/TESTING.md#121-发布验证)。
 
-## 1.3.0-alpha.2 开发分支
+## 1.3.0-alpha.3 开发分支
+
+- `backend-rust/src/jobs/recovery.rs` 在调度器启动前处理遗留任务。只保留与计划编号、所有者及手动标记都匹配的排队任务。升级状态由 systemd 提供，恢复快照前先将历史升级记录标为中断。
+- `POST /api/v1/tasks/{id}/retry` 仅管理员可用，只支持当前同类最后一条失败或中断的面板备份和网站备份。网站备份详情的第一个字段是域名，读取后再次校验。变更详情格式时需考虑旧记录。检查原编号和插入新任务通过同一条 SQL 完成。计划重试继续使用 `/schedules`。
+- `src/schedules/artifacts.rs` 维护副本生成、重传及清理，调度与事务留在 `schedules.rs`。`src/system_files/transfer.rs` 维护分片协议。前端任务建议由 `job-help.ts` 提供，页面等待统一走 `JobFeed`。
+- [跨版本验证范围](backend-rust/TESTING.md#130-alpha3-开发验证)包括本地包升级、手动回退、启动失败后自动回退、再次升级及插件版本保留。
+
+## 1.3.0-alpha.2 插件和后台任务
 
 - 网站管理服务不再编入 Xray 业务代码。插件入口为 `src/bin/armguard-xray.rs`，按请求启动，标准输入输出使用现有 Admin / Reply JSON 协议。`--plugin-info` 输出名称、协议号、架构、版本。修改协议时保留旧插件兼容性。公共网站类型和检查在 `web_common.rs`，配置生成在 `site_render.rs`，共享路由只读解析在 `shared_443.rs`。
 - `deploy/install-plugin.sh` 负责校验、互斥、原子替换和失败撤销。面板包保留离线副本，已安装插件位于 `/opt/armguard-v1/plugins`。插件 UI 随前端发布。在线更新只查 ArmGuard 最新稳定版的同架构插件，服务端重新校验目标版本和摘要，使用 `xray_update` 任务。禁止将用户传入的路径或 URL 作为在线插件来源。

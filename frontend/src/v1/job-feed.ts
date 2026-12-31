@@ -70,18 +70,21 @@ export class JobFeed{
           this.lookingUp.add(group)
           void this.readOne(id).then(result=>{
             if(this.listeners.get(id)===group)this.notify(id,result)
-          }).catch(()=>{
-            if(this.listeners.get(id)===group)this.notify(id)
+          }).catch((err:{status?:number})=>{
+            if(this.listeners.get(id)!==group)return
+            if(err.status===404||err.status===403)this.notify(id)
+            else this.failed.set(true)
           }).finally(()=>this.lookingUp.delete(group))
         }
       }
     }catch{
       if(generation!==this.generation)return
       this.failed.set(true)
-      if(++this.failures>=3)for(const id of this.listeners.keys())this.notify(id)
+      this.failures++
     }
     if(generation!==this.generation||!this.enabled()||document.hidden)return
     const fast=this.listeners.size>0||this.watching()||this.rows().some(active)
-    this.timer=setTimeout(()=>this.refresh(),fast?4000:20000)
+    const delay=fast?4000:20000
+    this.timer=setTimeout(()=>this.refresh(),Math.min(30000,delay*2**Math.min(3,this.failures)))
   }
 }

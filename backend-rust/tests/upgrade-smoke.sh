@@ -5,7 +5,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 version=$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml)
 old=$(cat /opt/armguard-v1/VERSION)
-[[ $old == "$version" || $old == 1.2.0 || $old == 1.0.0 || $old == 1.1.0 || $old == 1.0.0-alpha.12 || $old == 1.0.0-beta.1 || $old == 1.0.0-beta.2 || $old == 1.0.0-beta.3 || $old =~ ^1\.0\.0-rc\.[1-5]$ || $old =~ ^1\.1\.0-rc\.[1-9][0-9]*$ ]]
+[[ $old == "$version" || $old == 1.3.0-alpha.2 || $old == 1.2.1 || $old == 1.2.0 || $old == 1.0.0 || $old == 1.1.0 || $old == 1.0.0-alpha.12 || $old == 1.0.0-beta.1 || $old == 1.0.0-beta.2 || $old == 1.0.0-beta.3 || $old =~ ^1\.0\.0-rc\.[1-5]$ || $old =~ ^1\.1\.0-rc\.[1-9][0-9]*$ ]]
 checks=(--upgrade)
 if [[ $old == 1.0.0-alpha.12 ]]; then checks+=(--legacy); fi
 cd release

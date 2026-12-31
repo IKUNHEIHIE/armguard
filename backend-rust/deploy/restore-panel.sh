@@ -38,6 +38,7 @@ with closing(sqlite3.connect('panel.sqlite3')) as dest:
         src.backup(staged)
         staged.execute('PRAGMA trusted_schema=OFF')
         staged.execute('DELETE FROM sessions')
+        staged.execute("UPDATE jobs SET stage='interrupted',finished_at=unixepoch(),detail=detail||' · 已恢复历史备份，请核对当前版本' WHERE kind='panel_update' AND stage='running'")
         if version>=7:staged.execute('DELETE FROM deliveries')
         if version>=5:staged.execute('DELETE FROM factors WHERE pending_session IS NOT NULL')
         if version>=8:staged.execute('UPDATE schedules SET manual=0')

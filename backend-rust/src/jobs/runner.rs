@@ -19,6 +19,20 @@ impl Task {
         F: FnOnce(i64) -> W + Send + 'static,
         W: Future<Output = std::result::Result<String, String>> + Send + 'static,
     {
+        self.start_after(db, owner, None, work).await
+    }
+
+    pub(crate) async fn start_after<F, W>(
+        self,
+        db: Db,
+        owner: String,
+        previous: Option<i64>,
+        work: F,
+    ) -> Result<i64>
+    where
+        F: FnOnce(i64) -> W + Send + 'static,
+        W: Future<Output = std::result::Result<String, String>> + Send + 'static,
+    {
         // Detach before waiting on SQLite. Dropping the HTTP response must not
         // leave a reserved slot without its worker.
         let (accepted, reply) = oneshot::channel();
@@ -29,9 +43,16 @@ impl Task {
             let description = self.label.clone();
             let id = db.run(move |c| {
                 if c.execute(
-                    "INSERT INTO jobs(kind,owner,stage,detail) VALUES(?,?,'running',?) ON CONFLICT DO NOTHING",
-                    params![kind, user, description],
+                    "INSERT INTO jobs(kind,owner,stage,detail)
+                     SELECT ?1,?2,'running',?3 WHERE ?4 IS NULL OR EXISTS(
+                       SELECT 1 FROM jobs WHERE id=?4 AND kind=?1 AND stage IN ('failed','interrupted')
+                       AND id=(SELECT MAX(id) FROM jobs WHERE kind=?1)
+                     ) ON CONFLICT DO NOTHING",
+                    params![kind, user, description,previous],
                 )? != 1 {
+                    if previous.is_some() {
+                        return Err(Error(StatusCode::CONFLICT, "已提交过新的备份，请刷新任务列表"));
+                    }
                     return Err(Error(StatusCode::CONFLICT, conflict));
                 }
                 Ok(c.last_insert_rowid())
@@ -79,23 +100,33 @@ impl Task {
         } else {
             format!("{label} · {message}")
         };
-        let saved = db
-            .run(move |c| {
-                let tx = c.transaction()?;
-                if tx.execute(
-                    "UPDATE jobs SET stage=?,detail=?,finished_at=unixepoch()
+        // Only retry the final transaction, never re-run the operation.
+        let result = std::sync::Arc::new((owner, action, target, detail));
+        for attempt in 0..3 {
+            let fields = result.clone();
+            let saved = db
+                .run(move |c| {
+                    let (owner, action, target, detail) = &*fields;
+                    let tx = c.transaction()?;
+                    if tx.execute(
+                        "UPDATE jobs SET stage=?,detail=?,finished_at=unixepoch()
                  WHERE id=? AND stage='running'",
-                    params![stage, detail, id],
-                )? == 1
-                {
-                    audit(&tx, &owner, &action, &target, status)?;
+                        params![stage, detail, id],
+                    )? == 1
+                    {
+                        audit(&tx, owner, action, target, status)?;
+                    }
+                    tx.commit()?;
+                    Ok(())
+                })
+                .await;
+            match saved {
+                Ok(()) => return,
+                Err(err) if attempt == 2 => eprintln!("job {id}: {err:?}"),
+                Err(_) => {
+                    tokio::time::sleep(std::time::Duration::from_millis(250 << attempt)).await
                 }
-                tx.commit()?;
-                Ok(())
-            })
-            .await;
-        if let Err(err) = saved {
-            eprintln!("job {id}: {err:?}");
+            }
         }
     }
 }
