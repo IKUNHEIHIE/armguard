@@ -1,8 +1,8 @@
 # ArmGuard 开发接手指南
 
-当前正式版本为 1.2.0。稳定版、预发布版和源码有不同的安装行为，按目标标签阅读对应手册。[维护约定](AGENTS.md) · [变更记录](CHANGELOG.md) · [审查记录](docs/REVIEW-1.2.md) · [实测数据](backend-rust/TESTING.md)
+当前正式版本为 [1.2.1](https://github.com/IKUNHEIHIE/armguard/releases/tag/v1.2.1)。稳定版、预发布版和源码有不同的安装行为，按目标标签阅读对应手册。[维护约定](AGENTS.md) · [变更记录](CHANGELOG.md) · [审查记录](docs/REVIEW-1.2.md) · [实测数据](backend-rust/TESTING.md)
 
-接手时先查看[开发路线图](ROADMAP.md)。v1.2.1 已完成两轮本地修复，仍需原生 systemd、真实证书、APT、手机及低配主机验证。详见[实测记录](backend-rust/TESTING.md)。后续架构调整与性能目标也在路线图中维护。
+接手时先查看[开发路线图](ROADMAP.md)。v1.2.1 已在 Ubuntu 24.04 和 Debian 13 的 AMD64、ARM64 环境验证。核对低配主机的 24 小时报告时，先检查 `sudo ag report` 中的 `complete`、`failures` 和 `process_changes`。公开证书重新签发与续期、原生数据库修复和手机软键盘仍待专项验证，详见[实测记录](backend-rust/TESTING.md#121-发布验证)。
 
 宿主机列表和回收站通过 `target` 传递 `偏移量:页大小`，旧请求只传偏移量时仍取 500 项。数据库安装步骤由 `deploy/initialize.sh` 和 `deploy/install-native.sh` 标记，任务与商店复用 `module_jobs.rs` 的提示。构建前端后，可在具备 playwright-core 和 Chromium 的环境运行 `node backend-rust/tests/daily.cjs`，用模拟接口检查文件、商店和终端交互。可通过 `CHROME_PATH` 指定浏览器。
 
@@ -83,3 +83,6 @@ cargo build --manifest-path backend-rust/Cargo.toml --release --locked
 1. 同步 `backend-rust/Cargo.toml`、`Cargo.lock`、根目录与 `frontend/` 下的 `package.json` 和 `package-lock.json`，包含锁文件根包。更新 CHANGELOG、用户手册、测试记录及 `deploy/release-notes.sh`。
 2. [.github/workflows/linux.yml](.github/workflows/linux.yml) 中普通主线推送运行一致性检查。命中路径的 PR 还会构建 Linux 包并验证 ARM64 和 AMD64。手动运行完整工作流还会检查从 1.0.0 的迁移，不发布。
 3. 发布前检查三架构包、回退与重试、安装命令及清单。经确认后推送与版本完全一致的 `v1.*` 标签才会创建 Release。带 alpha、beta、rc 后缀的标签会标记为预发布，不替换稳定版。禁止覆盖现有标签与发布资产。
+4. 正式发布后，下载 Release 的安装器、Linux 包和校验文件，核对发布资产摘要及包内清单。标签工作流会重新打包，不能直接沿用候选安装器的校验值。确认程序与实测版本一致后，再同步首页安装链接、安装器 SHA-256 和升级链接。
+
+v1.2.1 构建期间 GitHub Actions 提示 `actions/checkout@v4` 和 `actions/download-artifact@v5` 使用旧版 Node.js 运行时。后续维护工作流时核对相关 Action 版本，保留安装与回退验证。
