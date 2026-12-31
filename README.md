@@ -1,6 +1,10 @@
-# ArmGuard
+# 🌿 MintPanel · 薄荷面板
 
-为小型 Linux 服务器设计的轻量运维面板。Rust 服务内嵌 Angular Material 界面，装好就能管理文件、查看监控和打开终端。网站、数据库和 Docker 按需安装。
+**轻量、开源的 Linux 服务器管理面板，支持 ARM64 和 AMD64。**
+
+MintPanel 为个人开发者和自托管用户设计。Rust 后端内嵌 Angular Material 界面，装好就能管理文件、查看监控、打开终端。需要建站或运行应用时，再按需安装 Nginx、数据库和 Docker。
+
+原 ArmGuard 现已更名为 **MintPanel**。v1.3.0 的界面和安装包仍显示 ArmGuard，`armguard` 和 `ag` 命令照常使用，已有用户无需重装。
 
 ## 一键安装
 
