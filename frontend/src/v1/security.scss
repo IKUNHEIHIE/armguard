@@ -38,8 +38,12 @@
 .prefix{color:var(--muted);margin-right:2px;font-weight:600}
 .mini-ico{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
 
-/* 策略三栏输入 */
-.policy-fields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.policy-fields{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
+.guard.panel-card{display:block;overflow-wrap:anywhere}
+.guard summary{cursor:pointer;font-weight:600}
+.guard .list-stack{margin-top:16px}
+.guard .inline{flex-wrap:wrap}
+.guard mat-form-field{flex:1;min-width:160px}
 .toggle-box{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:12px 14px;border-radius:16px;background:var(--bg);border:1px solid var(--line)}
 .toggle-box b{display:block;font-size:13.5px;font-weight:580}
 .toggle-box small{display:block;margin-top:2px;color:var(--muted);font-size:12px}

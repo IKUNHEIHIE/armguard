@@ -143,8 +143,8 @@ pub async fn read(
         }
         let mut stmt=c.prepare("SELECT metric,threshold,active,enabled FROM limits ORDER BY rowid")?;
         let rules=stmt.query_map([],|r|Ok(json!({"metric":r.get::<_,String>(0)?,"threshold":r.get::<_,i64>(1)?,"active":r.get::<_,bool>(2)?,"enabled":r.get::<_,bool>(3)?})))?.collect::<rusqlite::Result<Vec<_>>>()?;
-        let mut stmt=c.prepare("SELECT id,at,metric,value,threshold,active,seen FROM notices ORDER BY id DESC LIMIT 50")?;
-        let events=stmt.query_map([],|r|Ok(json!({"id":r.get::<_,i64>(0)?,"at":r.get::<_,i64>(1)?,"metric":r.get::<_,String>(2)?,"value":r.get::<_,f64>(3)?,"threshold":r.get::<_,i64>(4)?,"active":r.get::<_,bool>(5)?,"seen":r.get::<_,bool>(6)?})))?.collect::<rusqlite::Result<Vec<_>>>()?;
+        let mut stmt=c.prepare("SELECT id,at,metric,value,threshold,active,seen,source_ip FROM notices ORDER BY id DESC LIMIT 50")?;
+        let events=stmt.query_map([],|r|Ok(json!({"id":r.get::<_,i64>(0)?,"at":r.get::<_,i64>(1)?,"metric":r.get::<_,String>(2)?,"value":r.get::<_,f64>(3)?,"threshold":r.get::<_,i64>(4)?,"active":r.get::<_,bool>(5)?,"seen":r.get::<_,bool>(6)?,"source_ip":r.get::<_,Option<String>>(7)?})))?.collect::<rusqlite::Result<Vec<_>>>()?;
         let pending=c.query_row("SELECT count(*) FROM deliveries",[],|r|r.get::<_,i64>(0))?;
         Ok(json!({"samples":rows,"rules":rules,"events":events,"channels":crate::notify::channels(),"pending":pending}))
     }).await?;

@@ -12,7 +12,7 @@ import {MatFormFieldModule} from '@angular/material/form-field'
 interface Policy{ttl_minutes:number;max_failures:number;lock_minutes:number;single_session:boolean}
 interface Viewer{username:string;enabled:boolean;sessions:number;locked_until:number}
 interface Device{key:string;client:string;since:number;until:number;current:boolean}
-interface Info extends Policy{totp:boolean;entry_path:string|null;devices:Device[];sessions:number;expires:number;viewers:Viewer[]}
+interface Info extends Policy{totp:boolean;entry_path:string|null;devices:Device[];sessions:number;expires:number;viewers:Viewer[];login_guard:{blocked:{ip:string;until:number}[];trusted:string[]}}
 
 @Component({
   selector:'ag-security',standalone:true,
@@ -36,6 +36,7 @@ export class Security implements OnInit{
 
   draft!:Policy
   entryDraft=''
+  trustedIp=''
   username=''
   password=''
 
@@ -57,6 +58,13 @@ export class Security implements OnInit{
   locked(v:Viewer){return v.locked_until*1000>Date.now()}
 
   ngOnInit(){void this.request()}
+
+  async trust(ip:string,enabled:boolean){
+    if(!ip.trim()||this.busy())return
+    if(enabled&&!await this.dialogs.confirm('来自 '+ip+' 的所有用户都将免于临时封禁，仍需拼图、密码和已启用的二次验证。请只添加自己控制的固定 IP。','信任此 IP？',false))return
+    await this.request({action:'trust',ip,enabled},enabled?'已添加可信 IP':'已取消信任')
+    if(enabled&&!this.error())this.trustedIp=''
+  }
 
   closeFactor(){
     this.factor.set('');this.passphrase='';this.otp='';this.shared='';this.recovery=''
@@ -141,7 +149,7 @@ export class Security implements OnInit{
   async save(){
     if(!this.changed)return
     if(!Object.values(this.draft).every(v=>typeof v==='boolean'||Number.isInteger(v))){
-      this.error.set('时间和失败次数需为整数');return
+      this.error.set('会话有效期需为整数');return
     }
     if(await this.dialogs.confirm('缩短期限会限制现有会话。启用单会话将注销该账号的其他登录，并为每位只读用户保留最近一次登录。','应用登录策略？',false))
       await this.request({action:'policy',...this.draft},'登录策略已更新')

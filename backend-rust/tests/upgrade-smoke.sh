@@ -56,7 +56,8 @@ AG_TEST_PASSWORD="$AG_TEST_PASSWORD" python3 -B ../tests/installed.py "$version"
 python3 -I - "$state/panel.sqlite3" <<'PY'
 import sqlite3, sys
 with sqlite3.connect("file:" + sys.argv[1] + "?mode=ro", uri=True) as db:
-    assert db.execute("PRAGMA user_version").fetchone() == (10,)
+    assert db.execute("PRAGMA user_version").fetchone() == (11,)
+    assert not db.execute("SELECT count(*) FROM login_sources").fetchone()[0]
     assert "retry_job" in {col[1] for col in db.execute("PRAGMA table_info(schedules)")}
-print("PASS schema 10 and schedule retry field")
+print("PASS schema 11 and schedule retry field")
 PY

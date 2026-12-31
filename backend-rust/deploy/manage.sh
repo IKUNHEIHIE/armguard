@@ -124,7 +124,7 @@ import sqlite3,sys
 c=sqlite3.connect('file:'+sys.argv[1]+'?mode=ro',uri=True)
 if c.execute('PRAGMA quick_check').fetchone()!=('ok',): sys.exit('Database check failed')
 version=c.execute('PRAGMA user_version').fetchone()[0]
-if not 1<=version<=10:sys.exit('Unsupported database schema. Check the installed version.')
+if not 1<=version<=11:sys.exit('Unsupported database schema. Check the installed version.')
 if version>=2 and c.execute("SELECT count(*) FROM jobs WHERE stage IN ('queued','running')").fetchone()[0]:sys.exit('Wait for active jobs')
 if version>=8 and c.execute('SELECT count(*) FROM schedules WHERE manual=1').fetchone()[0]:sys.exit('Wait for pending manual schedules')
 PY

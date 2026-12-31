@@ -20,6 +20,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/008_calendar.sql"),
     include_str!("../migrations/009_offsite_retries.sql"),
     include_str!("../migrations/010_native_databases.sql"),
+    include_str!("../migrations/011_login_guard.sql"),
 ];
 
 #[derive(Clone)]
@@ -64,6 +65,8 @@ impl Db {
         conn.busy_timeout(Duration::from_secs(3))?;
         conn.execute_batch("PRAGMA foreign_keys=ON; PRAGMA trusted_schema=OFF;")?;
         migrate(&mut conn, MIGRATIONS)?;
+        conn.execute_batch("CREATE TEMP TABLE login_puzzles(
+            ip TEXT PRIMARY KEY,name TEXT,id TEXT,x INTEGER,expires INTEGER)")?;
         Ok(Self {
             _lock: Arc::new(lock),
             conn: Arc::new(Mutex::new(conn)),

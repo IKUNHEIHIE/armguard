@@ -108,7 +108,7 @@
           </span>
           <div>
             <h3>登录与会话策略</h3>
-            <small>适用于所有面板账号，锁定期间已有会话仍可保持</small>
+            <small>保护自动生效，仅限制新登录，不影响已有会话和 SSH</small>
           </div>
         </div>
       </div>
@@ -119,16 +119,12 @@
           <input matInput name="ttl" type="number" min="5" max="1440" required [(ngModel)]="draft.ttl_minutes">
           <mat-hint>5 至 1440</mat-hint>
         </mat-form-field>
-        <mat-form-field appearance="outline" subscriptSizing="dynamic">
-          <mat-label>连续失败上限</mat-label>
-          <input matInput name="failures" type="number" min="3" max="10" required [(ngModel)]="draft.max_failures">
-          <mat-hint>3 至 10 次</mat-hint>
-        </mat-form-field>
-        <mat-form-field appearance="outline" subscriptSizing="dynamic">
-          <mat-label>失败锁定时长（分钟）</mat-label>
-          <input matInput name="lock" type="number" min="1" max="60" required [(ngModel)]="draft.lock_minutes">
-          <mat-hint>1 至 60</mat-hint>
-        </mat-form-field>
+      </div>
+      <div class="action-item">
+        <div><b>自动登录保护</b>
+          <small>同一 IP 连续失败 3 次需完成拼图，5 次暂停登录 15 分钟。重复触发时延长至 30、60 分钟。成功登录后清零。</small>
+        </div>
+        <span class="pill on">已开启</span>
       </div>
 
       <div class="toggle-box">
@@ -148,6 +144,31 @@
       </div>
     </form>
   </section>
+
+  @if(settings.login_guard;as guard){
+    <details class="panel-card devices-card guard">
+      <summary>登录来源管理 · {{guard.blocked.length}} 个受限 IP · {{guard.trusted.length}} 个可信 IP</summary>
+      <div class="list-stack">
+        @for(item of guard.blocked;track item.ip){
+          <div class="row-item">
+            <div class="row-meta"><b>{{item.ip}}</b><small>自动解除时间 {{item.until*1000|date:'MM-dd HH:mm:ss'}}</small></div>
+            <button matButton="outlined" [disabled]="busy()" (click)="request({action:'unban',ip:item.ip},'已解除登录限制')">解除封禁</button>
+          </div>
+        }@empty{<small>当前没有受限的登录来源。</small>}
+        <b>可信 IP</b>
+        <small>仅免除 IP 临时封禁，仍会检查拼图、密码和动态码。共享网络不建议添加。</small>
+        @for(ip of guard.trusted;track ip){
+          <div class="row-item"><span class="mono">{{ip}}</span><button matButton="text" [disabled]="busy()" (click)="trust(ip,false)">移除</button></div>
+        }
+        <form class="inline" (ngSubmit)="trust(trustedIp.trim(),true)">
+          <mat-form-field appearance="outline" subscriptSizing="dynamic">
+            <mat-label>IPv4 或 IPv6 地址</mat-label><input matInput name="trustedIp" [(ngModel)]="trustedIp" maxlength="45" autocomplete="off">
+          </mat-form-field>
+          <button matButton="outlined" [disabled]="busy()||!trustedIp.trim()">添加可信 IP</button>
+        </form>
+      </div>
+    </details>
+  }
 
   <!-- 次功能区：左 2FA 与会话快捷操作 / 右 只读账号 -->
   <section class="card-grid">
@@ -206,12 +227,12 @@
                 <span class="avatar">{{v.username.slice(0,1).toUpperCase()}}</span>
                 <div class="row-meta">
                   <b>{{v.username}}</b>
-                  <small>{{v.sessions}} 个有效会话@if(locked(v)){ · 解锁 {{v.locked_until*1000|date:'HH:mm:ss'}}}</small>
+                  <small>{{v.sessions}} 个有效会话@if(locked(v)){ · {{v.locked_until*1000|date:'HH:mm:ss'}} 前需拼图}</small>
                 </div>
               </div>
               <div class="inline">
                 <span class="pill" [class.on]="v.enabled&&!locked(v)" [class.warn]="!v.enabled||locked(v)">
-                  {{!v.enabled?'已停用':locked(v)?'已锁定':'已启用'}}
+                  {{!v.enabled?'已停用':locked(v)?'需拼图':'已启用'}}
                 </span>
                 <button matButton="outlined" [disabled]="busy()" (click)="toggle(v)">{{v.enabled?'停用':'启用'}}</button>
               </div>

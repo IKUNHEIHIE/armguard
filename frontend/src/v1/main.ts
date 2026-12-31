@@ -30,6 +30,7 @@ import type { SystemInfo, RealtimeMonitorData } from './system-types'
 
 interface SetupState {initial:boolean; backup:boolean; vault:boolean; modules:null|{web:boolean;docker:boolean;mariadb:boolean;pgsql:boolean;running:boolean}}
 interface User { initial_password?:boolean; username: string; role: 'admin'|'readonly' }
+interface LoginPuzzle {id:string;board:string;piece:string}
 interface DocumentFile { name:string;path:string;size:number;is_dir:boolean;modified:number }
 interface Removed { id:string;path:string;modified:number }
 interface FileDialog {paths?:string[];action:'mkdir'|'move'|'copy'|'trash'|'restore'|'zip'|'extract';title:string;source:string;target:string}
@@ -87,6 +88,8 @@ class Console implements OnDestroy {
   dark=signal(localStorage.getItem('ag.theme')==='dark')
   readonly loginHost=location.host
   loginHelp=signal(false)
+  puzzle=signal<LoginPuzzle|null>(null)
+  slide=signal(0)
   capsLock=signal(false)
   private resumeGuideFor=''
   reveal=signal(false)
@@ -255,7 +258,7 @@ class Console implements OnDestroy {
     const response = await r.json().catch(()=>null)
     if(!r.ok||response?.code!==0){
       const fallback:Record<number,string>={401:'会话已过期，请重新登录',403:'当前账号没有此操作权限',413:'提交内容过大，请缩小文件或分批操作',429:'操作频繁，请稍后重试',502:'服务未响应，请检查服务状态',503:'服务暂不可用，请稍后刷新',504:'服务响应超时，请刷新核对结果'}
-      throw Object.assign(Error(response?.message||fallback[r.status]||'请求未完成，HTTP '+r.status),{status:r.status})
+      throw Object.assign(Error(response?.message||fallback[r.status]||'请求未完成，HTTP '+r.status),{status:r.status,data:response?.data})
     }
     if(method==='POST'&&(response.data?.task_id||path==='/schedules'))void this.feed.refresh()
     return response.data
@@ -266,9 +269,30 @@ class Console implements OnDestroy {
     try{await fn()}catch(e){this.error.set(e instanceof Error?e.message:'操作失败')}
     finally{this.busy.set(false)}
   }
-  login(){
+  login(refresh=false){
     this.act(async()=>{
-      const result=await this.api<{token:string,user:User}>('/auth/login','POST',{username:this.username,password:this.password,code:this.otp.trim()})
+      const puzzle=this.puzzle()
+      if(puzzle&&!refresh&&!this.slide())throw Error('请先拖动滑块完成拼图')
+      let result:{token:string,user:User}
+      try{
+        result=await this.api<typeof result>('/auth/login','POST',{
+          username:this.username,password:refresh?'':this.password,code:refresh?'':this.otp.trim(),refresh,new_form:!puzzle,
+          puzzle:puzzle&&!refresh?{id:puzzle.id,x:this.slide()}:undefined
+        })
+      }catch(e){
+        const error=e as Error&{status?:number,data?:{puzzle?:LoginPuzzle,retry_after?:number}}
+        if(error.status===401||error.data?.retry_after){
+          this.puzzle.set(error.data?.puzzle??null);this.slide.set(0)
+          if(!refresh)this.otp=''
+          if(error.data?.retry_after){
+            const until=new Date(Date.now()+error.data.retry_after*1000)
+            throw Error('此 IP 已暂停登录，请在 '+until.toLocaleTimeString()+' 后重试。')
+          }
+          if(refresh)return
+        }
+        throw e
+      }
+      this.puzzle.set(null);this.slide.set(0)
       this.otp='';this.password='';this.reveal.set(false);this.token=result.token;this.user.set(result.user)
       this.drawer.set(!this.compact())
       this.activate(pageAt(this.router.url))
@@ -332,7 +356,7 @@ class Console implements OnDestroy {
       try{
       if(last<0||localStorage.getItem('ag-notify')!=='yes'||!('Notification' in window)||Notification.permission!=='granted')return
       for(const e of events.filter(e=>!e.seen&&e.id>last&&e.id>this.seenThrough).slice(0,3))
-        new Notification('ArmGuard · '+names[e.metric],{body:e.metric.startsWith('xray_')?(e.active?'请在应用商店检查 Xray 证书':'已恢复'):(e.active?'告警':'已恢复')+' · '+e.value.toFixed(1)+'%',tag:'ag-'+e.metric})
+        new Notification('ArmGuard · '+names[e.metric],{body:e.metric==='login_ban'?'已暂停该来源登录 '+e.value+' 分钟，请查看登录安全':e.metric.startsWith('xray_')?(e.active?'请在应用商店检查 Xray 证书':'已恢复'):(e.active?'告警':'已恢复')+' · '+e.value.toFixed(1)+'%',tag:'ag-'+e.metric})
       }catch{/* Browser notifications are optional. */}
     }catch{if(request===this.noticeRequest)this.noticeFailed.set(true)}
   }

@@ -36,9 +36,9 @@ ArmGuard · 管理命令（直接运行 sudo armguard 或 sudo ag 打开交互�
   logs                        查看面板最近运行日志
   port [PORT]                 修改面板公网 HTTPS 端口
   entry [SLUG|random|off]     修改或关闭面板安全入口路径
-  reset-password              重置 admin 密码并解除登录锁定
+  reset-password              重置 admin 密码，保留来源 IP 封禁
   disable-2fa                 关闭 admin 双因素认证 (2FA)
-  unlock                      清除登录锁定限制
+  unlock                      清除所有面板账号和来源 IP 的登录限制
   disable-firewall            应急关闭系统防火墙
   init web [DOMAIN] | docker | mariadb | pgsql   单独初始化模块
   vault FILE                  接入加密存储
@@ -330,7 +330,7 @@ case ${1:-} in
         lock
         [[ -f $state/panel.sqlite3 ]] || die 'Database not found'
         as_panel "$base/armguard" unlock-login
-        echo '已清除所有账号的登录锁定限制。' ;;
+        echo '已清除面板账号和来源 IP 的登录限制。' ;;
     disable-firewall)
         disable_firewall_emergency ;;
     init|vault)
@@ -420,7 +420,7 @@ PY
             [[ $first == "$second" ]] || die '两次密码不一致'
             printf '%s\n' "$first" | as_panel "$base/armguard" reset-password
             unset first second
-            echo '密码已更新，admin 旧会话已撤销，登录锁定已清除。'
+            echo '密码已更新，admin 旧会话已撤销。若来源 IP 受限，请执行 sudo armguard unlock。'
         fi ;;
     restore)
         [[ -n ${2:-} ]] || die 'Specify the backup filename'

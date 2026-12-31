@@ -12,6 +12,7 @@ mod files;
 mod hosting;
 mod hosting_protocol;
 mod jobs;
+mod login_guard;
 mod metrics;
 mod monitor;
 mod notify;
@@ -288,7 +289,9 @@ async fn main() -> error::Result<()> {
         std::env::var("ARMGUARD_TLS_CERT").ok(),
         std::env::var("ARMGUARD_TLS_KEY").ok(),
     ) {
-        (Some(p), Some(cert), Some(key)) if !p.is_empty() && !cert.is_empty() && !key.is_empty() => {
+        (Some(p), Some(cert), Some(key))
+            if !p.is_empty() && !cert.is_empty() && !key.is_empty() =>
+        {
             let https_port = p.parse::<u16>().map_err(error::Error::internal)?;
             Some(
                 tls::TlsListener::bind(
@@ -331,17 +334,24 @@ async fn main() -> error::Result<()> {
         let _ = shutdown_tx.send(true);
     });
 
-    let server = axum::serve(listener, app).with_graceful_shutdown(async move {
+    let server = axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<login_guard::Peer>(),
+    )
+    .with_graceful_shutdown(async move {
         let _ = shutdown_rx.wait_for(|v| *v).await;
     });
     let https_server = async move {
         match https_listener {
             Some(tls) => {
-                axum::serve(tls, https_app)
-                    .with_graceful_shutdown(async move {
-                        let _ = shutdown_https_rx.wait_for(|v| *v).await;
-                    })
-                    .await
+                axum::serve(
+                    tls,
+                    https_app.into_make_service_with_connect_info::<login_guard::Peer>(),
+                )
+                .with_graceful_shutdown(async move {
+                    let _ = shutdown_https_rx.wait_for(|v| *v).await;
+                })
+                .await
             }
             None => std::future::pending().await,
         }

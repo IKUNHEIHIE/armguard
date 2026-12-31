@@ -36,6 +36,8 @@ dependencies = [
  "argon2",
  "axum",
  "base64",
+ "crc32fast",
+ "flate2",
  "futures-util",
  "portable-pty",
  "rand_core 0.6.4",

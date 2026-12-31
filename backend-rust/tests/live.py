@@ -123,9 +123,20 @@ def identity():
         with sqlite3.connect(root/"panel.sqlite3") as con:
             con.execute("update sessions set expires_at=0")
         check("/auth/user-info",token,expected=401)
-        for _ in range(5):
-            login("incorrect","viewer",401)
+        admin=login(new)["token"]
+        for _ in range(2):
+            assert login("incorrect","viewer",401) is None
+        puzzle=login("incorrect","viewer",401)["puzzle"]
+        assert set(puzzle)=={"id","board","piece"}
+        assert all(puzzle[k].startswith("data:image/png;base64,") for k in ("board","piece"))
+        assert login(viewer["password"],"viewer",401)["puzzle"]["id"]!=puzzle["id"]
+        assert login("incorrect","viewer",429)["retry_after"]==900
         login(viewer["password"],"viewer",429)
+        login(new,status=429)
+        assert check("/monitor",admin)["events"][0]["metric"]=="login_ban"
+        assert check("/security",admin)["login_guard"]["blocked"][0]["ip"]=="127.0.0.1"
+        check("/security",admin,"POST",dict(action="unban",ip="127.0.0.1"))
+        assert not check("/security",admin)["login_guard"]["blocked"]
         admin=login(new)["token"]
         with concurrent.futures.ThreadPoolExecutor(8) as pool:
             assert all(pool.map(lambda _:check("/system/monitor/realtime",admin),range(100)))

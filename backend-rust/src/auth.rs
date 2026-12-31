@@ -1,13 +1,14 @@
 use crate::{
     db::{audit, Db},
     error::{ok, Api, Error, Result},
+    login_guard::{self, Peer},
 };
 use argon2::{password_hash::SaltString, Argon2, PasswordHash, PasswordHasher, PasswordVerifier};
 use axum::{
-    extract::{Request, State},
+    extract::{ConnectInfo, Request, State},
     http::{header, StatusCode as S},
     middleware::Next,
-    response::Response,
+    response::{IntoResponse, Response},
     Extension, Json,
 };
 use rand_core::{OsRng, RngCore};
@@ -139,6 +140,7 @@ pub fn unlock_login(root: &std::path::Path) -> Result<()> {
     c.execute_batch("PRAGMA trusted_schema=OFF;")?;
     let tx = c.transaction()?;
     tx.execute("UPDATE users SET failures=0,locked_until=0", [])?;
+    tx.execute("DELETE FROM login_sources", [])?;
     audit(&tx, "root", "login_unlock", "all", "success")?;
     tx.commit()?;
     Ok(())
@@ -204,13 +206,19 @@ pub struct Credentials {
     password: String,
     #[serde(default)]
     code: String,
+    puzzle: Option<login_guard::Answer>,
+    #[serde(default)]
+    refresh: bool,
+    #[serde(default)]
+    new_form: bool,
 }
 
 pub async fn login(
     State(db): State<Db>,
+    ConnectInfo(peer): ConnectInfo<Peer>,
     headers: axum::http::HeaderMap,
     Json(input): Json<Credentials>,
-) -> Api {
+) -> Result<Response> {
     if input.code.len() > 64 || input.username.len() > 64 || input.password.len() > 256 {
         return Err(LOGIN_ERROR);
     }
@@ -220,13 +228,49 @@ pub async fn login(
         .map_err(|_| Error(S::TOO_MANY_REQUESTS, "请稍后重试"))?;
     let name = input.username;
     let lookup = name.clone();
-    let (id,h,role,locked)=db.run(move|c|{
-        Ok(c.query_row("SELECT id,password_hash,role,locked_until>unixepoch() FROM users WHERE username=? AND enabled=1",
-            [lookup],|r|Ok((r.get::<_,i64>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?,r.get::<_,bool>(3)?))).optional()?)
-    }).await?.ok_or(LOGIN_ERROR)?;
-    if locked {
-        return Err(LOCKED);
-    }
+    let ip = peer.source(&headers);
+    let source = ip.clone();
+    let account = db
+        .run(move |c| {
+            let tx = c.transaction()?;
+            // A fresh browser form has no prior puzzle after a reload. Offer one
+            // without charging another failure; credentials still cannot pass.
+            let request_puzzle = input.refresh || (input.new_form && input.puzzle.is_none());
+            if let Some(denied) =
+                login_guard::check(&tx, &source, &lookup, input.puzzle, request_puzzle)?
+            {
+                tx.commit()?;
+                return Ok(Err(denied));
+            }
+            if input.refresh {
+                return Ok(Err(login_guard::Denial::Credentials));
+            }
+            let account = tx
+                .query_row(
+                    "SELECT id,password_hash,role FROM users WHERE username=? AND enabled=1",
+                    [&lookup],
+                    |r| {
+                        Ok((
+                            r.get::<_, i64>(0)?,
+                            r.get::<_, String>(1)?,
+                            r.get::<_, String>(2)?,
+                        ))
+                    },
+                )
+                .optional()?;
+            if let Some(account) = account {
+                tx.commit()?;
+                return Ok(Ok(account));
+            }
+            let denied = login_guard::failed(&tx, &source, &lookup, None)?;
+            tx.commit()?;
+            Ok(Err(denied))
+        })
+        .await?;
+    let (id, h, role) = match account {
+        Ok(account) => account,
+        Err(denied) => return Ok(denied.into_response()),
+    };
     let (verified, h, _permit) =
         tokio::task::spawn_blocking(move || valid(&h, &input.password).map(|v| (v, h, permit)))
             .await
@@ -254,35 +298,44 @@ pub async fn login(
         .unwrap_or("其他设备");
     let client = format!("{browser} / {device}");
     let root = db.root.clone();
-    let (ttl,totp)=db.run(move|c|{
+    let outcome=db.run(move|c|{
         let tx=c.transaction()?;
         let (ttl,failures,lock,single)=tx.query_row("SELECT ttl_minutes*60,max_failures-1,lock_minutes*60,single_session FROM security_policy WHERE singleton=1",[],|r|Ok((r.get::<_,i64>(0)?,r.get::<_,i64>(1)?,r.get::<_,i64>(2)?,r.get::<_,bool>(3)?)))?;
         let active=has_factor(&tx,id)?;
         let accepted=verified && (!active || check_factor(&tx,id,&input.code,true)?);
         if !accepted {
+            // A distributed burst requires a puzzle on other IPs, not a hard
+            // account lock that would prevent the owner from signing in.
             tx.execute("UPDATE users SET failures=CASE WHEN failures>=?1 THEN 0 ELSE failures+1 END,
-                locked_until=CASE WHEN failures>=?1 THEN unixepoch()+?2 ELSE 0 END WHERE id=?3",params![failures,lock,id])?;
-            audit(&tx,&user.name,"login","","failed")?;
+                locked_until=CASE WHEN failures>=?1 THEN unixepoch()+?2 ELSE locked_until END WHERE id=?3",params![failures,lock,id])?;
+            audit(&tx,&user.name,"login",&ip,"failed")?;
+            let denied=login_guard::failed(&tx,&ip,&user.name,None)?;
             tx.commit()?;
-            return Err(LOGIN_ERROR);
+            return Ok(Err(denied));
         }
         if tx.execute("UPDATE users SET failures=0,locked_until=0 WHERE id=? AND password_hash=? AND enabled=1",params![id,h])? !=1 {return Err(LOGIN_ERROR);}
         tx.execute("DELETE FROM sessions WHERE expires_at<=unixepoch()",[])?;
         if single{tx.execute("DELETE FROM sessions WHERE user_id=?",[id])?;}
         tx.execute("INSERT INTO sessions(digest,user_id,expires_at,client,created_at) VALUES(?,?,unixepoch()+?,?,unixepoch())",params![user.digest,id,ttl,client])?;
-        audit(&tx,&user.name,"login","","success")?;
+        tx.execute("DELETE FROM login_sources WHERE ip=?",[&ip])?;
+        tx.execute("DELETE FROM login_puzzles WHERE ip=?",[&ip])?;
+        audit(&tx,&user.name,"login",&ip,"success")?;
         let enabled=has_factor(&tx,id)?;
         tx.commit()?;
         if user.name == "admin" && user.role == "admin" {
             hide_initial(&root)?;
         }
-        Ok((ttl,enabled))
+        Ok(Ok((ttl,enabled)))
     }).await?;
+    let (ttl, totp) = match outcome {
+        Ok(session) => session,
+        Err(denied) => return Ok(denied.into_response()),
+    };
     public["totp_enabled"] = json!(totp);
     if public["role"] == "admin" {
         public["initial_password"] = json!(needs_password_change(&db.root));
     }
-    ok(json!({"token":token,"expires_in":ttl,"user":public}))
+    Ok(ok(json!({"token":token,"expires_in":ttl,"user":public}))?.into_response())
 }
 
 pub async fn require_user(
@@ -444,6 +497,13 @@ pub enum SecurityChange {
         single_session: bool,
     },
     Revoke,
+    Unban {
+        ip: String,
+    },
+    Trust {
+        ip: String,
+        enabled: bool,
+    },
     Device {
         key: String,
     },
@@ -464,6 +524,7 @@ pub async fn security(State(db): State<Db>, Extension(user): Extension<User>) ->
         })))?;
         data["totp"]=json!(has_factor(c,user.id)?);
         data["entry_path"]=json!(entry_path);
+        data["login_guard"]=login_guard::status(c)?;
         let mut devices=c.prepare("SELECT lower(hex(substr(digest,1,10))),client,created_at,expires_at,digest=? FROM sessions WHERE user_id=? AND expires_at>unixepoch() ORDER BY rowid DESC LIMIT 50")?;
         data["devices"]=json!(devices.query_map(params![user.digest,user.id],|r|Ok(json!({"key":r.get::<_,String>(0)?,"client":r.get::<_,String>(1)?,"since":r.get::<_,i64>(2)?,"until":r.get::<_,i64>(3)?,"current":r.get::<_,bool>(4)?})))?.collect::<rusqlite::Result<Vec<_>>>()?);
         data["expires"]=json!(c.query_row("SELECT expires_at FROM sessions WHERE digest=?",[user.digest],|r|r.get::<_,i64>(0)).optional()?.ok_or(UNAUTH)?);
@@ -549,6 +610,8 @@ pub async fn update_security(
         if !tx.query_row("SELECT EXISTS(SELECT 1 FROM sessions WHERE digest=? AND expires_at>unixepoch())",[&user.digest],|r|r.get::<_,bool>(0))?{return Err(UNAUTH)}
         match change{
             SecurityChange::Entry{..}=>unreachable!(),
+            SecurityChange::Unban{ip}=>login_guard::manage(&tx,&user.name,&ip,None)?,
+            SecurityChange::Trust{ip,enabled}=>login_guard::manage(&tx,&user.name,&ip,Some(enabled))?,
             SecurityChange::Policy{ttl_minutes,max_failures,lock_minutes,single_session}=>{
                 if !(5..=1440).contains(&ttl_minutes)||!(3..=10).contains(&max_failures)||!(1..=60).contains(&lock_minutes){
                     return Err(Error::invalid("安全策略参数超出范围"))

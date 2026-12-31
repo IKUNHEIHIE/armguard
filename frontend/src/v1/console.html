@@ -125,7 +125,20 @@
         <input matInput name="otp" autocomplete="one-time-code" autocapitalize="none" spellcheck="false" maxlength="32" [(ngModel)]="otp">
       </mat-form-field>
       @if(error()){<p class="alert" role="alert">{{error()}}</p>}
-      <button class="submit" matButton="filled" [disabled]="!username||!password||busy()">{{busy()?'正在登录…':'登录'}}
+      @if(puzzle();as p){
+        <div class="puzzle">
+          <div class="puzzle-head"><b>拖动滑块，将拼图对准缺口</b>
+            <button type="button" matButton="text" [disabled]="busy()" (click)="login(true)">换一张</button>
+          </div>
+          <div class="puzzle-scene">
+            <img [src]="p.board" alt="拼图背景" draggable="false">
+            <img [src]="p.piece" alt="" draggable="false" [style.left.%]="slide()*100/288">
+          </div>
+          <input #slider type="range" min="0" max="240" step="1" [value]="slide()" (input)="slide.set(slider.valueAsNumber)"
+            [disabled]="busy()" aria-label="移动拼图，可用左右方向键微调">
+        </div>
+      }
+      <button class="submit" matButton="filled" [disabled]="!username||!password||busy()||!!puzzle()&&!slide()">{{busy()?'请稍候…':'登录'}}
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"/></svg>
       </button>
       <button matButton="text" type="button" class="help-trigger" (click)="loginHelp.set(true)">首次登录或忘记密码？</button>
@@ -139,6 +152,9 @@
             <b>忘记密码</b>
             <p>管理员首次登录成功后不再显示初始密码。忘记密码时可在服务器终端重置，已启用的二次验证仍然有效。</p>
             <code>sudo armguard reset-password</code>
+            <b>登录受限</b>
+            <p>连续失败 3 次需要滑块验证，5 次会暂时限制该 IP 登录。可等待自动解除，或在服务器终端清除登录限制。</p>
+            <code>sudo armguard unlock</code>
             <div class="controls"><button type="button" matButton="filled" (click)="loginHelp.set(false)">返回登录</button></div>
           </article>
         </ng-template>
