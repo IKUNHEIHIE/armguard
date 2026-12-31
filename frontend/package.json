@@ -1,7 +1,7 @@
 {
   "name": "armguard-frontend",
   "private": true,
-  "version": "1.2.0-beta.2",
+  "version": "1.2.0",
   "scripts": {
     "ng": "ng",
     "start": "npm run dev",
