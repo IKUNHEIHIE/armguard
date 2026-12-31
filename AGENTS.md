@@ -1,4 +1,4 @@
-# ArmGuard 维护约定
+# MintPanel 维护约定
 
 先读 [开发指南](DEVELOPMENT.md)、[变更记录](CHANGELOG.md) 和 [1.2 审查记录](docs/REVIEW-1.2.md)。以当前代码、安装脚本和实测结果为准，历史测试只适用于标注版本。
 

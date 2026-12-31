@@ -1,8 +1,14 @@
-# ArmGuard 开发接手指南
+# MintPanel 开发接手指南
 
-当前正式版本为 [1.3.0](https://github.com/IKUNHEIHIE/armguard/releases/tag/v1.3.0)。稳定版、预发布版和源码有不同的安装行为，按目标标签阅读对应手册。[维护约定](AGENTS.md) · [变更记录](CHANGELOG.md) · [审查记录](docs/REVIEW-1.2.md) · [实测数据](backend-rust/TESTING.md)
+当前正式版本为 [1.3.0](https://github.com/IKUNHEIHIE/MintPanel/releases/tag/v1.3.0)。稳定版、预发布版和源码有不同的安装行为，按目标标签阅读对应手册。[维护约定](AGENTS.md) · [变更记录](CHANGELOG.md) · [审查记录](docs/REVIEW-1.2.md) · [实测数据](backend-rust/TESTING.md)
 
 接手时先查看[开发路线图](ROADMAP.md)和[1.3.0 发布验证](backend-rust/TESTING.md#130-发布验证)。共享 443、证书续期和 GitHub 插件更新已在隔离环境验证。低配 ARM64 真机的 24 小时观测由维护者独立进行，核对报告时查看 `complete`、`failures` 和 `process_changes`。
+
+## 1.4 品牌兼容
+
+- 仓库为 `IKUNHEIHIE/MintPanel`。旧克隆可运行 `git remote set-url origin https://github.com/IKUNHEIHIE/MintPanel.git`。请勿复用旧仓库名，历史安装器仍从旧地址下载。1.3.0 的版本检查只接受旧仓库的标签跳转，首次升级需使用发布页给出的 CLI 命令。
+- 运行时和安装协议沿用 `armguard-v1` 服务与目录、`ARMGUARD_*`、插件标识、配置托管标记、存档目录和资产文件名前缀。1.3.0 安装器使用该目录名定位解压后的包。不要批量替换这些标识。面板与插件更新地址见 `src/release_info.rs` 和 `deploy/install-plugin.sh`。
+- 新旧命令指向同一个 `control.sh`。升级预检接受两种服务描述，启动成功后才添加新命令。修改安装、卸载和回退流程时同时核对这三个入口。Logo 复用 `frontend/src/v1/favicon.svg`，主题变量在 `styles.scss`，浏览器保留 `ag.theme`。
 
 ## 1.3.0 升级与插件回归
 
@@ -22,7 +28,7 @@
 ## 1.3.0-alpha.2 插件和后台任务
 
 - 网站管理服务不再编入 Xray 业务代码。插件入口为 `src/bin/armguard-xray.rs`，按请求启动，标准输入输出使用现有 Admin / Reply JSON 协议。`--plugin-info` 输出名称、协议号、架构、版本。修改协议时保留旧插件兼容性。公共网站类型和检查在 `web_common.rs`，配置生成在 `site_render.rs`，共享路由只读解析在 `shared_443.rs`。
-- `deploy/install-plugin.sh` 负责校验、互斥、原子替换和失败撤销。面板包保留离线副本，已安装插件位于 `/opt/armguard-v1/plugins`。插件 UI 随前端发布。在线更新只查 ArmGuard 最新稳定版的同架构插件，服务端重新校验目标版本和摘要，使用 `xray_update` 任务。禁止将用户传入的路径或 URL 作为在线插件来源。
+- `deploy/install-plugin.sh` 负责校验、互斥、原子替换和失败撤销。面板包保留离线副本，已安装插件位于 `/opt/armguard-v1/plugins`。插件 UI 随前端发布。在线更新只查 MintPanel 最新稳定版的同架构插件，服务端重新校验目标版本和摘要，使用 `xray_update` 任务。禁止将用户传入的路径或 URL 作为在线插件来源。
 - 更新服务将任务编号传递给安装器。仅当编号、运行状态、类型和目标版本都匹配时跳过该任务的空闲检查。alpha.1 的更新服务不会传递任务编号，从该开发版升级请使用命令行 `sudo ag update 文件路径 SHA256`。
 - 后台写操作优先使用 `backend-rust/src/jobs/runner.rs` 的 `Task::start`。先鉴权和校验，再按 `kind` 预留运行位置。任务详情和审计中只能保存可公开给管理员的说明，不要保存请求正文、凭据或下载地址。计划任务仍由调度器原子维护排队、取消与重试。
 - `POST /api/v1/copies` 的备份和恢复传 `background: true` 时返回 `task_id`，省略时沿用同步响应。归档读写与旧格式兼容逻辑见 `hosting/site_copies.rs`。
@@ -95,7 +101,7 @@ cargo build --manifest-path backend-rust/Cargo.toml --release --locked
 | 系统操作 | `hosting.rs` 接受管理员请求。`armguard-admin.socket` 按需启动 `armguard-web --system`，由 `admin.rs` 分发。`firewall/nft.rs` 生成规则，`ssh_mgr/` 包含账号、日志、Fail2ban，`toolbox/` 包含 DNS、Hosts、内存、系统和软件源操作 |
 | 网站与数据 | `src/bin/armguard-web.rs` 负责网站与系统操作，`src/bin/armguard-ops.rs` 负责数据库和容器。修改协议时一起检查 `ops_protocol.rs`、`ops/` 和界面调用。保留旧引擎备份标识 |
 | 界面 | `frontend/src/v1/main.ts`、`console.html` 是入口和导航。`routes.json` 同时供前端和 Rust 构建使用。`host-security` 管理防火墙，`ssh-settings` 管理 SSH，`feedback.ts` 提供加载、错误和成功反馈 |
-| 部署 | `backend-rust/deploy/setup.sh` 校验下载包，`manage.sh` 负责安装升级回退，`control.sh` 提供 `ag` 命令。`install-data.sh` 仍由兼容初始化路径引用 |
+| 部署 | `backend-rust/deploy/setup.sh` 校验下载包，`manage.sh` 负责安装升级回退，`control.sh` 提供 `mintpanel`、`armguard` 和 `ag` 命令。`install-data.sh` 仍由兼容初始化路径引用 |
 | 状态 | 默认程序目录 `/opt/armguard-v1`，状态目录 `/var/lib/armguard-v1`，升级快照 `/var/backups/armguard-v1`。不要提交任何运行时状态 |
 
 ## 按风险验证
@@ -109,7 +115,7 @@ cargo build --manifest-path backend-rust/Cargo.toml --release --locked
 ## 构建与发布
 
 1. 同步 `backend-rust/Cargo.toml`、`Cargo.lock`、根目录与 `frontend/` 下的 `package.json` 和 `package-lock.json`，包含锁文件根包。更新 CHANGELOG、用户手册、测试记录及 `deploy/release-notes.sh`。
-2. [.github/workflows/linux.yml](.github/workflows/linux.yml) 中普通主线推送运行一致性检查。命中路径的 PR 还会构建 Linux 包并验证 ARM64 和 AMD64。手动运行完整工作流还会检查从 1.0.0 的迁移，不发布。
+2. [.github/workflows/linux.yml](.github/workflows/linux.yml) 中普通主线推送运行一致性检查。命中路径的 PR 还会构建 Linux 包并验证 ARM64 和 AMD64。手动运行完整工作流还会检查从 1.0.0 和 1.3.0 的迁移，不发布。
 3. 发布前检查三架构包、回退与重试、安装命令及清单。经确认后推送与版本完全一致的 `v1.*` 标签才会创建 Release。带 alpha、beta、rc 后缀的标签会标记为预发布，不替换稳定版。禁止覆盖现有标签与发布资产。
 4. 正式发布后，下载 Release 的安装器、Linux 包和校验文件，核对发布资产摘要及包内清单。标签工作流会重新打包，不能直接沿用候选安装器的校验值。确认程序与实测版本一致后，再同步首页安装链接、安装器 SHA-256 和升级链接。
 

@@ -1,5 +1,12 @@
 # 版本记录
 
+## 1.4.0-alpha.1 · 开发中
+
+- 登录页、导航、设置、通知和安装提示统一使用 MintPanel（薄荷面板）。新增薄荷叶标志、浅色和深色薄荷绿主题，保留用户的主题偏好。
+- 新增 `sudo mintpanel` 和 `mintpanel --version`。保留 `armguard`、`ag`、原服务、账号、证书、插件路径及数据库版本 11。
+- GitHub 仓库更名为 [IKUNHEIHIE/MintPanel](https://github.com/IKUNHEIHIE/MintPanel)。旧版若无法在线检查更新，请按[升级与回退](backend-rust/GUIDE.md#升级与回退)使用目标发行版的命令行升级步骤。
+- 发布流程增加从正式版 1.3.0 升级及启动失败后恢复的验证。
+
 ## 项目更名
 
 ArmGuard 更名为 MintPanel（薄荷面板）。本次更新了 GitHub 项目介绍和用户手册，v1.3.0 的安装、升级和管理命令保持不变。
@@ -110,5 +117,5 @@ APT 原生 MariaDB、PostgreSQL、内存与常用参数、配置恢复和同系�
 
 ## 已发布稳定版
 
-- [v1.1.0](https://github.com/IKUNHEIHIE/armguard/releases/tag/v1.1.0) · 基础应用设置、任务跟踪、面板管理和 1.0 升级兼容。
-- [v1.0.0](https://github.com/IKUNHEIHIE/armguard/releases/tag/v1.0.0) · Rust 核心与 Angular Material 面板首次正式发布。
+- [v1.1.0](https://github.com/IKUNHEIHIE/MintPanel/releases/tag/v1.1.0) · 基础应用设置、任务跟踪、面板管理和 1.0 升级兼容。
+- [v1.0.0](https://github.com/IKUNHEIHIE/MintPanel/releases/tag/v1.0.0) · Rust 核心与 Angular Material 面板首次正式发布。

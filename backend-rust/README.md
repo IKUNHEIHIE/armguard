@@ -1,8 +1,8 @@
-# ArmGuard 1.3 部署与维护
+# MintPanel 1.4 部署与维护
 
 [安装与登录](GUIDE.md#首次登录) · [安全设置](GUIDE.md#主机安全与系统工具) · [升级与回退](GUIDE.md#升级与回退) · [验证记录](TESTING.md)
 
-全新安装结束时会显示完整 HTTPS 地址、用户名和初始密码。请先保存密码并核对自签证书指纹。管理员首次成功登录后，`sudo ag info` 仍可查看地址，初始密码明文已删除。旧安装升级保留当前访问方式。18089、18090、18091 分别供本机 HTTP、可选预览和终端使用，请勿对公网开放。
+全新安装结束时会显示完整 HTTPS 地址、用户名和初始密码。请先保存密码并核对自签证书指纹。管理员首次成功登录后，`sudo mintpanel info` 仍可查看地址，初始密码明文已删除。旧安装升级保留当前访问方式。18089、18090、18091 分别供本机 HTTP、可选预览和终端使用，请勿对公网开放。
 
 ## 使用指南
 
@@ -14,10 +14,10 @@
 
 | 命令 | 效果 |
 | --- | --- |
-| `armguard init web` | 可选用 `armguard init web panel.example.org` 在首次初始化时指定受保护的面板域名。安装 Nginx、Certbot 和网站服务，启动 HTTP，保留已有网站策略。不会解析 DNS 或自动签发证书，首次申请时可确认条款并无邮箱注册 Certbot 账户 |
-| `armguard init docker` | 启用 Docker、Compose、管理服务与容器清单采集。已有第三方 Docker 缺少 Compose 时，先从同一渠道安装 Compose v2 |
-| `armguard init mariadb` | 默认推荐，通过 APT 安装 MariaDB 服务和客户端，使用本机 3306 端口 |
-| `armguard init pgsql` | 通过 APT 安装 PostgreSQL 16 或以上版本及客户端，使用本机 5432 端口 |
+| `mintpanel init web` | 可选用 `mintpanel init web panel.example.org` 在首次初始化时指定受保护的面板域名。安装 Nginx、Certbot 和网站服务，启动 HTTP，保留已有网站策略。不会解析 DNS 或自动签发证书，首次申请时可确认条款并无邮箱注册 Certbot 账户 |
+| `mintpanel init docker` | 启用 Docker、Compose、管理服务与容器清单采集。已有第三方 Docker 缺少 Compose 时，先从同一渠道安装 Compose v2 |
+| `mintpanel init mariadb` | 默认推荐，通过 APT 安装 MariaDB 服务和客户端，使用本机 3306 端口 |
+| `mintpanel init pgsql` | 通过 APT 安装 PostgreSQL 16 或以上版本及客户端，使用本机 5432 端口 |
 
 两种引擎都可以单独安装，SQLite 开箱可用。已有系统数据库不会自动接管。旧数据库容器保留原数据和备份标识，商店仅维护原生引擎。面板回退不会移除已安装的软件包和数据卷。详见[数据库安装与升级](GUIDE.md#数据库安装与升级)。
 
@@ -38,14 +38,14 @@
 ### 跨服务器恢复
 
 1. 在两端分别准备可信的 rclone 配置，权限为 0600，使用同一加密密码、路径、命名设置和存储服务。只保留一个 S3 或 WebDAV 连接和一个名为 vault 的 crypt 连接。WebDAV 使用 HTTPS，vendor 设为 other，crypt 的 remote 例为 `storage:armguard`。请离线备份密钥。
-2. 两端运行 `armguard vault /root/armguard-rclone.conf`。脚本按需安装 rclone 并检查存储，需允许在指定前缀下创建目录。仅在服务器配置密钥。
+2. 两端运行 `mintpanel vault /root/armguard-rclone.conf`。脚本按需安装 rclone 并检查存储，需允许在指定前缀下创建目录。仅在服务器配置密钥。
 3. 在源端「任务 → 备份与计划」中选择本地版本，点击「上传异地」。等待完整回读验证，数据库异步任务可在「任务」跟踪。目标端进入「任务 → 备份与计划 → 异地版本」。存储端的目录缓存可能延迟显示，请等待后刷新。
-4. 网站可恢复到未占用域名，默认停用。核对内容、端口和 TLS 后手动启用。数据库迁入同引擎新库，应用账号和权限单独配置。面板快照仅取回本地，使用 `armguard restore 文件名` 手动恢复，容器数据卷仍需单独迁移。
+4. 网站可恢复到未占用域名，默认停用。核对内容、端口和 TLS 后手动启用。数据库迁入同引擎新库，应用账号和权限单独配置。面板快照仅取回本地，使用 `mintpanel restore 文件名` 手动恢复，容器数据卷仍需单独迁移。
 5. 旧的 Nginx 反向代理可对 `/api/v1/vault` 路径设置 `proxy_read_timeout 275s`，参见 deploy/panel.nginx.conf。仅迁入可信备份。
 
 ## 低配置主机观测
 
-`armguard observe 24` 启动限时任务，每分钟采集主程序 RSS 和 CPU，检查本机健康接口。可指定 1 至 168 小时。`armguard report` 查看最近一次结果。观察不会触发高频采样，结束后仅保留一份 JSON 摘要。报告的进程变化次数包含计划内升级。重启主机或手动停止观测会让报告保持未完成。
+`mintpanel observe 24` 启动限时任务，每分钟采集主程序 RSS 和 CPU，检查本机健康接口。可指定 1 至 168 小时。`mintpanel report` 查看最近一次结果。观察不会触发高频采样，结束后仅保留一份 JSON 摘要。报告的进程变化次数包含计划内升级。重启主机或手动停止观测会让报告保持未完成。
 
 | 字段 | 含义 |
 | --- | --- |
@@ -58,30 +58,32 @@
 
 ## 日常维护
 
-`sudo armguard` 打开命令菜单。下列命令均通过 SSH 在服务器运行。密码重置采用隐藏输入，撤销旧管理员会话并保留已启用的二次验证。
+原 ArmGuard 1.x 用户先按[升级与回退](GUIDE.md#升级与回退)完成升级。服务和目录继续使用原名称。1.4 可运行 `mintpanel --version` 查看安装版本，`armguard` 和 `ag` 继续兼容。
+
+`sudo mintpanel` 打开命令菜单。下列命令均通过 SSH 在服务器运行。密码重置采用隐藏输入，撤销旧管理员会话并保留已启用的二次验证。
 
 | 命令 | 用途 |
 | --- | --- |
-| `sudo ag info` | 仅在私有终端查看地址、入口和初始凭据 |
-| `sudo ag entry random` | 随机生成新入口，`entry off` 关闭入口路径 |
-| `sudo ag port 26443` | 修改内置 HTTPS 端口，需同步检查云安全组 |
-| `sudo ag disable-firewall` | 应急关闭面板管理的过滤规则，独立转发设置需另外核对 |
-| `sudo armguard doctor` | 显示版本、服务、依赖、资源、健康、数据库与通知配置状态 |
-| `sudo armguard status` | 查看状态，同样可用 start、stop、restart |
-| `sudo armguard reset-password` | 交互重置 admin 密码 |
-| `sudo armguard backup` | 在线备份面板 SQLite 到 backups 目录，输出文件名 |
-| `sudo armguard restore 文件名` | 停服恢复本地数据库，注销会话、暂停计划 |
-| `sudo armguard check-update 本地包或HTTPS地址 可信SHA256` | 预检目标包、快照空间、任务与数据库状态 |
-| `sudo armguard update 本地包或HTTPS地址 可信SHA256` | 验证包并升级，拒绝降级 |
-| `sudo armguard snapshots` | 查看升级前快照 |
-| `sudo armguard rollback upgrade-XXXXXXXX` | 输入快照编号二次确认后回退 |
-| `sudo armguard uninstall` | 交互卸载核心并归档程序和状态，需先停用关联辅助服务，保留账号、策略、依赖及业务数据 |
+| `sudo mintpanel info` | 仅在私有终端查看地址、入口和初始凭据 |
+| `sudo mintpanel entry random` | 随机生成新入口，`entry off` 关闭入口路径 |
+| `sudo mintpanel port 26443` | 修改内置 HTTPS 端口，需同步检查云安全组 |
+| `sudo mintpanel disable-firewall` | 应急关闭面板管理的过滤规则，独立转发设置需另外核对 |
+| `sudo mintpanel doctor` | 显示版本、服务、依赖、资源、健康、数据库与通知配置状态 |
+| `sudo mintpanel status` | 查看状态，同样可用 start、stop、restart |
+| `sudo mintpanel reset-password` | 交互重置 admin 密码 |
+| `sudo mintpanel backup` | 在线备份面板 SQLite 到 backups 目录，输出文件名 |
+| `sudo mintpanel restore 文件名` | 停服恢复本地数据库，注销会话、暂停计划 |
+| `sudo mintpanel check-update 本地包或HTTPS地址 可信SHA256` | 预检目标包、快照空间、任务与数据库状态 |
+| `sudo mintpanel update 本地包或HTTPS地址 可信SHA256` | 验证包并升级，拒绝降级 |
+| `sudo mintpanel snapshots` | 查看升级前快照 |
+| `sudo mintpanel rollback upgrade-XXXXXXXX` | 输入快照编号二次确认后回退 |
+| `sudo mintpanel uninstall` | 交互卸载核心并归档程序和状态，需先停用关联辅助服务，保留账号、策略、依赖及业务数据 |
 
 升级前检查包、活动任务和 SQLite 状态，备份状态、程序与服务单元到 `/var/backups/armguard-v1`。健康检查失败时尝试恢复。回退会把被替换的状态移至 `/var/lib/.armguard-v1-old-*`，恢复旧账号、密码和文件并注销会话。请核对旧凭据与计划。升级快照不含 Docker 数据卷、系统 Nginx 配置、证书、主机策略、异地密钥或外部数据库。请独立备份，并限制旧快照访问。SHA-256 应从独立可信渠道获得，包内清单仅检查完整性。
 
 ## 服务器通知
 
-默认不外发。按 `/opt/armguard-v1/notify.example.json` 准备 JSON 文件，只保留要使用的渠道和主机名称。用 `sudo install -m0640 -o root -g ag-panel /root/notify.json /etc/armguard-v1-notify.json` 安装。凭据留在服务器，勿上传仓库。通过 `sudo armguard notify-test webhook` 主动发送测试，可将 webhook 替换为 smtp 或 telegram。邮件默认使用隐式 TLS 465，设置 `"starttls":true` 可改用 STARTTLS，请同时指定正确端口。Webhook 仅接受 HTTPS，使用可选 Bearer token，发送包含 event、name、data 和 text 的 JSON。Telegram 需要 token 和 chat_id。
+默认不外发。按 `/opt/armguard-v1/notify.example.json` 准备 JSON 文件，只保留要使用的渠道和主机名称。用 `sudo install -m0640 -o root -g ag-panel /root/notify.json /etc/armguard-v1-notify.json` 安装。凭据留在服务器，勿上传仓库。通过 `sudo mintpanel notify-test webhook` 主动发送测试，可将 webhook 替换为 smtp 或 telegram。邮件默认使用隐式 TLS 465，设置 `"starttls":true` 可改用 STARTTLS，请同时指定正确端口。Webhook 仅接受 HTTPS，使用可选 Bearer token，发送包含 event、name、data 和 text 的 JSON。Telegram 需要 token 和 chat_id。
 
 在右上角铃铛的「通知设置」查看渠道和待发送数。资源超限、恢复以及计划备份最后一次重试失败时入队，最多 500 项。单条投递失败后间隔 30 秒、120 秒再次尝试，最终结果写入审计。移除全部配置将暂停投递，重新配置后积压事件可能发往新地址。恢复面板数据库时清空旧投递队列。
 

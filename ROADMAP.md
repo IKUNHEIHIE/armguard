@@ -1,10 +1,15 @@
-# ArmGuard 开发路线图
+# MintPanel 开发路线图
 
-当前稳定版为 **[v1.3.0](https://github.com/IKUNHEIHIE/armguard/releases/tag/v1.3.0)**。低配 ARM64 真机的 24 小时观测由维护者独立进行。已发布的变化见[变更记录](CHANGELOG.md)。
+当前稳定版为 **[v1.3.0](https://github.com/IKUNHEIHIE/MintPanel/releases/tag/v1.3.0)**。低配 ARM64 真机的 24 小时观测由维护者独立进行。已发布的变化见[变更记录](CHANGELOG.md)。
+
+## v1.4.0 · 品牌升级
+
+- 统一仓库、薄荷叶标志、明暗主题和管理命令。保留旧版的安装路径和升级协议。
+- 发布前核对 1.0.0 和 1.3.0 升级、失败恢复、独立插件与旧命令兼容性。正式发布后再替换首页安装器和校验值。
 
 ## v1.2.1 · 稳定性与使用体验
 
-[正式构建](https://github.com/IKUNHEIHIE/armguard/actions/runs/52963644473)与[双架构部署记录](backend-rust/TESTING.md#121-发布验证)分别保留自动化和真机结果。未勾选项仍需补充验证。
+[正式构建](https://github.com/IKUNHEIHIE/MintPanel/actions/runs/52963644473)与[双架构部署记录](backend-rust/TESTING.md#121-发布验证)分别保留自动化和真机结果。未勾选项仍需补充验证。
 
 ### 优先处理
 
@@ -74,7 +79,7 @@
 
 ### 正式发布
 
-[v1.2.0 正式版](https://github.com/IKUNHEIHIE/armguard/releases/tag/v1.2.0) 已发布。[自动构建和验证记录](https://github.com/IKUNHEIHIE/armguard/actions/runs/52955829046)涵盖 ARM64 和 AMD64。ARMv7 保持构建支持，尚未完成真机验证。
+[v1.2.0 正式版](https://github.com/IKUNHEIHIE/MintPanel/releases/tag/v1.2.0) 已发布。[自动构建和验证记录](https://github.com/IKUNHEIHIE/MintPanel/actions/runs/52955829046)涵盖 ARM64 和 AMD64。ARMv7 保持构建支持，尚未完成真机验证。
 
 ### 已实现 · 面板登录防暴力破解
 

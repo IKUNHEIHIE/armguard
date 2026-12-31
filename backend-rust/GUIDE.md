@@ -1,25 +1,25 @@
-# MintPanel（薄荷面板）1.3 用户手册
+# MintPanel（薄荷面板）1.4 用户手册
 
-MintPanel 原名 ArmGuard。v1.3.0 的界面、安装包和服务仍沿用旧名，请继续使用手册中的 `armguard` 和 `ag` 命令。已有安装无需迁移。
+MintPanel 原名 ArmGuard。1.4 起在服务器运行 `sudo mintpanel` 打开菜单，用 `mintpanel --version` 查看版本。原来的 `armguard` 和 `ag` 仍然可用。升级不迁移服务、账号或数据目录。
 
 [选择安装方式](#选择安装方式) · [首次登录](#首次登录) · [账户](#账户与登录安全) · [主机安全](#主机安全与系统工具) · [文件](#管理文件) · [Xray](#xray-管理) · [网站](#创建静态网站) · [数据库](#数据库安装与升级) · [备份](#计划任务和备份恢复) · [升级](#升级与回退)
 
 ## 选择安装方式
 
-本手册适用于 1.3。选择[旧版 v1.1.0](https://github.com/IKUNHEIHIE/armguard/releases/tag/v1.1.0) 的用户请按[1.1 手册](https://github.com/IKUNHEIHIE/armguard/blob/v1.1.0/backend-rust/GUIDE.md)建立 SSH 隧道。
+本手册适用于 1.4。使用稳定版 1.3.0 时请查看[对应手册](https://github.com/IKUNHEIHIE/MintPanel/blob/v1.3.0/backend-rust/GUIDE.md)。选择[旧版 v1.1.0](https://github.com/IKUNHEIHIE/MintPanel/releases/tag/v1.1.0) 的用户请按[1.1 手册](https://github.com/IKUNHEIHIE/MintPanel/blob/v1.1.0/backend-rust/GUIDE.md)建立 SSH 隧道。
 
 适用于使用 systemd 的 Debian 13、Ubuntu 24.04 及更新版本。发布包包含 ARM64、AMD64 和 ARMv7，ARMv7 尚未完成真机测试。低配主机可先用核心面板和内置 SQLite。版本验证记录见 [TESTING.md](TESTING.md)。
 
-**一键安装**　在 [Releases](https://github.com/IKUNHEIHIE/armguard/releases) 选择 v1.3.0 正式版，复制页面「一键安装」的整行命令。命令使用临时目录，先核对安装器 SHA-256，再由安装器校验并解压对应版本的 Linux 包。服务器需要 Bash、curl、可信 CA 和 root 或 sudo 权限。若没有目标版本或网络不通，请使用本地包。
+**一键安装**　在 [Releases](https://github.com/IKUNHEIHIE/MintPanel/releases) 选择已经发布的目标版本，复制页面「一键安装」的整行命令。命令使用临时目录，先核对安装器 SHA-256，再由安装器校验并解压对应版本的 Linux 包。服务器需要 Bash、curl、可信 CA 和 root 或 sudo 权限。若没有目标版本或网络不通，请使用本地包。
 
-**使用本地包**　把匹配的安装器和压缩包放在同一目录，先核验安装器的 SHA-256，再执行 `bash armguard-v1.3.0-setup.sh install`。可先用 `check` 预检，已有 1.x 时改用 `upgrade`。安装器拒绝使用校验失败的本地包。离线主机需提前备齐系统依赖。
+**使用本地包**　把匹配的安装器和压缩包放在同一目录，先核验安装器的 SHA-256，再执行 `bash armguard-vVERSION-setup.sh install`（将 VERSION 替换为实际版本号）。可先用 `check` 预检，已有 1.x 时改用 `upgrade`。安装器拒绝使用校验失败的本地包。离线主机需提前备齐系统依赖。
 
 **手动解压**　从可信渠道取得完整 Linux 压缩包，独立核对 SHA-256 后再解压，进入解压出的目录。新装和升级只选一种。以下命令在服务器上执行，普通账号会通过 sudo 提权。
 
 ```sh
 bash install.sh check
 bash install.sh install
-sudo armguard doctor
+sudo mintpanel doctor
 ```
 
 预检会检查包、架构、动态库、已有部署及快照分区空间。首装时列出待安装的依赖，缺少 ss 时将端口检查推迟到正式安装。预检不会安装依赖或停服。安装时用 APT 补齐依赖，需要能访问软件源。全新安装默认启用 HTTPS。18089 至 18091 是本机面板、可选预览和终端的内部端口，无需对外开放。
@@ -30,7 +30,7 @@ sudo armguard doctor
 
 1. 保存安装结束时显示的完整面板地址、用户名和初始密码。新装地址形如 `https://服务器IP:端口/入口路径`。未检测到公网 IP 时，将地址中的 IP 替换为服务器公网 IP，保留端口和路径。云主机需在安全组中允许自己的来源地址访问该端口。
 2. 默认使用自签名证书。在可信服务器终端执行 `sudo openssl x509 -in /var/lib/armguard-v1/tls/panel.crt -noout -fingerprint -sha256`，与浏览器显示的证书指纹核对后再继续。未访问有效入口时，直接打开根路径会返回 404。
-3. 使用 `admin` 和初始密码登录。管理员首次成功登录前可以用 `sudo armguard info` 重看初始密码。登录成功后系统删除明文文件，原密码仍可登录，请及时在「设置 → 账户」修改。终端中已经打印的内容不会自动清除，请勿分享安装日志。
+3. 使用 `admin` 和初始密码登录。管理员首次成功登录前可以用 `sudo mintpanel info` 重看初始密码。登录成功后系统删除明文文件，原密码仍可登录，请及时在「设置 → 账户」修改。终端中已经打印的内容不会自动清除，请勿分享安装日志。
 4. 在「任务 → 备份与计划 → 新建备份」保存面板设置。按需安装基础应用，建站需先安装 Nginx。应用安装在后台执行，可从任务中心追踪进度。
 
 已有安装升级保留原监听与入口配置。使用默认本机端口时，可从自己的电脑建立 SSH 隧道，保持命令运行并访问 [本机面板](http://127.0.0.1:18089)。
@@ -53,7 +53,7 @@ ssh -N -L 127.0.0.1:18089:127.0.0.1:18089 -L 127.0.0.1:18091:127.0.0.1:18091 use
 
 连续失败 5 次，暂停该 IP 的面板登录 15 分钟。24 小时内重复触发延长至 30 分钟，再次触发为 60 分钟。登录成功会清除当前来源和对应账号的失败记录。若同一账号在多个地址出现异常，其他地址可能也需完成拼图，但仍可登录。已登录的会话、SSH 和网站不受影响。
 
-管理员在右上角铃铛查看封禁通知，在「设置 → 登录安全 → 登录来源管理」查看当前受限地址、手动解封或添加可信 IP。可信 IP 仅免临时封禁，仍需完成其他验证。共用出口的设备会共用限制，请只信任自己控制的固定地址。无法进入面板时，在服务器终端执行 `sudo armguard unlock` 清除所有来源和账号的登录限制。
+管理员在右上角铃铛查看封禁通知，在「设置 → 登录安全 → 登录来源管理」查看当前受限地址、手动解封或添加可信 IP。可信 IP 仅免临时封禁，仍需完成其他验证。共用出口的设备会共用限制，请只信任自己控制的固定地址。无法进入面板时，在服务器终端执行 `sudo mintpanel unlock` 清除所有来源和账号的登录限制。
 
 公网 HTTPS 直连使用连接地址。本机 HTTP 反向代理取 `X-Forwarded-For` 最后一项，内置 Nginx 会写入客户端地址。自行配置时请让本机代理覆盖该请求头，避免直接透传外部填写的值。面板备份恢复后需重新核对可信 IP，原机的可信和封禁列表不会迁移。
 
@@ -63,7 +63,7 @@ ssh -N -L 127.0.0.1:18089:127.0.0.1:18089 -L 127.0.0.1:18091:127.0.0.1:18091 use
 - 「安全设置 → SSH 管理」可修改 SSH 端口、登录策略和账号公钥，查看登录日志及 Fail2ban 状态。更换端口时先放行新的云安全组端口，保留原 SSH 窗口和云控制台，用第二个客户端验证后再清理旧放行规则。更改认证方式前也要先确认备用登录方式可用。
 - 生成的 root 托管密钥使用 `/root/.ssh/armguard_ed25519`，已有的默认密钥保持原样。旧版生成的默认密钥需由用户自行保管。建议直接添加自己的公钥。
 - 「设置 → 系统工具」管理 DNS、Swap、时区、系统用户密码、内存盘、Hosts 和 APT 软件源。更换软件源前先确认系统版本与架构受支持。修改系统账号密码与修改面板密码相互独立。
-- 「设置 → 访问设置」管理附加 HTTPS 入口。内置端口使用 `sudo ag port 新端口` 修改。忘记路径可用 `sudo ag info` 查看，或 `sudo ag entry random` 重新生成。紧急时在服务器控制台执行 `sudo ag disable-firewall`，再核对规则和开机加载状态。
+- 「设置 → 访问设置」管理附加 HTTPS 入口。内置端口使用 `sudo mintpanel port 新端口` 修改。忘记路径可用 `sudo mintpanel info` 查看，或 `sudo mintpanel entry random` 重新生成。紧急时在服务器控制台执行 `sudo mintpanel disable-firewall`，再核对规则和开机加载状态。
 
 ## 管理文件
 
@@ -111,9 +111,9 @@ ssh -N -L 127.0.0.1:18089:127.0.0.1:18089 -L 127.0.0.1:18091:127.0.0.1:18091 use
 
 在包含此插件的版本中，用管理员账号进入「应用商店 → 扩展插件」。从 1.3.0-alpha.1 开始，点击「打开 Xray 管理」才会加载插件和检测状态。未启用时再点「安装插件」。若检测失败，可点击「重新检测」，基础应用仍可使用。支持 Linux AMD64 和 ARM64 的原生 systemd 服务。从 1.3.0-alpha.2 开始，点击安装会从面板自带的离线包安装管理插件并检测本机。旧版已启用的插件会随升级自动迁移。无需 Docker，管理插件按需运行。
 
-**管理插件**　在 Xray 管理右上角打开「管理插件 → 检查插件更新」，确认后可在任务中心查看结果。在线更新需要服务器能访问 GitHub 上的 ArmGuard 正式发布包。插件与 Xray-core 分开更新，更新管理插件会保留内核和节点。卸载前须确保没有托管实例或共享 443 配置。卸载只移除管理插件，保留已有配置和内核。
+**管理插件**　在 Xray 管理右上角打开「管理插件 → 检查插件更新」，确认后可在任务中心查看结果。在线更新需要服务器能访问 GitHub 上的 MintPanel 正式发布包。插件与 Xray-core 分开更新，更新管理插件会保留内核和节点。卸载前须确保没有托管实例或共享 443 配置。卸载只移除管理插件，保留已有配置和内核。
 
-离线维护时可用 `sudo ag plugin xray install` 安装随面板提供的版本。单独更新时，从可信发布页下载对应架构的插件文件，核对同名 `.sha256` 文件中的 64 位摘要，再运行 `sudo ag plugin xray update 文件路径 SHA256`。使用 `sudo ag plugin xray remove` 可卸载。
+离线维护时可用 `sudo mintpanel plugin xray install` 安装随面板提供的版本。单独更新时，从可信发布页下载对应架构的插件文件，核对同名 `.sha256` 文件中的 64 位摘要，再运行 `sudo mintpanel plugin xray update 文件路径 SHA256`。使用 `sudo mintpanel plugin xray remove` 可卸载。
 
 1. **已有 Xray**　多实例时默认打开已接管的服务。可在标题下方切换实例，核对服务名、内核和配置路径，点击「接管现有服务」。接管会校验当前配置，原服务保持原有运行状态。其他面板生成的配置、容器、注释或重复字段等无法安全编辑的配置，请先在原管理器中导出备份并移交管理权。不要让两个管理器同时写配置。
 2. **全新安装**　未检测到已有服务时，页面直接显示安装选项。选择 [Xray-core 官方版本](https://github.com/XTLS/Xray-core/releases)，默认隐藏预发布版本。服务器需要能访问 GitHub，下载后校验 SHA-256。新服务使用 `ag-xray` 账号，首次创建节点后才监听端口。
@@ -122,7 +122,7 @@ ssh -N -L 127.0.0.1:18089:127.0.0.1:18089 -L 127.0.0.1:18091:127.0.0.1:18091 use
 
 ### 与网站共享 443
 
-适用于 1.2.0 及以上版本。使用应用商店安装 Nginx。已安装的旧版本若缺少 Stream 模块，在服务器执行 `sudo armguard init web` 补齐依赖。共享支持同一受管实例的多个 VLESS TCP 节点，使用 TLS 或 REALITY，客户端必须发送可区分的域名 SNI。
+适用于 1.2.0 及以上版本。使用应用商店安装 Nginx。已安装的旧版本若缺少 Stream 模块，在服务器执行 `sudo mintpanel init web` 补齐依赖。共享支持同一受管实例的多个 VLESS TCP 节点，使用 TLS 或 REALITY，客户端必须发送可区分的域名 SNI。
 
 - **自动**　已有托管 Nginx 时，新建节点默认使用共享 443。先建节点再建网站时，申请证书前会检查 443。由已接管的自动模式节点占用时，面板先迁移节点，再继续申请证书。切换会短暂重启该 Xray 实例，原客户端仍连接 443。
 - **与网站共享 443**　在已有 443 节点的「更多」中一键切换，或编辑节点选择此模式。Nginx 按 SNI 分流，网站继续使用各自的证书。共享节点只在本机监听，切勿对外放行内部端口。停用或删除最后一个共享节点后，托管 HTTPS 网站恢复直接监听 443。
@@ -162,7 +162,7 @@ ssh -N -L 127.0.0.1:18089:127.0.0.1:18089 -L 127.0.0.1:18091:127.0.0.1:18091 use
 
 「设置 → 网站备份」可备份独立网站目录与配置，最多 1 GiB、10000 项。恢复时使用新主域名和独立目录，默认停用。请核对文件，按需重新绑定其他域名、启用网站并申请证书。旧工作区发布仍按原有限制处理。
 
-启用 ArmGuard 内置防火墙后，创建或启用 HTTP 网站会自动补齐 TCP 80 入站规则，申请 SSL 证书或启用 HTTPS 网站会检查 TCP 80 和 443。已有规则覆盖的端口不会重复添加。遇到整端口拒绝、仅允许指定来源或端口转发冲突时，请先到「系统防火墙」检查端口规则和端口转发。指定 IP 的拒绝规则仍然生效。
+启用 MintPanel 内置防火墙后，创建或启用 HTTP 网站会自动补齐 TCP 80 入站规则，申请 SSL 证书或启用 HTTPS 网站会检查 TCP 80 和 443。已有规则覆盖的端口不会重复添加。遇到整端口拒绝、仅允许指定来源或端口转发冲突时，请先到「系统防火墙」检查端口规则和端口转发。指定 IP 的拒绝规则仍然生效。
 
 面板不会自行启用防火墙，也不会修改云安全组、UFW 等外部规则。如果验证连接超时，请检查这些规则和所有域名的解析。多个网站和 Xray 可能共用端口，签发失败、停用或移除站点后，已添加的放行规则会保留，可在「系统防火墙 → 端口规则」中管理。
 
@@ -214,7 +214,7 @@ sudo docker compose -p ags-demo -f /var/lib/armguard-ops/ags-demo.json ps
 
 ## 数据库安装与升级
 
-1. 在「应用商店 → 基础应用」选择 **MariaDB（推荐）** 或 **PostgreSQL**，按需安装一个即可。也可以通过 SSH 执行 `sudo armguard init mariadb` 或 `sudo armguard init pgsql`。ArmGuard 使用当前系统的 APT 源和默认版本，PostgreSQL 需要 16 或更高版本。
+1. 在「应用商店 → 基础应用」选择 **MariaDB（推荐）** 或 **PostgreSQL**，按需安装一个即可。也可以通过 SSH 执行 `sudo mintpanel init mariadb` 或 `sudo mintpanel init pgsql`。MintPanel 使用当前系统的 APT 源和默认版本，PostgreSQL 需要 16 或更高版本。
 2. 在「数据库」选择刚安装的引擎，输入库名，保留「同时创建应用账号」。宿主机应用使用 `127.0.0.1` 和页面显示的端口、库名、用户名及密码连接。默认端口分别为 3306 和 5432。容器内的 `127.0.0.1` 指向容器自身。
 3. 在应用商店的「设置」查看版本、端口和服务名，可停止或重启服务。已停止的服务可从应用卡片启动。停服会中断业务连接和备份。SQLite 可直接使用，不需要安装服务。
 
@@ -269,9 +269,13 @@ sudo docker compose -p ags-demo -f /var/lib/armguard-ops/ags-demo.json ps
 
 ## 升级与回退
 
+**从 ArmGuard 1.x 升级**　更名后，旧面板和管理插件的在线检查可能提示无法读取版本。请先备份，在 [MintPanel Releases](https://github.com/IKUNHEIHIE/MintPanel/releases) 选择已发布的目标版本，用下方的旧命令升级一次。不要卸载或清空旧目录。升级后执行 `mintpanel --version` 和 `sudo mintpanel doctor`。回退到旧版后继续使用 `sudo armguard`。
+
+安装器保留 `armguard-v` 文件名前缀、`armguard-v1` 服务和原数据路径。若 `/usr/local/bin/mintpanel` 已被其他程序占用，预检会提示冲突并停止，请先核实该命令的用途。
+
 **1.3 插件兼容性**　从 1.2 升级时，已启用的 Xray 管理插件会自动迁移。面板升级和回退会保留独立安装的 Xray 管理插件。回退后请在「应用商店 → 扩展插件 → Xray 管理」检查插件版本。如需更换插件，请按[离线维护步骤](#xray-管理)单独操作。在线检查插件更新只跟踪正式发布包。
 
-在服务器终端运行 `sudo ag`，选择 7 查看健康检查和修复建议。选择 14 输入本地 Linux 安装包路径或 HTTPS 地址，以及从可信发布页取得的压缩包 SHA256，按提示输入 `UPDATE` 开始升级。选择 15 查看快照，留空退出，回退需再次确认编号。选择 16 归档并卸载核心面板，需先停用依赖服务并输入 `UNINSTALL`。旧版菜单没有这些选项时可使用下面的命令。
+在服务器终端运行 `sudo mintpanel`，选择 7 查看健康检查和修复建议。选择 14 输入本地 Linux 安装包路径或 HTTPS 地址，以及从可信发布页取得的压缩包 SHA256，按提示输入 `UPDATE` 开始升级。选择 15 查看快照，留空退出，回退需再次确认编号。选择 16 归档并卸载核心面板，需先停用依赖服务并输入 `UNINSTALL`。旧版菜单没有这些选项时可使用下面的命令。
 
 先备份并确认能取回。面板快照不包含宿主机文件、站点业务数据、外部数据库、容器卷、证书、主机策略和异地密钥。升级前暂停业务写入并等面板任务完成。0.x 不支持原地升级，保留旧环境并单独迁移业务数据。
 
@@ -281,18 +285,17 @@ sudo docker compose -p ags-demo -f /var/lib/armguard-ops/ags-demo.json ps
 sudo armguard backup
 bash install.sh check
 bash install.sh upgrade
-sudo armguard doctor
-sudo armguard snapshots
+sudo mintpanel doctor
+sudo mintpanel snapshots
 ```
 
 已有 1.x 安装时，也可用下面的命令直接检查并升级下一版本。将 FILE 和 SHA256 换成包路径与可信摘要。
 
 ```sh
-sudo armguard check-update FILE SHA256
-sudo armguard update FILE SHA256
+sudo armguard check-update FILE SHA256 && sudo armguard update FILE SHA256
 ```
 
-升级会短暂停服，快照保存在 `/var/backups/armguard-v1`。健康检查失败时安装器尝试恢复原版本。成功后刷新浏览器，核对网站、文件、数据库和计划任务。需要回退时，先保存升级后新增的数据，再用 `sudo armguard rollback upgrade-XXXXXXXX` 并按提示确认实际快照编号。回退将恢复快照时的凭据和面板状态并注销会话。已安装的系统组件和业务数据不会一起回退。
+升级会短暂停服，快照保存在 `/var/backups/armguard-v1`。健康检查失败时安装器尝试恢复原版本。成功后刷新浏览器，核对网站、文件、数据库和计划任务。需要回退时，先保存升级后新增的数据，再用 `sudo mintpanel rollback upgrade-XXXXXXXX` 并按提示确认实际快照编号。回退将恢复快照时的凭据和面板状态并注销会话。已安装的系统组件和业务数据不会一起回退。
 
 已独立更新的 Xray 管理插件会保留当前版本。回退后请在应用商店核对插件版本和服务状态。
 
@@ -300,10 +303,10 @@ sudo armguard update FILE SHA256
 
 | 现象 | 处理 |
 | --- | --- |
-| 无法连接面板 | 运行 `sudo armguard doctor`，检查完整入口路径、HTTPS 端口、云安全组或 SSH 隧道。详细日志用 `sudo journalctl -u armguard-v1 -n 60` 查看 |
-| 找不到初始密码 | 管理员首次成功登录后不再显示。忘记密码时在服务器执行 `sudo armguard reset-password`，已有二次验证继续有效 |
-| 系统管理未连接 | 确认登录管理员账户，运行 `sudo armguard doctor` 和 `sudo systemctl status armguard-admin.socket` |
+| 无法连接面板 | 运行 `sudo mintpanel doctor`，检查完整入口路径、HTTPS 端口、云安全组或 SSH 隧道。详细日志用 `sudo journalctl -u armguard-v1 -n 60` 查看 |
+| 找不到初始密码 | 管理员首次成功登录后不再显示。忘记密码时在服务器执行 `sudo mintpanel reset-password`，已有二次验证继续有效 |
+| 系统管理未连接 | 确认登录管理员账户，运行 `sudo mintpanel doctor` 和 `sudo systemctl status armguard-admin.socket` |
 | 模块安装失败 | 查看 `sudo journalctl -u armguard-init -n 60`，检查磁盘空间、软件源和网络后再试 |
-| 需要检查资源占用 | `sudo armguard observe 24` 启动 24 小时观测，`sudo armguard report` 查看主进程采样。进程变化次数包含服务重启 |
+| 需要检查资源占用 | `sudo mintpanel observe 24` 启动 24 小时观测，`sudo mintpanel report` 查看主进程采样。进程变化次数包含服务重启 |
 
 异地备份、网站和数据库恢复详见[部署指南](README.md#跨服务器恢复)。
