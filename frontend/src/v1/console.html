@@ -134,10 +134,10 @@
           <article class="login-help">
             <h2><ag-dialog-icon kind="security"/>登录帮助</h2>
             <b>首次登录</b>
-            <p>默认账号为 admin。在自己的 SSH 终端运行以下命令，查看初始密码。登录后请更换密码。</p>
-            <code>sudo cat /var/lib/armguard-v1/initial_admin_password</code>
+            <p>用户名为 admin，初始密码在安装完成时显示。首次登录前也可在服务器终端查看。</p>
+            <code>sudo armguard info</code>
             <b>忘记密码</b>
-            <p>修改密码后，初始密码文件会被删除。可在 SSH 终端重置密码，已启用的二次验证仍然有效。</p>
+            <p>管理员首次登录成功后不再显示初始密码。忘记密码时可在服务器终端重置，已启用的二次验证仍然有效。</p>
             <code>sudo armguard reset-password</code>
             <div class="controls"><button type="button" matButton="filled" (click)="loginHelp.set(false)">返回登录</button></div>
           </article>

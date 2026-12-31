@@ -19,6 +19,38 @@ use std::{fs, io::Write, os::unix::fs::OpenOptionsExt};
 use tokio::sync::Semaphore;
 
 const INITIAL: &str = "initial_admin_password";
+const PENDING: &str = "initial_password_pending";
+
+pub fn needs_password_change(root: &std::path::Path) -> bool {
+    root.join(INITIAL).is_file() || root.join(PENDING).is_file()
+}
+
+// Keep the onboarding reminder independent of the one-time plaintext copy.
+fn hide_initial(root: &std::path::Path) -> Result<()> {
+    let file = root.join(INITIAL);
+    if file.try_exists()? {
+        if !root.join(PENDING).try_exists()? {
+            fs::OpenOptions::new()
+                .create_new(true)
+                .write(true)
+                .mode(0o600)
+                .open(root.join(PENDING))?;
+        }
+        fs::remove_file(file)?;
+    }
+    Ok(())
+}
+
+fn clear_initial(root: &std::path::Path) {
+    for name in [INITIAL, PENDING] {
+        if let Err(e) = fs::remove_file(root.join(name)) {
+            if e.kind() != std::io::ErrorKind::NotFound {
+                eprintln!("initial password cleanup: {e}");
+            }
+        }
+    }
+}
+
 static KDF: Semaphore = Semaphore::const_new(1);
 const LOGIN_ERROR: Error = Error(S::UNAUTHORIZED, "账号、密码或动态码错误");
 const UNAUTH: Error = Error(S::UNAUTHORIZED, "请重新登录");
@@ -94,11 +126,7 @@ pub fn reset_admin(root: &std::path::Path) -> Result<()> {
         DELETE FROM factors WHERE pending_session IS NOT NULL AND user_id=(SELECT id FROM users WHERE username='admin');")?;
     audit(&tx, "root", "password_reset", "admin", "success")?;
     tx.commit()?;
-    if let Err(e) = fs::remove_file(root.join(INITIAL)) {
-        if e.kind() != std::io::ErrorKind::NotFound {
-            eprintln!("initial password cleanup: {e}")
-        }
-    }
+    clear_initial(root);
     Ok(())
 }
 
@@ -134,6 +162,7 @@ pub fn disable_admin_2fa(root: &std::path::Path) -> Result<bool> {
 }
 
 pub async fn bootstrap(db: &Db) -> Result<()> {
+    let root = db.root.clone();
     let file = db.root.join(INITIAL);
     db.run(move |c| {
         let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
@@ -154,6 +183,13 @@ pub async fn bootstrap(db: &Db) -> Result<()> {
                 [h],
             )?;
             audit(&tx, "admin", "bootstrap", "admin", "success")?;
+        } else if file.is_file() && tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM audit WHERE username='admin' AND action='login' AND status='success')",
+            [],
+            |r| r.get::<_, bool>(0),
+        )? {
+            // Upgrades from versions that kept the file until password change.
+            hide_initial(&root)?;
         }
         tx.execute("DELETE FROM sessions WHERE expires_at<=unixepoch()", [])?;
         tx.commit()?;
@@ -217,6 +253,7 @@ pub async fn login(
         .find(|n| agent.contains(n))
         .unwrap_or("其他设备");
     let client = format!("{browser} / {device}");
+    let root = db.root.clone();
     let (ttl,totp)=db.run(move|c|{
         let tx=c.transaction()?;
         let (ttl,failures,lock,single)=tx.query_row("SELECT ttl_minutes*60,max_failures-1,lock_minutes*60,single_session FROM security_policy WHERE singleton=1",[],|r|Ok((r.get::<_,i64>(0)?,r.get::<_,i64>(1)?,r.get::<_,i64>(2)?,r.get::<_,bool>(3)?)))?;
@@ -236,11 +273,14 @@ pub async fn login(
         audit(&tx,&user.name,"login","","success")?;
         let enabled=has_factor(&tx,id)?;
         tx.commit()?;
+        if user.name == "admin" && user.role == "admin" {
+            hide_initial(&root)?;
+        }
         Ok((ttl,enabled))
     }).await?;
     public["totp_enabled"] = json!(totp);
     if public["role"] == "admin" {
-        public["initial_password"] = json!(db.root.join(INITIAL).is_file());
+        public["initial_password"] = json!(needs_password_change(&db.root));
     }
     ok(json!({"token":token,"expires_in":ttl,"user":public}))
 }
@@ -389,11 +429,7 @@ pub async fn change_password(
     })
     .await?;
     if initial {
-        if let Err(e) = tokio::fs::remove_file(db.root.join(INITIAL)).await {
-            if e.kind() != std::io::ErrorKind::NotFound {
-                eprintln!("initial password cleanup: {e}");
-            }
-        }
+        clear_initial(&db.root);
     }
     ok(Value::Null)
 }

@@ -36,9 +36,20 @@ for bad in "$setup" "$archive"; do
     if corrupt="$bad" bash -c "$line"; then echo 'Corruption was not detected'; exit 1; fi
     [[ ! -e /opt/armguard-v1 && ! -e /var/lib/armguard-v1 ]]
 done
-bash -c "$line"
+# Never print install credentials or the private entry path to the public CI log.
+summary=$(bash -c "$line")
 unset -f curl
+state=/var/lib/armguard-v1
+password=$(<"$state/initial_admin_password")
+entry=$(<"$state/entry_path")
+[[ -n $password && -n $entry && $summary == *"面板地址：https://"*"/$entry"* ]]
+[[ $summary == *"用户名：admin"* && $summary == *"初始密码：$password"* ]]
+unset summary entry
 armguard doctor
-python3 -B ../tests/installed.py "$version" --seed-plan
-python3 -B ../tests/host-transfer.py
+python3 -B ../tests/installed.py "$version" --seed-plan --first-login
+AG_TEST_PASSWORD="$password" python3 -B ../tests/host-transfer.py
 armguard backup
+if [[ ${1:-} == --upgrade ]]; then
+    touch /root/.armguard-install-test
+    AG_TEST_PASSWORD="$password" bash ../tests/upgrade-smoke.sh
+fi

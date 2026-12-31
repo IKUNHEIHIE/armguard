@@ -4,6 +4,7 @@
 
 ## 近期入口变更
 
+- **首次登录**　`auth.rs` 在管理员成功登录后删除 `initial_admin_password`，以空文件 `initial_password_pending` 保留改密提醒。改密和命令行重置会清理两者。旧版本升级时根据管理员成功登录审计记录清理遗留明文。发布测试在同一次运行中执行 `tests/install-smoke.sh --upgrade`，只在测试进程内传递临时密码，禁止打印安装输出。
 - **设置与账户**　`frontend/src/v1/routes.json` 将 `account` 保留为「设置」的别名。`routes.ts` 使用绝对地址 `/security?tab=account` 跳转，避免丢失查询参数。`main.ts` 和 `console.html` 管理导航及改密表单，`panel-settings.ts` 管理设置分类。管理员默认打开系统工具，只读用户只显示账户。保留 `security` 和 `account` 两个入口保留字。回归用例见 `backend-rust/tests/experience.cjs`、`interface.cjs` 和 `responsive.cjs`。
 - **网站初始化**　商店首次安装 Nginx 时从浏览器主机名识别面板域名。IP 和 localhost 对应空字符串。`backend-rust/deploy/initialize.sh` 支持无域名初始化，修复安装时保留已有 `web.json`。网站服务将主域名和附加 HTTPS 入口合并去重，返回 `panels` 列表，同时保留旧客户端使用的 `panel` 和 `certificate` 字段。修改时一起检查主域名、别名和反向代理目标的冲突处理。
 

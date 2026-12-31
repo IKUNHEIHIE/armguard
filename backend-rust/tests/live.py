@@ -71,7 +71,10 @@ def identity():
         password = initial.read_text().strip()
         check("/system/info", expected=401)
         login("incorrect", status=401)
-        admin = login(password)["token"]
+        assert initial.is_file()
+        result = login(password)
+        assert not initial.exists() and result["user"]["initial_password"]
+        admin = result["token"]
         check("/auth/user-info", admin)
         assert check("/system/info", admin)["memory_total_bytes"] == int(Path("/proc/meminfo").read_text().split()[1])*1024
         viewer = dict(username="viewer",password=secrets.token_urlsafe(24))
@@ -106,7 +109,9 @@ def identity():
         assert not initial.exists()
         check("/auth/user-info",admin,expected=401)
         login(password,status=401)
-        token = login(new)["token"]
+        result = login(new)
+        assert not result["user"]["initial_password"]
+        token = result["token"]
         with sqlite3.connect(root/"panel.sqlite3") as con:
             assert con.execute("select password_hash from users where username='admin'").fetchone()[0].startswith("$argon2id$")
             assert con.execute("select count(*) from sessions").fetchone()[0] == 1

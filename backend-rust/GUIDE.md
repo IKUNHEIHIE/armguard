@@ -4,7 +4,7 @@
 
 ## 选择安装方式
 
-安装稳定版 v1.1.0 可直接复制[项目首页的一键安装命令](https://github.com/IKUNHEIHIE/armguard#一键安装)，首次登录请按[稳定版手册](https://github.com/IKUNHEIHIE/armguard/blob/v1.1.0/backend-rust/GUIDE.md)建立 SSH 隧道。
+本手册适用于 1.2。选择[稳定版 v1.1.0](https://github.com/IKUNHEIHIE/armguard/releases/tag/v1.1.0) 的用户请按[稳定版手册](https://github.com/IKUNHEIHIE/armguard/blob/v1.1.0/backend-rust/GUIDE.md)建立 SSH 隧道。
 
 适用于使用 systemd 的 Debian 13、Ubuntu 24.04 及更新版本。发布包包含 ARM64、AMD64 和 ARMv7，ARMv7 尚未完成真机测试。低配主机可先用核心面板和内置 SQLite。版本验证记录见 [TESTING.md](TESTING.md)。
 
@@ -26,9 +26,9 @@ sudo armguard doctor
 
 ## 首次登录
 
-1. 在服务器私有终端查看安装输出，或运行 `sudo armguard info`。新装地址形如 `https://服务器IP:端口/入口路径`。HTTPS 端口默认从 10000 至 60000 选择，入口默认是 8 位随机字符。云主机需在安全组中允许自己的来源地址访问该端口。
+1. 保存安装结束时显示的完整面板地址、用户名和初始密码。新装地址形如 `https://服务器IP:端口/入口路径`。未检测到公网 IP 时，将地址中的 IP 替换为服务器公网 IP，保留端口和路径。云主机需在安全组中允许自己的来源地址访问该端口。
 2. 默认使用自签名证书。在可信服务器终端执行 `sudo openssl x509 -in /var/lib/armguard-v1/tls/panel.crt -noout -fingerprint -sha256`，与浏览器显示的证书指纹核对后再继续。未访问有效入口时，直接打开根路径会返回 404。
-3. 使用 `admin` 和安装器显示的初始密码登录，打开「设置 → 账户」修改密码并重新登录。首次登录也可以在入门引导中点击「修改初始密码」。
+3. 使用 `admin` 和初始密码登录。管理员首次成功登录前可以用 `sudo armguard info` 重看初始密码。登录成功后系统删除明文文件，原密码仍可登录，请及时在「设置 → 账户」修改。终端中已经打印的内容不会自动清除，请勿分享安装日志。
 4. 在「任务 → 备份与计划 → 新建备份」保存面板设置。按需安装基础应用，建站需先安装 Nginx。应用安装在后台执行，可从任务中心追踪进度。
 
 已有安装升级保留原监听与入口配置。使用默认本机端口时，可从自己的电脑建立 SSH 隧道，保持命令运行并访问 [本机面板](http://127.0.0.1:18089)。
@@ -249,7 +249,7 @@ sudo armguard update FILE SHA256
 | 现象 | 处理 |
 | --- | --- |
 | 无法连接面板 | 运行 `sudo armguard doctor`，检查完整入口路径、HTTPS 端口、云安全组或 SSH 隧道。详细日志用 `sudo journalctl -u armguard-v1 -n 60` 查看 |
-| 找不到初始密码 | 修改密码后初始文件会移除。忘记密码时在服务器执行 `sudo armguard reset-password`，已有二次验证继续有效 |
+| 找不到初始密码 | 管理员首次成功登录后不再显示。忘记密码时在服务器执行 `sudo armguard reset-password`，已有二次验证继续有效 |
 | 系统管理未连接 | 确认登录管理员账户，运行 `sudo armguard doctor` 和 `sudo systemctl status armguard-admin.socket` |
 | 模块安装失败 | 查看 `sudo journalctl -u armguard-init -n 60`，检查磁盘空间、软件源和网络后再试 |
 | 需要检查资源占用 | `sudo armguard observe 24` 启动 24 小时观测，`sudo armguard report` 查看主进程采样。进程变化次数包含服务重启 |

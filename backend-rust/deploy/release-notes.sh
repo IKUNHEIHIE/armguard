@@ -24,6 +24,8 @@ ArmGuard 采用 Rust 后端和内嵌 Angular Material 界面，核心服务无�
 
 ### 1.2 更新
 
+- 全新安装直接显示完整面板地址、用户名和初始密码。管理员首次成功登录后删除明文，改密提醒保留到实际修改密码为止。
+- 「账户」移入「设置」。安装 Nginx 自动识别面板域名，使用 IP 时也可安装。应用商店新增可选 Xray 管理插件。
 - 应用商店提供 Nginx、MariaDB、PostgreSQL 和 Docker。原生数据库通过 APT 安装，可设置内存、调整参数并检查更新。SQLite 可直接使用。
 - 在「安全设置」管理 nftables 和 SSH。提交规则前先校验，修改 SSH 端口前检查占用和放行条件，重启后验证监听。云安全组需单独设置。
 - 在「设置 → 系统工具」管理 DNS、Swap、时区、账号、内存盘、Hosts 和 APT 源。在「任务 → 备份与计划」管理备份与恢复。
@@ -43,7 +45,7 @@ ArmGuard 采用 Rust 后端和内嵌 Angular Material 界面，核心服务无�
 (d=\$(mktemp -d) && f="\$d/setup.sh" && trap 'rm -f "\$f"; rmdir "\$d"' EXIT && curl -qfsSL --proto '=https' --proto-redir '=https' --max-time 90 '$base/$setup' -o "\$f" && echo "$installer_sha  \$f" | sha256sum -c - && bash "\$f" install)
 \`\`\`
 
-安装完成后终端将直接输出带安全入口路径的公网 HTTPS 面板地址、默认用户名、初始密码与快捷管理菜单（运行 \`sudo armguard\` 或 \`sudo ag\` 随时打开）。首次访问请先从可信服务器终端核对自签证书指纹，登录后及时修改密码。
+请保存终端显示的完整 HTTPS 地址和初始密码。首次访问请核对自签证书指纹，按需在云安全组中向自己的 IP 放行对应端口。管理员首次登录成功后，\`sudo armguard info\` 不再显示密码。登录后请到「设置 → 账户」修改密码。
 
 ### 升级已有的 ArmGuard 1.x
 

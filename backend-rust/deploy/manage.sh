@@ -439,53 +439,25 @@ if [[ $unit == armguard-v1 ]]; then
 fi
 trap - ERR
 if [[ $action == install ]]; then
-    init_pw=$(cat "$state/initial_admin_password" 2>/dev/null || true)
-    entry_suffix=''
-    if [[ -n ${entry_path:-} ]]; then entry_suffix="/$entry_path"; fi
-    echo "=================================================="
-    echo "ArmGuard $(cat "$base/VERSION") 安装完成！"
-    echo "=================================================="
+    echo
+    echo "ArmGuard $(cat "$base/VERSION") 安装完成"
     if [[ -n $https_port ]]; then
-        if [[ -n ${public_ip:-} ]]; then
-            echo "公网面板：https://$public_ip:$https_port$entry_suffix"
-        fi
-        if [[ -n ${lan_ip:-} && ${lan_ip:-} != ${public_ip:-} ]]; then
-            echo "内网面板：https://$lan_ip:$https_port$entry_suffix"
-        fi
-        if [[ -z ${public_ip:-} && -z ${lan_ip:-} ]]; then
-            echo "面板地址：https://127.0.0.1:$https_port$entry_suffix"
-        fi
+        address=${public_ip:-${lan_ip:-127.0.0.1}}
+        echo "面板地址：https://$address:$https_port${entry_path:+/$entry_path}"
     else
         echo "面板地址：http://127.0.0.1:$port"
     fi
-    echo "默认用户：admin"
-    if [[ -n $init_pw ]]; then
-        echo "默认密码：$init_pw"
+    echo "用户名：admin"
+    if [[ -s $state/initial_admin_password && ! -L $state/initial_admin_password && ! -e $state/initial_password_pending ]]; then
+        if IFS= read -r init_pw < "$state/initial_admin_password"; then
+            echo "初始密码：$init_pw"
+            unset init_pw
+            echo "请保存密码，首次登录成功后不再显示。"
+        fi
     fi
-    if [[ -n ${entry_path:-} ]]; then
-        echo "安全入口：/$entry_path（未携带安全入口访问将返回 404）"
+    if [[ -n $https_port && -z ${public_ip:-} ]]; then
+        echo "未检测到公网 IP，外网访问请将地址中的 IP 换成服务器公网 IP。"
     fi
-    echo "管理命令：sudo armguard （或 sudo ag）"
-    echo "=================================================="
-    if [[ -n $https_port ]]; then
-        echo "提示：已自动配置自签 IP HTTPS 证书，首次打开请在浏览器点击「继续前往」，登录后请及时修改密码。"
-        echo "如无法连接，请在云服务商安全组放行 TCP $https_port 端口。"
-    else
-        echo "首次登录后请及时修改密码。"
-    fi
-    echo ""
-    cat <<'MENU_TIP'
-================== ArmGuard 快捷管理命令 ==================
- 输入 sudo armguard 或 sudo ag 即可打开交互式管理菜单：
-  (1) 重启面板服务            (8) 修改面板端口
-  (2) 停止面板服务            (9) 修改面板安全入口
-  (3) 启动面板服务           (10) 关闭面板安全入口
-  (4) 查看面板访问信息       (11) 关闭双因素认证 (2FA)
-  (5) 修改面板管理员密码     (12) 清除登录锁定限制
-  (6) 查看面板运行日志       (13) 关闭系统防火墙 (应急解锁)
-  (7) 面板健康检查 (doctor)   (0) 退出
-===========================================================
-MENU_TIP
 else
     echo "ArmGuard $(cat "$base/VERSION") 已启动，服务状态正常。"
     echo "请刷新浏览器。原有账号保持不变。回退命令：sudo ${cli##*/} rollback ${snapshot##*/}"

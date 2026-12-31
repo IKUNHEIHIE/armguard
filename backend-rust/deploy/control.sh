@@ -135,12 +135,11 @@ show_info() {
     else
         echo "安全入口：未启用（建议运行 sudo armguard entry random 开启）"
     fi
-    echo "默认用户：admin"
-    if [[ -f $state/initial_admin_password ]]; then
-        init_pw=$(cat "$state/initial_admin_password" 2>/dev/null || true)
-        echo "初始密码：$init_pw"
-    else
-        echo "登录密码：已由管理员修改（忘记可使用菜单 5 重置）"
+    echo "用户名：admin"
+    if [[ -s $state/initial_admin_password && ! -L $state/initial_admin_password && ! -e $state/initial_password_pending ]]; then
+        if IFS= read -r init_pw < "$state/initial_admin_password"; then
+            echo "初始密码：$init_pw"
+        fi
     fi
     echo "=================================================="
 }

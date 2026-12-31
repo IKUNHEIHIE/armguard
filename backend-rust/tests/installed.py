@@ -12,7 +12,13 @@ live.base = "http://127.0.0.1:18089"
 root = Path("/var/lib/armguard-v1")
 version = Path("/opt/armguard-v1/VERSION").read_text().strip()
 assert sys.argv[1] == version
-token = live.login((root / "initial_admin_password").read_text().strip())["token"]
+initial = root / "initial_admin_password"
+password = os.getenv("AG_TEST_PASSWORD") or initial.read_text().strip()
+if "--first-login" in sys.argv:
+    live.login("incorrect", status=401)
+    assert initial.is_file()
+    assert password in subprocess.check_output(["armguard", "info"], text=True)
+token = live.login(password)["token"]
 try:
     host = live.check("/system/overview", token)["host"]
     assert host["panel_version"] == "v" + version
@@ -94,7 +100,8 @@ try:
                     for https_path in ("/", "/host-security"):
                         with urllib.request.urlopen(base_https + https_path, timeout=5, context=ctx) as resp:
                             assert resp.status == 200
-            subprocess.run(["armguard", "info"], check=True, stdout=subprocess.DEVNULL)
+            assert not initial.exists()
+            assert password not in subprocess.check_output(["armguard", "info"], text=True)
             subprocess.run(["armguard", "unlock"], check=True, stdout=subprocess.DEVNULL)
     print("PASS", version, "login, overview, installed service checks", *sys.argv[2:])
 finally:

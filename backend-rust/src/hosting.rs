@@ -201,7 +201,7 @@ pub async fn setup(State(db): State<Db>, Extension(user): Extension<User>) -> Ap
     let info=tokio::task::spawn_blocking(move||{
    let has_backup=std::fs::read_dir(db.root.join("backups")).is_ok_and(|mut files|files.any(|item|item.is_ok_and(|entry|entry.file_type().is_ok_and(|k|k.is_file())&&entry.path().extension().is_some_and(|e|e=="sqlite3"))));
    let modules=send("ARMGUARD_ADMIN_SOCKET",&json!({"op":"modules"}),20).ok().filter(|r|r.code==0).map(|r|r.data);
-   json!({"initial":db.root.join("initial_admin_password").is_file(),"backup":has_backup,"vault":crate::vault::ready(),"modules":modules})
+   json!({"initial":crate::auth::needs_password_change(&db.root),"backup":has_backup,"vault":crate::vault::ready(),"modules":modules})
  }).await.map_err(Error::internal)?;
     ok(info)
 }

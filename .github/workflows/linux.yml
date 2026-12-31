@@ -84,12 +84,8 @@ jobs:
           RUSTUP_TOOLCHAIN: '1.85.1'
           CARGO_BUILD_JOBS: 4
         run: bash backend-rust/deploy/build-linux.sh
-      - name: Install on disposable runner and verify login
-        run: sudo env AG_DISPOSABLE=yes GITHUB_REPOSITORY="$GITHUB_REPOSITORY" bash backend-rust/tests/install-smoke.sh
-      - name: Verify recovery on startup failure and re-upgrade
-        run: |
-          sudo touch /root/.armguard-install-test
-          sudo env AG_DISPOSABLE=yes bash backend-rust/tests/upgrade-smoke.sh
+      - name: Verify install, first login, recovery and re-upgrade on disposable runner
+        run: sudo env AG_DISPOSABLE=yes GITHUB_REPOSITORY="$GITHUB_REPOSITORY" bash backend-rust/tests/install-smoke.sh --upgrade
       - name: Summarize verified installation
         env:
           TAG: ${{ steps.version.outputs.tag }}
@@ -124,9 +120,7 @@ jobs:
       - name: Verify the same package on Ubuntu AMD64
         run: |
           (cd backend-rust/release && sha256sum --strict -c release-manifest.sha256)
-          sudo env AG_DISPOSABLE=yes GITHUB_REPOSITORY="$GITHUB_REPOSITORY" bash backend-rust/tests/install-smoke.sh
-          sudo touch /root/.armguard-install-test
-          sudo env AG_DISPOSABLE=yes bash backend-rust/tests/upgrade-smoke.sh
+          sudo env AG_DISPOSABLE=yes GITHUB_REPOSITORY="$GITHUB_REPOSITORY" bash backend-rust/tests/install-smoke.sh --upgrade
           echo "Ubuntu AMD64 passed installation, login, transfer, rollback and upgrade." >> "$GITHUB_STEP_SUMMARY"
 
   migration:

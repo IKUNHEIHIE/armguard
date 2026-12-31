@@ -10,7 +10,7 @@ import live
 if not __debug__ or os.getenv("AG_DISPOSABLE") != "yes":
     raise SystemExit("Disposable installations only")
 live.base = "http://127.0.0.1:18089"
-password = Path("/var/lib/armguard-v1/initial_admin_password").read_text().strip()
+password = os.getenv("AG_TEST_PASSWORD") or Path("/var/lib/armguard-v1/initial_admin_password").read_text().strip()
 token = live.login(password)["token"]
 part = 4 * 1024 * 1024
 # Set a small default for CI. Optional larger local run uses constant client memory.

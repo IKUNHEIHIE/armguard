@@ -17,12 +17,15 @@ tar -xzf "$file" -C "$stage"
 candidate="$stage/armguard-v$version-linux"
 test -s "$candidate/VERSION"
 state=/var/lib/armguard-v1
+if [[ -z ${AG_TEST_PASSWORD:-} ]]; then
+    AG_TEST_PASSWORD=$(<"$state/initial_admin_password")
+fi
 runuser -u ag-panel -- mkdir -p "$state/files"
 runuser -u ag-panel -- bash -c 'set -C; if [[ ! -f $1 ]]; then echo keep-12 > "$1"; fi; grep -qx keep-12 "$1"' _ "$state/files/upgrade.txt"
 armguard backup
 verify_old() {
     armguard doctor
-    python3 -B ../tests/installed.py "$old" "${checks[@]}"
+    AG_TEST_PASSWORD="$AG_TEST_PASSWORD" python3 -B ../tests/installed.py "$old" "${checks[@]}"
 }
 verify_old
 pid=$(systemctl show -p MainPID --value armguard-v1)
@@ -49,7 +52,7 @@ test "$pid" = "$(systemctl show -p MainPID --value armguard-v1)"
 verify_old
 armguard update "$file" "$(cut -d ' ' -f1 "$file.sha256")"
 armguard doctor
-python3 -B ../tests/installed.py "$version" --upgrade
+AG_TEST_PASSWORD="$AG_TEST_PASSWORD" python3 -B ../tests/installed.py "$version" --upgrade
 python3 -I - "$state/panel.sqlite3" <<'PY'
 import sqlite3, sys
 with sqlite3.connect("file:" + sys.argv[1] + "?mode=ro", uri=True) as db:
