@@ -3,6 +3,7 @@
 .console{position:relative;display:flex;flex-direction:column;border-radius:22px;overflow:hidden;background:#171e2d;color:#e2eaff;box-shadow:var(--elevation)}
 .console.expanded{position:fixed;inset:0;z-index:100;border-radius:0;height:100dvh}
 .top,.keys,.session{display:flex;align-items:center}
+.top,.keys{flex-shrink:0}
 .top{background:#212d42;padding:6px 14px;gap:4px}
 .top button[matIconButton]{color:#d5e3ff;font-size:19px}
 .top button[matButton]{color:#aecbfa;min-width:0;padding-inline:10px}

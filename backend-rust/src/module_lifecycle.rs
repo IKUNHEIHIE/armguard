@@ -180,7 +180,10 @@ pub(super) fn service(name: &str, op: &str) -> Result<Value> {
             if !run("/usr/bin/timeout", &["32", "/usr/bin/systemctl", op, &unit])
                 || active(&unit) != (op != "stop")
             {
-                return Err((409, "数据库服务操作失败，请检查系统日志"));
+                return Err((409, match name {
+                    "mariadb" => "请刷新商店核对 MariaDB 状态，检查 3306 端口和 journalctl -u mariadb 的日志后重试",
+                    _ => "请刷新商店核对 PostgreSQL 状态，用 pg_lsclusters 查看 main 集群和日志后重试",
+                }));
             }
             return Ok(json!({"ready":op!="stop"}));
         }

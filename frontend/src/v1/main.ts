@@ -360,10 +360,15 @@ class Console implements OnDestroy {
       }catch{/* Browser notifications are optional. */}
     }catch{if(request===this.noticeRequest)this.noticeFailed.set(true)}
   }
+  private backgroundNotices(){
+    try{return this.user()?.role==='admin'&&localStorage.getItem('ag-notify')==='yes'&&'Notification' in window&&Notification.permission==='granted'}
+    catch{return false}
+  }
   async refresh(gen:number){
     if(gen!==this.generation)return
+    if(document.hidden&&!this.backgroundNotices())return
     try{
-      if(!document.hidden||localStorage.getItem('ag-notify')==='yes')void this.checkNotices()
+      void this.checkNotices()
       if(!document.hidden&&(this.tab()==='概览'||!this.host())){
         const {host,metrics:data}=await this.api<{host:SystemInfo;metrics:RealtimeMonitorData}>('/system/overview')
         if(gen!==this.generation)return
@@ -383,8 +388,11 @@ class Console implements OnDestroy {
   @HostListener('document:visibilitychange')
   resumePolling(){
     void this.feed.refresh()
-    if(!document.hidden&&this.user()){
-      clearTimeout(this.refreshTimer);void this.refresh(++this.generation)
+    if(this.user()){
+      clearTimeout(this.refreshTimer)
+      const gen=++this.generation
+      if(!document.hidden)void this.refresh(gen)
+      else if(this.backgroundNotices())this.refreshTimer=setTimeout(()=>this.refresh(gen),15000)
     }
   }
   searchOpen=signal(false)

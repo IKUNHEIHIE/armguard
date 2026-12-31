@@ -164,45 +164,55 @@ impl Dir {
         Ok(Some(Self(fd)))
     }
 }
-fn list(dir: &Dir, bin: bool, offset: usize, query: &str) -> Result<Value> {
+// Existing callers send just the offset. The file manager requests smaller pages.
+fn page_range(target: &str) -> Result<(usize, usize)> {
+    if target.is_empty() {
+        return Ok((0, PAGE));
+    }
+    let (offset, limit) = match target.split_once(':') {
+        Some((offset, size)) => (offset, size.parse::<usize>().map_err(|_| INVALID)?),
+        None => (target, PAGE),
+    };
+    if !(1..=PAGE).contains(&limit) {
+        return Err(INVALID);
+    }
+    Ok((offset.parse().map_err(|_| INVALID)?, limit))
+}
+
+fn list(dir: &Dir, bin: bool, range: (usize, usize), query: &str) -> Result<Value> {
+    let (offset, limit) = range;
     let mut entries = Vec::new();
     let query = query.trim().to_lowercase();
     let mut iter = fs::read_dir(dir.path())
         .map_err(io_error)?
-        .filter(|entry| {
-            let Ok(e) = entry else { return false };
-            let s = e.file_name();
-            let s = s.to_string_lossy();
-            if !bin && (s.starts_with(".ag-") || s == BIN) {
-                return false;
-            }
+        .filter_map(|entry| {
+            let e = entry.ok()?;
+            let key = e.file_name().into_string().ok()?;
             let name = if bin {
-                s.split_once('_').map(|(_, n)| n).unwrap_or("")
+                let (id, name) = key.split_once('_')?;
+                if !valid_id(id) {
+                    return None;
+                }
+                name
             } else {
-                &s
+                if key.starts_with(".ag-") {
+                    return None;
+                }
+                key.as_str()
             };
-            query.is_empty() || name.to_lowercase().contains(&query)
+            component(name).ok()?;
+            if !query.is_empty() && !name.to_lowercase().contains(&query) {
+                return None;
+            }
+            Some((e, key))
         })
         .skip(offset);
-    for e in iter.by_ref().take(PAGE) {
-        let Ok(e) = e else { continue };
-        let Ok(key) = e.file_name().into_string() else {
-            continue;
-        };
+    for (e, key) in iter.by_ref().take(limit) {
         let (id, name) = if bin {
-            let Some((id, name)) = key.split_once('_') else {
-                continue;
-            };
-            if !valid_id(id) {
-                continue;
-            }
-            (id, name)
+            key.split_once('_').ok_or(INVALID)?
         } else {
             ("", key.as_str())
         };
-        if component(name).is_err() {
-            continue;
-        }
         let Ok(m) = fs::symlink_metadata(e.path()) else {
             continue;
         };
@@ -322,23 +332,18 @@ fn binary(r: &Admin, dir: &Dir, path: &Path) -> Result<Value> {
         let offset = r.target.parse::<u64>().map_err(|_| INVALID)?;
         let mut f = regular(path)?;
         let m = f.metadata().map_err(io_error)?;
-        let rev = format!(
-            "{}-{}-{}-{}-{}-{}",
-            m.dev(),
-            m.ino(),
-            m.len(),
-            m.mtime(),
-            m.mtime_nsec(),
-            m.ctime_nsec()
-        );
+        let rev = version(&m);
         if offset > m.len() || r.revision.as_ref().is_some_and(|v| v != &rev) {
             return Err(STALE);
         }
         f.seek(SeekFrom::Start(offset)).map_err(io_error)?;
         let mut bytes = Vec::new();
-        f.take(1024 * 1024)
+        (&mut f).take(1024 * 1024)
             .read_to_end(&mut bytes)
             .map_err(io_error)?;
+        if version(&f.metadata().map_err(io_error)?) != rev {
+            return Err(STALE);
+        }
         return Ok(json!({"content":STANDARD.encode(bytes),"size":m.len(),"revision":rev}));
     }
     if r.op != "save" {
@@ -401,16 +406,12 @@ pub(super) fn handle(r: Admin) -> Result<Value> {
             .map_err(|_| (409, "文件操作正忙，请重试"))?;
     }
     if matches!(r.op.as_str(), "list" | "recycle") {
-        let offset = if r.target.is_empty() {
-            0
-        } else {
-            r.target.parse::<usize>().map_err(|_| INVALID)?
-        };
+        let range = page_range(&r.target)?;
         if r.op == "list" {
-            return list(&dir, false, offset, &r.name);
+            return list(&dir, false, range, &r.name);
         }
         return match dir.bin(false)? {
-            Some(d) => list(&d, true, offset, &r.name),
+            Some(d) => list(&d, true, range, &r.name),
             None => Ok(json!({"root":"/","entries":[],"truncated":false})),
         };
     }
@@ -619,15 +620,7 @@ pub(crate) fn transfer(input: impl Read) -> Result<(Value, Vec<u8>)> {
     if q.action == "read" {
         let mut f = regular(&dst)?;
         let m = f.metadata().map_err(io_error)?;
-        let rev = format!(
-            "{}-{}-{}-{}-{}-{}",
-            m.dev(),
-            m.ino(),
-            m.len(),
-            m.mtime(),
-            m.mtime_nsec(),
-            m.ctime_nsec()
-        );
+        let rev = version(&m);
         if q.size != m.len() || q.offset != 0 && q.id.as_deref() != Some(rev.as_str()) {
             return Err(STALE);
         }
@@ -635,6 +628,9 @@ pub(crate) fn transfer(input: impl Read) -> Result<(Value, Vec<u8>)> {
         let mut raw = vec![0; len];
         f.seek(SeekFrom::Start(q.offset)).map_err(io_error)?;
         f.read_exact(&mut raw).map_err(io_error)?;
+        if version(&f.metadata().map_err(io_error)?) != rev {
+            return Err(STALE);
+        }
         return Ok((json!({"id":rev,"length":len}), raw));
     }
     if q.size > MAX_FILE {
@@ -764,6 +760,54 @@ pub(crate) fn transfer(input: impl Read) -> Result<(Value, Vec<u8>)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn pages_skip_hidden_and_invalid_entries_before_counting() {
+        assert_eq!(page_range("500"), Ok((500, PAGE)));
+        assert_eq!(page_range(""), Ok((0, PAGE)));
+        for invalid in ["0:0", "0:501", "-1:100", "100:"] {
+            assert!(page_range(invalid).is_err());
+        }
+        let path = std::env::temp_dir().join(revision().unwrap());
+        fs::create_dir(&path).unwrap();
+        let dir = Dir::open(path.to_str().unwrap()).unwrap();
+        for i in 0..201 {
+            fs::write(path.join(format!("Item-{i}")), []).unwrap();
+        }
+        for name in [".ag-item", "item\n", "other"] {
+            fs::write(path.join(name), []).unwrap();
+        }
+        let mut seen = std::collections::HashSet::new();
+        for (offset, count) in [(0, 100), (100, 100), (200, 1)] {
+            let range = page_range(&format!("{offset}:100")).unwrap();
+            let page = list(&dir, false, range, "item").unwrap();
+            assert_eq!(page["truncated"], offset < 200);
+            let entries = page["entries"].as_array().unwrap();
+            assert_eq!(entries.len(), count);
+            for entry in entries {
+                assert!(seen.insert(entry["name"].as_str().unwrap().to_owned()));
+            }
+        }
+        fs::remove_dir_all(path).unwrap();
+    }
+    #[test]
+    fn download_revision_is_stable_until_file_changes() {
+        let path = std::env::temp_dir().join(revision().unwrap());
+        fs::create_dir(&path).unwrap();
+        let file = path.join("sample");
+        fs::write(&file, b"sample").unwrap();
+        let read = |offset: u64, id: &Value| {
+            let header = json!({"action":"read","path":path,"name":"sample","size":6,"offset":offset,"id":id});
+            transfer(format!("{header}\n").as_bytes())
+        };
+        let (meta, bytes) = read(0, &Value::Null).unwrap();
+        assert_eq!(bytes, b"sample");
+        assert_eq!(read(3, &meta["id"]).unwrap().1, b"ple");
+        fs::rename(&file, path.join("old")).unwrap();
+        fs::write(&file, b"edited").unwrap();
+        assert_eq!(read(3, &meta["id"]), Err(STALE));
+        fs::remove_dir_all(path).unwrap();
+    }
+
     #[test]
     fn hidden_names_and_system_boundaries() {
         assert_eq!(component(".env"), Ok(".env"));

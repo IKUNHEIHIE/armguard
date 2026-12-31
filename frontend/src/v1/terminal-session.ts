@@ -20,7 +20,7 @@ import type {FitAddon} from '@xterm/addon-fit'
       }
     </div>
     @if(local){
-      <div class="console" [class.expanded]="expanded()">
+      <div class="console" [class.expanded]="expanded()" [style.height.px]="expanded()?viewportHeight():null">
         <div class="top">
           <span class="session"><i [class.online]="ready()"></i>{{container?'sh':'Bash'}} <span>{{ready()?dimensions():status()}}</span></span>
           <button matIconButton aria-label="缩小字号" [disabled]="font()<=11" (click)="zoom(-1)">−</button>
@@ -43,7 +43,7 @@ import type {FitAddon} from '@xterm/addon-fit'
           }
         </div>
       </div>
-      @if(container){<p>直接操作容器内的 /bin/sh，会话最长约 4 分钟。使用 exit 退出。</p>}@else{<p>隔离 Bash · /workspace 只读，/tmp 可写。切换标签保留进程，离开页面或闲置 15 分钟结束会话。网络异常时最多重连三次，重连会新建会话。</p>}
+      @if(container){<p>直接操作容器内的 /bin/sh，会话最长约 4 分钟。使用 exit 退出。</p>}@else{<p>从工作区启动 Bash。隔离不可用时使用面板服务账号。切换标签保留进程，离开页面或闲置 15 分钟结束会话。网络中断后最多重试三次，每次重连都会新建会话。</p>}
     }@else{
       <mat-card appearance="outlined" class="dashboard-card">
         <mat-card-header><mat-card-title>请使用 HTTPS 或 SSH 隧道</mat-card-title></mat-card-header>
@@ -75,6 +75,12 @@ export class TerminalSession implements OnDestroy {
   readonly ready=signal(false)
   readonly active=signal(false)
   readonly expanded=signal(false)
+  readonly viewportHeight=signal<number|null>(null)
+  private readonly viewportChanged=()=>{
+    const viewport=window.visualViewport
+    this.viewportHeight.set(viewport&&viewport.scale===1?Math.floor(viewport.height):null)
+    if(this.visible)this.fitSoon()
+  }
   readonly dimensions=signal('')
   readonly font=signal(Math.min(24,Math.max(11,Number(localStorage.getItem('ag.terminal.font'))||14)))
   readonly keys=[{name:'Tab',code:'\t'},{name:'Esc',code:'\x1b'},{name:'↑',code:'\x1b[A'},{name:'↓',code:'\x1b[B'},{name:'←',code:'\x1b[D'},{name:'→',code:'\x1b[C'},{name:'Ctrl+L',code:'\x0c'}]
@@ -108,7 +114,9 @@ export class TerminalSession implements OnDestroy {
   }
   constructor(){
     document.addEventListener('keydown',this.onKey,true)
-    afterNextRender(()=>{if(this.local)void this.connect()})
+    window.addEventListener('online',this.resume)
+    window.visualViewport?.addEventListener('resize',this.viewportChanged)
+    afterNextRender(()=>{this.viewportChanged();if(this.local)void this.connect()})
   }
   press(code:string){this.send(code);this.terminal?.focus()}
   private socket?:WebSocket
@@ -122,10 +130,20 @@ export class TerminalSession implements OnDestroy {
   private retries=0
   private retryTimer?:ReturnType<typeof setTimeout>
   readonly retrying=signal(false)
+  private waitingOnline=false
+  private readonly resume=()=>{
+    if(this.waitingOnline&&this.retrying())this.retry()
+  }
   private retry(){
+    if(!navigator.onLine){
+      this.stop('网络已断开，联网后将新建会话')
+      this.waitingOnline=true
+      this.retrying.set(true)
+      return
+    }
     if(this.retries>=3){this.stop('重连失败，请检查网络后手动连接');return}
-    const seconds=2**(++this.retries)
-    this.stop('连接中断，'+seconds+' 秒后新建会话')
+    const seconds=2**(this.retries+1)
+    this.stop(seconds+' 秒后重连 · '+(this.retries+1)+'/3')
     this.retrying.set(true)
     this.retryTimer=setTimeout(()=>this.connect(true),seconds*1000)
   }
@@ -133,6 +151,8 @@ export class TerminalSession implements OnDestroy {
     if(!this.local||this.active()||!this.screen)return
     clearTimeout(this.retryTimer);this.retrying.set(false)
     if(!retrying)this.retries=0
+    if(!navigator.onLine){this.retry();return}
+    if(retrying)this.retries++
     this.ended.set(false);this.active.set(true)
     this.status.set('连接中…')
     const id=++this.generation
@@ -150,7 +170,7 @@ export class TerminalSession implements OnDestroy {
       this.observer.observe(this.screen.nativeElement)
       const socket=this.socket=new WebSocket((location.protocol==='https:'?'wss://'+location.host:'ws://127.0.0.1:'+(Number(location.port)+2))+'/api/v1/terminal/ws')
       socket.binaryType='arraybuffer'
-      this.timer=setTimeout(()=>this.stop('连接超时，请检查终端服务'),12000)
+      this.timer=setTimeout(()=>{if(id===this.generation)this.retry()},12000)
       socket.onopen=()=>{if(id===this.generation)socket.send(this.token+(this.container?'\n'+this.container:''))}
       const resize=()=>{
         if(id!==this.generation)return
@@ -160,12 +180,13 @@ export class TerminalSession implements OnDestroy {
       }
       term.onResize(resize)
       term.onData(text=>this.send(text))
+      let connectedAt=0
       socket.onmessage=event=>{
         if(id!==this.generation)return
         if(event.data==='ready'){
           clearTimeout(this.timer)
           this.ready.set(true);this.status.set('已连接')
-          this.retries=0
+          connectedAt=performance.now()
           if(retrying)term.writeln('[已重新连接到新会话，原进程不会恢复]')
           resize();if(this.visible)term.focus()
         }else if(event.data==='busy')this.stop('会话已满')
@@ -173,7 +194,10 @@ export class TerminalSession implements OnDestroy {
       }
       socket.onclose=event=>{
         if(id!==this.generation)return
-        if(event.code===1006&&(this.ready()||retrying)){this.retry();return}
+        if(event.code===1006){
+          if(this.ready()&&performance.now()-connectedAt>=30000)this.retries=0
+          this.retry();return
+        }
         this.stop(this.ready()?'会话已结束':'连接失败，请检查终端服务或重新登录')
       }
     }catch{if(id===this.generation)this.stop('终端初始化失败')}
@@ -188,6 +212,7 @@ export class TerminalSession implements OnDestroy {
   clear(){this.terminal?.clear();this.terminal?.focus()}
   stop(reason='已断开'){
     this.generation++
+    this.waitingOnline=false
     clearTimeout(this.retryTimer);this.retrying.set(false)
     clearTimeout(this.timer)
     this.ready.set(false);this.active.set(false);this.ended.set(true);this.status.set(reason)
@@ -195,5 +220,10 @@ export class TerminalSession implements OnDestroy {
     this.observer?.disconnect();this.socket?.close()
     if(this.terminal)this.terminal.options.disableStdin=true
   }
-  ngOnDestroy(){document.removeEventListener('keydown',this.onKey,true);this.stop();this.terminal?.dispose()}
+  ngOnDestroy(){
+    document.removeEventListener('keydown',this.onKey,true)
+    window.removeEventListener('online',this.resume)
+    window.visualViewport?.removeEventListener('resize',this.viewportChanged)
+    this.stop();this.terminal?.dispose()
+  }
 }

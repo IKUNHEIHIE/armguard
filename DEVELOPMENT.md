@@ -2,7 +2,9 @@
 
 当前正式版本为 1.2.0。稳定版、预发布版和源码有不同的安装行为，按目标标签阅读对应手册。[维护约定](AGENTS.md) · [变更记录](CHANGELOG.md) · [审查记录](docs/REVIEW-1.2.md) · [实测数据](backend-rust/TESTING.md)
 
-接手时先查看[开发路线图](ROADMAP.md)。下一阶段为 v1.2.1，优先审查登录、网站证书、端口冲突、升级回退和现有 `ag` 菜单。后续架构调整与性能目标也在路线图中维护。
+接手时先查看[开发路线图](ROADMAP.md)。v1.2.1 已完成两轮本地修复，仍需原生 systemd、真实证书、APT、手机及低配主机验证。详见[实测记录](backend-rust/TESTING.md)。后续架构调整与性能目标也在路线图中维护。
+
+宿主机列表和回收站通过 `target` 传递 `偏移量:页大小`，旧请求只传偏移量时仍取 500 项。数据库安装步骤由 `deploy/initialize.sh` 和 `deploy/install-native.sh` 标记，任务与商店复用 `module_jobs.rs` 的提示。构建前端后，可在具备 playwright-core 和 Chromium 的环境运行 `node backend-rust/tests/daily.cjs`，用模拟接口检查文件、商店和终端交互。可通过 `CHROME_PATH` 指定浏览器。
 
 ## 近期入口变更
 

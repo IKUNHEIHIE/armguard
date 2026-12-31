@@ -23,7 +23,7 @@ interface ModuleInfo {
   revision?:string; memory?:number; used?:number|null
 }
 export type ModuleName='mariadb'|'pgsql'|'web'|'docker'
-type Status=Record<ModuleName,boolean>&{states?:Record<ModuleName,ModuleState>;running:boolean;last:string;panel:string|null}
+type Status=Record<ModuleName,boolean>&{states?:Record<ModuleName,ModuleState>;running:boolean;last:string;hint?:string;panel:string|null}
 
 @Component({
   selector:'ag-store',standalone:true,
@@ -58,7 +58,7 @@ export class Store implements OnInit,OnDestroy{
     switch(this.status(s,k)){
       case 'external': return '已检测到系统数据库。为保留已有数据和配置，面板不会自动接管。'
       case 'stopped': return '应用已安装，启动后即可继续使用。'
-      case 'repair': return '检测到已有配置，请检查服务或托管容器。修复时将核对已有数据。'
+      case 'repair': return k==='mariadb'||k==='pgsql'?'原生数据库尚未就绪。排除故障后点「修复」继续初始化，服务可能重启。':'检测到已有配置，请检查服务或托管容器。修复时将核对已有数据。'
       case 'setup': return '检测到系统已有安装，接入后可由面板管理。'
       case 'ready': return this.installedTips[k]
       default: return this.tips[k]
@@ -100,6 +100,8 @@ export class Store implements OnInit,OnDestroy{
    const result:Record<string,string>={done:'安装完成',checked:'软件源已刷新',updated:'版本更新完成',rolled_back:'更新失败，已恢复原版本',rollback_failed:'更新失败，自动恢复未完成，请通过 SSH 检查 Nginx'}
    const app=this.names[name as ModuleName]||name
    if(result[step])return app+' · '+result[step]
+   const hint=this.state()?.hint
+   if(hint)return app+' · '+hint
    const labels:Record<string,string>={existing:'已有数据库或端口占用，已取消安装',native:'原生服务初始化失败，请检查服务日志',version:'可用版本已变化，请重新检查更新',upgrade:'更新未完成，请检查软件源、依赖和服务状态',packages:'请检查软件源和可用空间',compose:'请安装与当前 Docker 配套的 Compose v2',engine:'请检查镜像下载、内存和已有容器',locked:'请等待其他维护任务结束',nginx:'请核对 80 端口与 Nginx 配置',domain:'请核对面板域名',docker:'请检查 Docker 服务',vault:'请检查加密存储配置'}
    return app+' · '+(labels[step]||'请查看服务器日志 journalctl -u armguard-init')
   }
@@ -209,7 +211,9 @@ export class Store implements OnInit,OnDestroy{
    if(this.busy()||this.state()?.running||this.state()?.[name])return
    const target=name==='web'?(this.state()?.panel??this.panelDomain):''
    const detail=target?' 自动保护面板域名 '+target+'。':''
-   if(!await this.dialogs.confirm(this.tips[name]+detail,this.actionTitle(name)+' '+this.names[name]+'？',false))return
+   const message=this.state()?.states?.[name]==='repair'&&(name==='mariadb'||name==='pgsql')?
+     '将继续初始化本机数据库并重启服务。请先确认数据目录已挂载、已备份，且当前没有业务写入。':this.tips[name]+detail
+   if(!await this.dialogs.confirm(message,this.actionTitle(name)+' '+this.names[name]+'？',false))return
    if(this.disposed||this.busy()||this.state()?.running||this.state()?.[name])return
    this.busy.set(true);this.error.set('');this.notice.set('')
    try{
@@ -230,7 +234,6 @@ export class Store implements OnInit,OnDestroy{
       if(this.taskId){
         job=await this.api('/tasks/'+this.taskId)
         if(job?.stage==='running'||job?.stage==='queued')return
-        this.taskId=undefined
       }
       let s:Status
       try{s=await this.api<Status>('/admin','POST',{op:'modules'})}
@@ -239,6 +242,7 @@ export class Store implements OnInit,OnDestroy{
         throw e
       }
       if(this.disposed)return
+      this.taskId=undefined
       const finished=this.state()?.running&&!s.running
       this.state.set(s)
       const name=this.configuring()

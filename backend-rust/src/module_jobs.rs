@@ -112,22 +112,59 @@ async fn execute(req: Admin, expected: &str) -> std::result::Result<(), String> 
         if phase == expected {
             return Ok(());
         }
-        return Err(match phase {
-            "packages" => "软件源访问失败，请检查网络和可用空间",
-            "locked" => "已有维护任务，请稍后重试",
-            "nginx" => "请检查 Nginx 配置及端口占用",
-            "domain" => "请核对面板保护域名",
-            "existing" => "检测到已有数据库或端口占用，为避免覆盖未执行安装",
-            "native" => "原生数据库初始化失败，请检查服务日志和系统默认实例",
-            "engine" => "请检查镜像下载、内存和已存在的容器",
-            "upgrade" => "更新未完成，请核对已装版本、软件源和服务日志",
-            "version" => "软件源版本已变化，请重新检查更新",
-            "rolled_back" => "更新失败，已恢复原版本",
-            "rollback_failed" => "自动恢复失败，请通过 SSH 检查 Nginx",
-            "compose" => "请安装匹配的 Compose v2",
-            _ => "操作未完成，请检查 journalctl -u armguard-init",
-        }
-        .into());
+        return Err(failure_hint(app, phase).into());
     }
     Err("任务超时，请核对应用状态".into())
+}
+
+pub(super) fn failure_hint(app: &str, phase: &str) -> &'static str {
+    match phase {
+        "apt_index" => "APT 索引刷新失败，请检查网络、软件源和包管理锁后重试",
+        "packages" => "APT 安装未完成，请检查磁盘空间和包管理日志，刷新商店核对安装状态",
+        "locked" => "已有维护任务，请稍后重试",
+        "nginx" => "请检查 Nginx 配置及端口占用",
+        "domain" => "请核对面板保护域名",
+        "existing" => "检测到已有数据库或端口占用，为避免覆盖未执行安装",
+        "native_port" if app == "mariadb" => "请检查 TCP 3306 是否被占用，确认端口空闲后重新安装",
+        "native_port" => "请检查 TCP 5432 是否被占用，确认端口空闲后重新安装",
+        "native_files" => "数据库程序或数据目录缺失，请核对 APT 安装状态和数据挂载，勿直接新建空目录",
+        "native_ops" => "数据库管理服务未就绪，请检查 armguard-ops.socket 后在商店点修复",
+        "native_cluster" => "请用 pg_lsclusters 核对 PostgreSQL 16 或更高版本的 main 集群、5432 端口及所有者 postgres",
+        "native_start" if app == "mariadb" => "MariaDB 启动失败，请检查 3306 端口和 journalctl -u mariadb 的日志后重试修复",
+        "native_start" => "PostgreSQL 启动失败，请用 pg_lsclusters 核对 main 集群的状态和日志后重试修复",
+        "native_access" => "数据库已执行启动操作，但本机连接或授权失败。请检查本地认证和 armguard-init 日志后重试修复",
+        "native" => "原生数据库配置未完成，请检查 journalctl -u armguard-init 后重试修复",
+        "engine" => "请检查镜像下载、内存和已存在的容器",
+        "upgrade" => "更新未完成，请核对已装版本、软件源和服务日志",
+        "version" => "软件源版本已变化，请重新检查更新",
+        "rolled_back" => "更新失败，已恢复原版本",
+        "rollback_failed" => "自动恢复失败，请通过 SSH 检查 Nginx",
+        "compose" => "请安装匹配的 Compose v2",
+        "docker" => "请检查 Docker 服务及其管理套接字",
+        "vault" => "请检查加密存储配置",
+        "running" => "维护进程已停止，请刷新商店核对状态并查看 journalctl -u armguard-init",
+        _ => "操作未完成，请检查 journalctl -u armguard-init",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::failure_hint;
+
+    #[test]
+    fn database_recovery_matches_failed_step() {
+        for (app, port, command) in [
+            ("mariadb", "3306", "journalctl -u mariadb"),
+            ("pgsql", "5432", "pg_lsclusters"),
+        ] {
+            assert!(failure_hint(app, "native_port").contains(port));
+            assert!(failure_hint(app, "native_start").contains(command));
+            assert_ne!(
+                failure_hint(app, "packages"),
+                failure_hint(app, "apt_index")
+            );
+            assert!(failure_hint(app, "native_access").contains("本机连接"));
+            assert!(failure_hint(app, "native_files").contains("数据挂载"));
+        }
+    }
 }

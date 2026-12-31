@@ -117,9 +117,22 @@ export class HostFiles implements OnInit,OnDestroy{
        }
        this.batch.update(v=>v&&{...v,done:i+1})
      }
-     if(errors.length)this.error.set(errors.slice(0,3).join('；')+(errors.length>3?' 等 '+errors.length+' 项失败':''))
-     return {done,remaining}
+     return {done,remaining,errors}
    }finally{this.batch.set(null)}
+ }
+ private batchResult(result:{remaining:string[];errors:string[]},summary:string){
+   const {remaining,errors}=result
+   const pending=remaining.length-errors.length
+   if(errors.length){
+     this.error.set(summary+' · 失败 '+errors.length+' 项'+(pending?' · 未执行 '+pending+' 项':'')+'。'+errors.slice(0,3).join('；'))
+   }else this.note.set(summary+(pending?' · 未执行 '+pending+' 项':''))
+ }
+ private async refreshAfterBatch(){
+   try{await this.list()}
+   catch{
+     const summary=this.error()||this.note()
+     this.error.set(summary+'。目录刷新失败，请刷新后核对结果。')
+   }
  }
  busy=signal(false);page=signal<Page|null>(null);mode=signal<Mode|null>(null);error=signal('');note=signal('')
  permission=signal<Entry|null>(null)
@@ -144,8 +157,8 @@ export class HostFiles implements OnInit,OnDestroy{
  filter=signal('');order=signal<Column>('name');desc=signal(false)
  private names=new Intl.Collator('zh-CN',{numeric:true})
  visible=computed(()=>{
-   const query=this.filter().trim().toLowerCase(),k=this.order(),dir=this.desc()?-1:1
-   const list=(this.page()?.entries??[]).filter(f=>!query||f.name.toLowerCase().includes(query))
+   const k=this.order(),dir=this.desc()?-1:1
+   const list=[...this.page()?.entries??[]]
    return list.sort((a,b)=>Number(b.dir)-Number(a.dir)||dir*(k==='name'?this.names.compare(a.name,b.name):Number(a[k])-Number(b[k]))||this.names.compare(a.name,b.name))
  })
  private readonly systemDirs=new Set(['etc','usr','root','boot','sys','dev','proc','run','var','lib','lib64','sbin','bin','tmp','srv','home','opt'])
@@ -156,7 +169,7 @@ export class HostFiles implements OnInit,OnDestroy{
  selectAll(){this.chosen=this.chosen.size===this.selectable().length?new Set():new Set(this.selectable().map(f=>f.name))}
  query=''
  search(value:string){this.chosen.clear();this.query=value;this.filter.set(value)}
- find(){if(!this.busy()){this.search(this.query.trim());this.load(this.path,this.bin,0)}}
+ find(){this.act(()=>this.list(this.path,this.bin,0,this.activeTab,this.query.trim()))}
  clipboard:{path:string;names:string[];action:'copy'|'move'}|null=null
  choosing=false
  archive=signal<{names:string[];extract:boolean;target:string}|null>(null)
@@ -173,11 +186,12 @@ export class HostFiles implements OnInit,OnDestroy{
   if(c.path===dest){this.error.set('请先进入另一个目录，或点击「选择目标」');return}
   this.choosing=false
   this.act(async()=>{
-    const {done,remaining}=await this.each(c.names,name=>
+    const result=await this.each(c.names,name=>
       this.api('/admin','POST',{op:c.action,scope:'system',path:c.path,name,target:'/'+[dest,name].filter(Boolean).join('/')}))
+    const {done,remaining}=result
     this.clipboard=remaining.length?{...c,names:remaining}:null
-    this.note.set('已'+(c.action==='move'?'移动':'复制')+' '+done+' 项到 /'+dest+(remaining.length?' · 剩余 '+remaining.length+' 项仍在剪贴板':''))
-    if(!this.disposed)await this.list()
+    this.batchResult(result,'已'+(c.action==='move'?'移动':'复制')+' '+done+' 项到 /'+dest+(remaining.length?' · 剩余项目保留在剪贴板':''))
+    if(!this.disposed)await this.refreshAfterBatch()
   })
  }
  compress(extract:boolean,f?:Entry){
@@ -223,11 +237,13 @@ export class HostFiles implements OnInit,OnDestroy{
   try{await fn()}catch(e){this.error.set(e instanceof Error?e.message:'操作失败')}
   finally{this.busy.set(false)}
  }
- async list(path=this.path,bin=this.bin,offset=this.offset,index=this.activeTab):Promise<void>{
+ readonly pageSize=100
+ async list(path=this.path,bin=this.bin,offset=this.offset,index=this.activeTab,search?:string):Promise<void>{
   const reset=path!==this.path||this.bin!==bin||index!==this.activeTab
-  const page=await this.api<Page>('/admin','POST',{op:bin?'recycle':'list',scope:'system',path,name:reset?'':this.filter(),target:String(offset)})
-  if(offset&&!page.entries.length)return this.list(path,bin,0,index)
-  if(reset)this.search('')
+  const name=search??(reset?'':this.filter())
+  const page=await this.api<Page>('/admin','POST',{op:bin?'recycle':'list',scope:'system',path,name,target:offset+':'+this.pageSize})
+  if(offset&&!page.entries.length&&!page.truncated)return this.list(path,bin,0,index,name)
+  if(reset||search!==undefined)this.search(name)
   this.chosen.clear();this.bin=bin;this.path=path;this.parts=path.split('/').filter(Boolean);this.offset=offset
   this.activeTab=index;this.tabs[index]=path
   this.address=null;this.page.set(page)
@@ -251,11 +267,12 @@ export class HostFiles implements OnInit,OnDestroy{
  }
  remove(names:string[]){
   this.act(async()=>{
-   const {done,remaining}=await this.each(names,name=>this.api('/admin','POST',{op:'trash',scope:'system',path:this.path,name}))
-   this.note.set('已移入回收站 '+done+' 项'+(remaining.length?' · '+remaining.length+' 项未完成':''))
+   const result=await this.each(names,name=>this.api('/admin','POST',{op:'trash',scope:'system',path:this.path,name}))
+   this.batchResult(result,'已移入回收站 '+result.done+' 项')
    if(this.disposed)return
-   await this.list()
-   for(const f of this.selectable())if(remaining.includes(f.name))this.chosen.add(f.name)
+   this.chosen.clear()
+   await this.refreshAfterBatch()
+   for(const f of this.selectable())if(result.remaining.includes(f.name))this.chosen.add(f.name)
   })
  }
  edit(m:Mode,name='',revision?:string){
@@ -306,7 +323,7 @@ export class HostFiles implements OnInit,OnDestroy{
     const parts=f.link.split('/').filter(Boolean)
     if(f.linkDir)return this.load(parts.join('/'))
     const leaf=parts.pop()||''
-    this.act(async()=>{await this.list(parts.join('/'),false,0);this.search(leaf);await this.list()})
+    this.act(()=>this.list(parts.join('/'),false,0,this.activeTab,leaf))
     return
   }
   if(this.editor?.resume(this.path,f.name))return
@@ -334,7 +351,10 @@ export class HostFiles implements OnInit,OnDestroy{
        if(!this.transfer.paused())this.note.set(count?'已上传 '+count+' 个文件':'已跳过上传')
        if(this.transfer.stop()==='cancel')this.note.set('已取消剩余上传')
        this.search('')
-     }finally{if(!this.disposed)await this.list()}
+     }catch(e){
+       this.error.set(e instanceof Error?e.message:'上传中断，请核对目录后继续')
+     }
+     if(!this.disposed)await this.refreshAfterBatch()
    })
  }
  skipFile(job:{path:string;files:File[]}){

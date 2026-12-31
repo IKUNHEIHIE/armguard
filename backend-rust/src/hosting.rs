@@ -261,7 +261,13 @@ pub async fn transfer(
     {
         return Err(invalid());
     }
-    let (reply, raw) = tokio::task::spawn_blocking(move || -> Result<(Reply, Vec<u8>)> {
+    // Reserve one frame for downloads and slice off the header without shifting the payload.
+    let capacity = if q.action == "read" {
+        q.size.saturating_sub(q.offset).min(PART_SIZE as u64) as usize + HEADER_MAX + 1
+    } else {
+        HEADER_MAX
+    };
+    let (reply, raw) = tokio::task::spawn_blocking(move || -> Result<(Reply, axum::body::Bytes)> {
         let missing = Error(
             S::SERVICE_UNAVAILABLE,
             "宿主机文件服务未连接，请检查安装版本",
@@ -273,7 +279,7 @@ pub async fn transfer(
         stream.write_all(&[0])?;
         stream.write_all(&bytes)?;
         stream.shutdown(Shutdown::Write)?;
-        let mut buf = Vec::new();
+        let mut buf = Vec::with_capacity(capacity);
         stream
             .take((PART_SIZE + HEADER_MAX + 1) as u64)
             .read_to_end(&mut buf)?;
@@ -283,8 +289,7 @@ pub async fn transfer(
             .position(|c| *c == b'\n')
             .ok_or(Error(S::BAD_GATEWAY, "请同步升级文件管理服务"))?;
         let reply: Reply = serde_json::from_slice(&buf[..split]).map_err(Error::internal)?;
-        buf.drain(..=split);
-        Ok((reply, buf))
+        Ok((reply, axum::body::Bytes::from(buf).slice(split + 1..)))
     })
     .await
     .map_err(Error::internal)??;
@@ -435,6 +440,7 @@ pub async fn admin(
                 req.name.as_str(),
                 "read" | "accounts" | "account_keys_read" | "root_key_read" | "logs" | "f2b_logs"
             ));
+    let modules = req.op == "modules";
     let result = tokio::task::spawn_blocking(move || send("ARMGUARD_ADMIN_SOCKET", &req, wait))
         .await
         .map_err(Error::internal)?;
@@ -457,12 +463,20 @@ pub async fn admin(
         db.run(move |c| audit(c, &user.name, &action, &label, status))
             .await?;
     }
-    let reply = result.map_err(|_| {
+    let mut reply = result.map_err(|_| {
         Error(
             S::SERVICE_UNAVAILABLE,
             "系统管理未连接，请运行 armguard doctor",
         )
     })?;
+    if modules && reply.code == 0 && reply.data["running"] == false {
+        if let Some((app, phase)) = reply.data["last"].as_str().and_then(|s| s.split_once(' ')) {
+            if !matches!(phase, "done" | "checked" | "updated") {
+                let hint = module_jobs::failure_hint(app, phase);
+                reply.data["hint"] = json!(hint);
+            }
+        }
+    }
     let status = if reply.code == 0 {
         S::OK
     } else {

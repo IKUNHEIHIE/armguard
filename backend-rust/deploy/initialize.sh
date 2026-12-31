@@ -17,8 +17,9 @@ exec 8>/run/armguard-v1-activate.lock
 flock -n 8 || exit 1
 echo "$kind running" > "$result"
 packages(){
-    phase=packages
+    phase=apt_index
     apt-get -o Acquire::Retries=1 update
+    phase=packages
     apt-get -o DPkg::Lock::Timeout=60 -y --no-install-recommends --no-remove install "$@"
 }
 docker_setup(){

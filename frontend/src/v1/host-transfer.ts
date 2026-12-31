@@ -5,7 +5,7 @@ type Remote={name:string;size:number}
 class CollisionError extends Error{}
 type Action='inspect'|'read'|'start'|'status'|'part'|'finish'|'cancel'
 type Checkpoint={id:string;size:number;modified:number;offset:number;hashes:string[]}
-type Job={path:string;files:File[]}
+type Job={path:string;files:File[];confirmed?:number}
 async function digest(bytes:ArrayBuffer){
   const hash=new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))
   return Array.from(hash,x=>x.toString(16).padStart(2,'0')).join('')
@@ -18,6 +18,7 @@ export class HostTransfer {
   readonly paused=signal<Job|null>(null)
   readonly meter=signal<{label:string;offset:number;size:number;speed:number;upload:boolean}|null>(null)
   readonly stop=signal<''|'pause'|'cancel'>('')
+  readonly committing=signal(false)
   private release?:()=>void
   readonly held=signal(false)
   toggleDownload(){
@@ -61,7 +62,10 @@ export class HostTransfer {
   private async command(...args:Parameters<HostTransfer['send']>):Promise<Checkpoint|null>{
     const res=await this.send(...args)
     if(!res)return null
-    const result=await res.json()
+    const result=await res.json().catch(()=>{
+      if(args[2]==='finish')throw Error('未收到提交结果，请刷新目录核对文件。')
+      throw Error('分片响应不完整，请检查网络后继续上传。')
+    })
     if(result.code!==0)throw Error(result.message||'传输失败')
     return result.data
   }
@@ -140,18 +144,22 @@ export class HostTransfer {
           offset=end;this.show('上传中',file,offset,true)
         }
         if(this.stop()){
-          const remaining={path,files:job.files.slice(i)}
+          const remaining={path,files:job.files.slice(i),confirmed:offset}
           if(this.stop()==='cancel')await this.discard(remaining)
           else this.paused.set(remaining)
           return uploaded
         }
-        await this.command(path,file,'finish',id)
+        this.committing.set(true)
+        this.show('正在保存',file,offset,true)
+        try{await this.command(path,file,'finish',id)}
+        finally{this.committing.set(false)}
         this.remember(key);uploaded++
       }
       return uploaded
     }catch(e){
-      if(!this.disposed)this.paused.set({path:job.path,files:job.files.slice(i)})
-      throw e
+      if(!this.disposed)this.paused.set({path:job.path,files:job.files.slice(i),confirmed:this.meter()?.offset})
+      const reason=e instanceof Error?e.message:'上传中断'
+      throw Error((uploaded?'已上传 '+uploaded+' 个文件。':'')+reason)
     }finally{this.meter.set(null)}
   }
 
@@ -177,7 +185,7 @@ export class HostTransfer {
         const revision=res.headers.get('x-file-revision')
         if(!revision||(id&&revision!==id))throw Error('文件已变化，请刷新目录')
         id=revision
-        const block=await res.arrayBuffer()
+        const block=await res.arrayBuffer().catch(()=>{throw Error('分片未接收完整，请检查网络后重新下载。')})
         if(block.byteLength!==Math.min(part,file.size-offset))throw Error('下载中断，请重试')
         if(this.stop()||this.disposed){await writer?.abort();return}
         if(writer)await writer.write(block);else chunks.push(block)
@@ -194,7 +202,9 @@ export class HostTransfer {
       }
     }catch(e){
       await writer?.abort().catch(()=>{})
-      if(!(e instanceof DOMException&&e.name==='AbortError'))throw e
+      if(!(e instanceof DOMException&&e.name==='AbortError')){
+        throw Error('下载 '+file.name+' 中断，已接收 '+offset+' / '+file.size+' 字节。'+(e instanceof Error?e.message:'请重试'))
+      }
     }finally{this.held.set(false);this.meter.set(null)}
   }
 }

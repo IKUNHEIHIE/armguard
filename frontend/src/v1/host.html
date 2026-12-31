@@ -95,9 +95,9 @@
      <div class="title">
        <b>{{t.label}}</b>
        <div class="controls">
-         @if(t.upload){<button matButton="outlined" [disabled]="!!transfer.stop()" (click)="transfer.stop.set('pause')">暂停</button>}
+         @if(t.upload){<button matButton="outlined" [disabled]="!!transfer.stop()||transfer.committing()" (click)="transfer.stop.set('pause')">暂停</button>}
          @else if(t.size>4194304){<button matButton="outlined" [disabled]="!!transfer.stop()" (click)="transfer.toggleDownload()">{{transfer.held()?'继续下载':'暂停下载'}}</button>}
-         <button matButton="text" [disabled]="!!transfer.stop()" (click)="transfer.cancel()">取消{{t.upload?'上传':'下载'}}</button>
+         <button matButton="text" [disabled]="!!transfer.stop()||transfer.committing()" (click)="transfer.cancel()">取消{{t.upload?'上传':'下载'}}</button>
        </div>
      </div>
      <mat-progress-bar mode="determinate" [value]="100*t.offset/(t.size||1)" aria-label="宿主机传输进度"/>
@@ -110,7 +110,9 @@
  }
  @if(transfer.paused();as job){
    <div class="transfer-box title">
-     <div><b>上传未完成 · {{job.files[0].name}}</b><small>目标 /{{job.path}} · 剩余 {{job.files.length}} 项 · 刷新后可重选原文件续传</small></div>
+     <div><b>上传未完成 · {{job.files[0].name}}</b>
+       <small>目标 /{{job.path}} · 剩余 {{job.files.length}} 项 @if(job.confirmed){ · 已确认 {{format(job.confirmed)}} / {{format(job.files[0].size)}}} · 刷新后可重选原文件续传</small>
+     </div>
      <div class="controls">
        @if(job.files.length>1){<button matButton="text" [disabled]="busy()" (click)="skipFile(job)">跳过当前文件</button>}
        <button matButton="text" [disabled]="busy()" (click)="discardUpload(job)">取消上传</button>
@@ -131,9 +133,9 @@
       <button matButton="text" class="danger" [disabled]="busy()" (click)="removeSelected()">批量移除</button>
     }
     @if(offset||p.truncated){
-      <span>第 {{offset/500+1}} 页</span>
-      <button matButton="text" [disabled]="busy()||!offset" (click)="load(path,bin,offset-500)">上一页</button>
-      <button matButton="text" [disabled]="busy()||!p.truncated" (click)="load(path,bin,offset+500)">下一页</button>
+      <span>第 {{offset/pageSize+1}} 页 · 按当前页排序</span>
+      <button matButton="text" [disabled]="busy()||!offset" (click)="load(path,bin,offset-pageSize)">上一页</button>
+      <button matButton="text" [disabled]="busy()||!p.truncated" (click)="load(path,bin,offset+pageSize)">下一页</button>
     }
   </div>
   <div class="row-grid heading">
