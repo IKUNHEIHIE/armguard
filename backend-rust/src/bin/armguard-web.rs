@@ -85,7 +85,14 @@ struct Site {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     remark: Option<String>,
     tls: bool,
+    #[serde(default = "default_force_https")]
+    force_https: bool,
     revision: String,
+}
+
+// Sites created before this setting always redirected once TLS was active.
+fn default_force_https() -> bool {
+    true
 }
 
 impl Site {
@@ -316,12 +323,9 @@ fn render(site: &Site) -> Result<String> {
     } else {
         body(site, None)
     };
-    let plain = if site.tls && site.enabled {
-        if site.aliases.is_empty() {
-            format!("location / {{ return 308 https://{name}$request_uri; }}")
-        } else {
-            "location / { return 308 https://$host$request_uri; }".into()
-        }
+    let plain = if site.tls && site.enabled && site.force_https {
+        let host = if site.aliases.is_empty() { name.as_str() } else { "$host" };
+        format!("location / {{ add_header X-Content-Type-Options nosniff always; add_header Cache-Control no-store always; return 308 https://{host}$request_uri; }}")
     } else {
         route.clone()
     };
@@ -571,10 +575,31 @@ fn certbot(action: &str, domain: &str, aliases: &[String]) -> Result<()> {
             args.extend(["-d", alias.as_str()]);
         }
     }
-    if !run("/usr/bin/certbot", &args) {
-        return Err((502, "Certbot 未完成，请检查域名解析、80 端口和签发日志"));
+    let output = Command::new("/usr/bin/certbot")
+        .args(args)
+        .output()
+        .map_err(|_| (502, "无法启动 Certbot，请检查软件安装状态"))?;
+    if !output.status.success() {
+        // Keep raw ACME responses out of the task history.
+        let reason = [&output.stdout, &output.stderr]
+            .into_iter()
+            .find_map(|bytes| certbot_reason(&String::from_utf8_lossy(bytes)))
+            .unwrap_or("Certbot 未完成，请检查 /var/log/letsencrypt/letsencrypt.log");
+        return Err((502, reason));
     }
     Ok(())
+}
+
+fn certbot_reason(text: &str) -> Option<&'static str> {
+    if text.contains("Timeout during connect") || text.contains("Connection refused") {
+        Some("验证服务器无法连接网站，请核对域名解析，并在云防火墙和系统防火墙放行公网 TCP 80")
+    } else if text.contains("DNS problem") || text.contains("no valid A records") {
+        Some("域名解析失败，请核对主域名和所有别名的 A、AAAA 记录")
+    } else if text.contains("Invalid response from") {
+        Some("验证文件响应异常，请检查域名解析、CDN 和 /.well-known/acme-challenge/ 路径")
+    } else {
+        None
+    }
 }
 
 fn unique(site: &Site, panels: &[String]) -> Result<()> {
@@ -702,6 +727,7 @@ fn execute(req: Request, archive: &mut Option<fs::File>) -> Result<Value> {
         root: None,
         remark: None,
         tls: false,
+        force_https: default_force_https(),
         revision: String::new(),
     });
     let mut html = None;
@@ -766,6 +792,12 @@ fn execute(req: Request, archive: &mut Option<fs::File>) -> Result<Value> {
             next.route = req.route;
         }
         "toggle" => next.enabled = req.enabled.ok_or(BAD)?,
+        "force_https" => {
+            if !next.tls {
+                return Err((409, "请先启用网站 HTTPS"));
+            }
+            next.force_https = req.enabled.ok_or(BAD)?;
+        }
         "issue" => {
             if next.tls || !next.enabled {
                 return Err((409, "请确认网站已启用且尚未绑定证书"));
@@ -1056,6 +1088,12 @@ mod tests {
         assert!(result.starts_with("20\n") && result.ends_with("119"));
     }
     #[test]
+    fn certbot_connection_failure_identifies_firewalls() {
+        let reason = certbot_reason("Detail: Timeout during connect (likely firewall problem)").unwrap();
+        assert!(reason.contains("云防火墙") && reason.contains("TCP 80"));
+        assert!(certbot_reason("other error").is_none());
+    }
+    #[test]
     fn host_and_challenge_survive_toggles() {
         let mut site = Site {
             domain: "web.example.org".into(),
@@ -1069,6 +1107,7 @@ mod tests {
             root: None,
             remark: None,
             tls: true,
+            force_https: true,
             revision: "id".into(),
         };
         let target = site.target().unwrap().unwrap();
@@ -1095,6 +1134,19 @@ mod tests {
             2
         );
         assert!(multi.contains("return 308 https://$host$request_uri"));
+        assert!(multi.contains("Cache-Control no-store"));
+        let mut legacy = json!(site);
+        legacy.as_object_mut().unwrap().remove("force_https");
+        assert!(serde_json::from_value::<Site>(legacy).unwrap().force_https);
+        site.force_https = false;
+        let dual = render(&site).unwrap();
+        assert!(!dual.contains("return 308"));
+        assert_eq!(dual.matches("root /www/wwwroot/web.example.org;").count(), 2);
+        assert!(dual.contains("listen 443 ssl;"));
+        for config in [&dual, &multi] {
+            assert!(config.contains("location ^~ /.well-known/acme-challenge/"));
+        }
+        site.force_https = true;
         site.aliases.push(site.domain.clone());
         assert!(render(&site).is_err());
         site.aliases.clear();

@@ -124,6 +124,7 @@ impl Request {
                     | "update"
                     | "rules"
                     | "toggle"
+                    | "force_https"
                     | "remove"
                     | "read"
                     | "snapshot"

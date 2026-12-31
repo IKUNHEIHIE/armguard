@@ -72,6 +72,7 @@ fn response(reply: Reply) -> Api {
         400 if reply.message.starts_with("无法解析") => "无法解析代理目标，请检查域名和服务器 DNS。",
         400 => "请检查域名、站点内容或代理地址",
         403 => "面板域名受保护",
+        409 if reply.message == "请先启用网站 HTTPS" => "请先申请并启用网站证书",
         404 => "找不到托管网站",
         409 if reply.message.starts_with("域名冲突")=>"域名已被其他网站占用，或已有独立证书",
         409 if reply.message.starts_with("同一目录")=>"该目录已被其他网站使用，请在原网站中添加域名",

@@ -152,13 +152,19 @@
         </details>}
        }@else if(d.site;as s){
          @if(section===1){
-           @if(s.certificate;as cert){
+           <div class="https-setting">
+             <mat-slide-toggle [checked]="s.tls && s.force_https" [disabled]="!s.tls||busy()||!!job()||modified" (change)="forceHttps(s,$event)">强制 HTTPS</mat-slide-toggle>
+             <small aria-live="polite">{{!s.tls?'证书签发后默认开启。':s.force_https?'HTTP 请求会跳转到同一域名的 HTTPS 地址，保留路径和参数。':'HTTP 和 HTTPS 均可访问，证书继续生效。'}}</small>
+           </div>
+           @if(s.tls && s.certificate;as cert){
             <p>HTTPS 已启用 · {{expiry(cert)}}</p><small>{{cert.issuer}}</small>
             <p>证书覆盖的站点域名</p><strong>{{d.domain}}</strong>
             <div class="inline">
               <button type="button" matButton="outlined" [disabled]="busy()||!!job()" (click)="certificate(s,'test')">续期演练</button>
               <button type="button" matButton="filled" [disabled]="busy()||!!job()" (click)="certificate(s,'renew')">检查续期</button>
             </div>
+           }@else if(s.tls){
+            <p>暂时无法读取证书，请检查 Certbot 证书文件。</p>
            }@else{
             <p>{{s.enabled?'请将全部域名解析至本机，并确认公网 80 端口可访问。':'请先启用网站再申请证书。'}}</p>
             <strong>{{d.domain}}</strong>

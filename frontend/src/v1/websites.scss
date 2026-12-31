@@ -1,4 +1,6 @@
 .proxy-target,.root-field{margin-bottom:16px}
+.https-setting{display:grid;gap:6px;padding:14px 16px;border-radius:16px;background:color-mix(in srgb,var(--accent) 7%,transparent)}
+.https-setting small{line-height:1.6}
 .site-path[matButton]{padding:0 8px;margin-left:-8px;max-width:100%;height:auto;overflow-wrap:anywhere;text-align:left;font-size:13px}
 .site-path svg{width:17px;height:17px;vertical-align:middle;fill:var(--disk);margin-right:6px}
 .entry small{overflow-wrap:anywhere}

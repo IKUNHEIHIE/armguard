@@ -1,6 +1,7 @@
 import {Feedback} from './feedback'
 import {DirectoryPicker} from './directory-picker'
 import {MatCheckboxModule} from '@angular/material/checkbox'
+import {MatSlideToggleChange,MatSlideToggleModule} from '@angular/material/slide-toggle'
 import {MatMenuModule} from '@angular/material/menu'
 import {DialogIcon} from './dialogs'
 import {EmptyState} from './empty-state'
@@ -16,7 +17,7 @@ import {FormsModule} from '@angular/forms'
 
 interface Certificate { xray?:string[]; issuer:string; serial:string; expires:number|null; renewal:boolean }
 interface Host { domain:string; revision?:string; certificate:Certificate|null }
-interface Site extends Host { aliases?:string[]; root?:string; remark?:string; bundle?:boolean; route?:string; revision:string; enabled:boolean; tls:boolean; upstream?:string; port:number|null }
+interface Site extends Host { aliases?:string[]; root?:string; remark?:string; bundle?:boolean; route?:string; revision:string; enabled:boolean; tls:boolean; force_https:boolean; upstream?:string; port:number|null }
 interface Inventory {
   list:Site[]
   panel:string
@@ -37,7 +38,7 @@ interface Job { task_id:number; stage:string; detail:string }
 type Api=<T>(path:string,method?:string,body?:unknown)=>Promise<T>
 
 @Component({
-  selector:'ag-websites',standalone:true,imports:[Feedback,DirectoryPicker,MatCheckboxModule,MatMenuModule,DialogIcon,EmptyState,MatButtonModule,MatProgressBarModule,MatFormFieldModule,MatInputModule,PanelDialog,FormsModule,DatePipe],
+  selector:'ag-websites',standalone:true,imports:[Feedback,DirectoryPicker,MatCheckboxModule,MatSlideToggleModule,MatMenuModule,DialogIcon,EmptyState,MatButtonModule,MatProgressBarModule,MatFormFieldModule,MatInputModule,PanelDialog,FormsModule,DatePipe],
   templateUrl:'./websites.html',styleUrl:'./websites.scss'
 })
 export class Websites implements OnInit,OnDestroy {
@@ -254,6 +255,22 @@ export class Websites implements OnInit,OnDestroy {
       await this.api('/websites','POST',{action,domain:site.domain,revision:site.revision,enabled:!site.enabled})
       this.message.set(site.domain+(action==='remove'?' 已移除':site.enabled?' 已停用':' 已启用'))
       await this.load()
+    })
+  }
+  forceHttps(site:Site,event:MatSlideToggleChange){
+    const enabled=event.checked
+    event.source.checked=site.force_https
+    if(this.job()||this.modified||!site.tls)return
+    this.act(async()=>{
+      const saved=await this.api<Site>('/websites','POST',{action:'force_https',domain:site.domain,revision:site.revision,enabled})
+      const updated={...site,force_https:saved.force_https,revision:saved.revision}
+      this.info.update(i=>i&&{...i,list:i.list.map(s=>s.domain===site.domain?updated:s)})
+      const draft=this.draft()
+      if(draft?.site===site){
+        this.draft.set({...draft,site:updated,revision:updated.revision})
+        this.original=JSON.stringify(this.draft())
+      }
+      this.message.set(site.domain+(updated.force_https?' 已开启强制 HTTPS':' 已关闭强制 HTTPS，证书继续生效'))
     })
   }
   async certificate(host:Host,action:'issue'|'test'|'renew'){
