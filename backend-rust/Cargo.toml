@@ -1,6 +1,6 @@
 [package]
 name = "armguard"
-version = "1.4.0-alpha.1"
+version = "1.4.0"
 default-run = "armguard"
 edition = "2021"
 rust-version = "1.85"
