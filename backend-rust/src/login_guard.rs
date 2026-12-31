@@ -313,6 +313,14 @@ mod tests {
         assert_eq!(peer.source(&h), "127.0.0.1");
         peer.address = "2001:db8::2".parse().unwrap();
         assert_eq!(peer.source(&h), "2001:db8::2");
+        peer.local_http = true;
+        assert_eq!(peer.source(&h), "2001:db8::2");
+        peer.address = "::1".parse().unwrap();
+        assert_eq!(peer.source(&h), "198.51.100.4");
+        h.append("x-forwarded-for", "192.0.2.7".parse().unwrap());
+        assert_eq!(peer.source(&h), "::1");
+        h.insert("x-forwarded-for", "unknown".parse().unwrap());
+        assert_eq!(peer.source(&h), "::1");
     }
 
     #[tokio::test]
@@ -325,9 +333,11 @@ mod tests {
         let other = "192.0.2.14";
         let answer = db
             .run(move |c| {
-                for _ in 0..3 {
-                    failed(c, ip, "admin", None)?;
+                for _ in 0..2 {
+                    assert!(matches!(failed(c, ip, "admin", None)?, Denial::Credentials));
                 }
+                assert!(matches!(failed(c, ip, "admin", None)?, Denial::Puzzle(..)));
+                failed(c, other, "admin", None)?;
                 let (id, x) = c.query_row("SELECT id,x FROM login_puzzles", [], |r| {
                     Ok((r.get::<_, String>(0)?, r.get::<_, u16>(1)?))
                 })?;
@@ -354,12 +364,41 @@ mod tests {
         )
         .unwrap();
         let peer = Peer {
-            address: ip.parse().unwrap(),
-            local_http: false,
+            address: "127.0.0.1".parse().unwrap(),
+            local_http: true,
         };
+        let mut headers = HeaderMap::new();
+        headers.insert("x-forwarded-for", ip.parse().unwrap());
         let response = auth::login(
             State(db.clone()),
             ConnectInfo(peer),
+            headers,
+            Json(input),
+        )
+        .await?;
+        assert_eq!(response.status(), StatusCode::OK);
+        db.run(move |c| {
+            assert_eq!(
+                c.query_row("SELECT count(*) FROM login_sources", [], |r| r.get::<_, i64>(0))?,
+                1
+            );
+            assert_eq!(
+                c.query_row("SELECT ip FROM login_sources", [], |r| r.get::<_, String>(0))?,
+                other
+            );
+            Ok(())
+        })
+        .await?;
+
+        let direct = Peer {
+            address: other.parse().unwrap(),
+            local_http: false,
+        };
+        let input = serde_json::from_value(json!({"username":"admin","password":password.trim()}))
+            .unwrap();
+        let response = auth::login(
+            State(db.clone()),
+            ConnectInfo(direct),
             HeaderMap::new(),
             Json(input),
         )
@@ -367,8 +406,7 @@ mod tests {
         assert_eq!(response.status(), StatusCode::OK);
         db.run(move |c| {
             assert_eq!(
-                c.query_row("SELECT count(*) FROM login_sources", [], |r| r
-                    .get::<_, i64>(0))?,
+                c.query_row("SELECT count(*) FROM login_sources", [], |r| r.get::<_, i64>(0))?,
                 0
             );
             for duration in [900, 1800, 3600, 3600] {
@@ -383,6 +421,14 @@ mod tests {
                 assert!(check(c, other, "admin", None, false)?.is_none());
                 c.execute("UPDATE login_sources SET blocked_until=0", [])?;
             }
+            manage(c, "admin", ip, None)?;
+            assert!(check(c, ip, "admin", None, false)?.is_none());
+            for _ in 0..4 {
+                failed(c, ip, "admin", None)?;
+            }
+            assert!(matches!(failed(c, ip, "admin", None)?, Denial::Blocked(900)));
+            manage(c, "admin", ip, None)?;
+            assert!(check(c, ip, "admin", None, false)?.is_none());
             manage(c, "admin", ip, Some(true))?;
             for _ in 0..5 {
                 failed(c, ip, "admin", None)?;

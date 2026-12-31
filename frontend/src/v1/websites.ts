@@ -16,8 +16,8 @@ import {DatePipe} from '@angular/common'
 import {FormsModule} from '@angular/forms'
 
 interface Certificate { xray?:string[]; issuer:string; serial:string; expires:number|null; renewal:boolean }
-interface Host { domain:string; revision?:string; certificate:Certificate|null }
-interface Site extends Host { aliases?:string[]; root?:string; remark?:string; bundle?:boolean; route?:string; revision:string; enabled:boolean; tls:boolean; force_https:boolean; upstream?:string; port:number|null }
+interface Host { domain:string; revision?:string; certificate:Certificate|null; enabled?:boolean; tls?:boolean; aliases?:string[] }
+interface Site extends Host { root?:string; remark?:string; bundle?:boolean; route?:string; revision:string; enabled:boolean; tls:boolean; force_https:boolean; upstream?:string; port:number|null }
 interface Inventory {
   list:Site[]
   panel:string
@@ -227,11 +227,13 @@ export class Websites implements OnInit,OnDestroy {
       }
       if(directory&&!await this.dialogs.confirm('将公开工作区「'+directory+'」的全部静态文件。请确认不含私密数据。'+(d.revision?'原站点内容将被替换，建议先备份。':''),'发布到 '+domain+'？',false))return
       if(d.type==='html'&&new TextEncoder().encode(d.html).length>49152)throw Error('静态首页最多 48 KiB')
+      const issue=!!d.issue
+      if(issue&&!await this.confirmIssue(names,true))return
       const saved=await this.api<Site>('/websites','POST',{action:d.revision?'update':'create',domain,aliases,revision:d.revision,route:d.route,
         remark:d.remark?.trim()??'',...(proxy?{upstream}:directory?{directory}:d.type==='static'?{root,adopt:!!d.adopt,welcome:d.welcome!==false}:{html:d.html})})
       this.draft.set(null);this.search='';if(d.revision)this.message.set(domain+' 已保存，Nginx 将在几秒内生效')
       if(!d.revision)this.created.set(saved)
-      if(d.issue){
+      if(issue){
         try{await this.queueCertificate(saved,'issue')}
         catch(e){this.error.set('网站已创建，证书未提交。'+(e instanceof Error?e.message:''))}
       }
@@ -273,15 +275,23 @@ export class Websites implements OnInit,OnDestroy {
       this.message.set(site.domain+(updated.force_https?' 已开启强制 HTTPS':' 已关闭强制 HTTPS，证书继续生效'))
     })
   }
+  private confirmIssue(names:string[],creating=false){
+    return this.dialogs.confirm(
+      '请确认 '+names.join('、')+' 已解析到本机。点击确认即同意 Let’s Encrypt 服务条款。若没有账户，Certbot 将使用无邮箱方式注册。内置防火墙会放行 TCP 80 和 443。签发后自动跳转到 HTTPS，切换共享 443 时节点会短暂重启。',
+      creating?'创建网站并申请证书？':'申请网站证书？',false)
+  }
   async certificate(host:Host,action:'issue'|'test'|'renew'){
-    if(action==='issue' && !await this.dialogs.confirm('确认 '+[host.domain,...(host as Site).aliases??[]].join('、')+' 已解析至本机，并向 Let’s Encrypt 申请正式证书？内置防火墙会自动放行 TCP 80 和 443。签发成功后将自动跳转到 HTTPS。如需共享 443，已接管的自动模式节点将短暂重启。','申请证书',false))return
+    if(this.job()||this.busy())return
+    if(this.draft()&&this.modified){this.error.set('请先保存或放弃网站修改，再操作证书。');return}
+    if(action==='issue'&&!await this.confirmIssue([host.domain,...host.aliases??[]]))return
     this.act(async()=>{
       await this.queueCertificate(host,action)
       this.draft.set(null);this.created.set(null)
     })
   }
   private async queueCertificate(host:Host,action:string){
-    const r=await this.api<{task_id:number}>('/websites','POST',{action,domain:host.domain,revision:host.revision})
+    const r=await this.api<{task_id:number}>('/websites','POST',{action,domain:host.domain,revision:host.revision,
+      ...(action==='issue'?{agree_tos:true}:{})})
     this.watch(r.task_id)
   }
   private watch(id:number){

@@ -133,21 +133,22 @@ check_ports() {
     local check_list=("$port" "$((port+1))" "$((port+2))")
     if [[ $unit == armguard-v1 && -n ${ARMGUARD_HTTPS_PORT:-} ]]; then
         [[ $ARMGUARD_HTTPS_PORT =~ ^[0-9]{1,5}$ && 10#$ARMGUARD_HTTPS_PORT -ge 1024 && 10#$ARMGUARD_HTTPS_PORT -le 65535 ]] || die 'ARMGUARD_HTTPS_PORT 需为 1024 至 65535 的整数'
-        check_list+=("$((10#$ARMGUARD_HTTPS_PORT))")
+        local requested=$((10#$ARMGUARD_HTTPS_PORT))
+        (( requested != port && requested != port+1 && requested != port+2 )) || die "HTTPS 端口 $requested 与面板内部端口冲突，请更换 ARMGUARD_HTTPS_PORT"
+        check_list+=("$requested")
     fi
+    if ! command -v ss >/dev/null; then echo '端口占用将在安装 iproute2 后检查'; return 0; fi
     for p in "${check_list[@]}"; do
         if ((p==port+1)) && [[ ! -x $base/nginx && ! -x /usr/sbin/nginx ]]; then continue; fi
         listeners=$(ss -H -ltn "sport = :$p")
-        [[ -z $listeners ]] || die "Port $p in use"
+        [[ -z $listeners ]] || die "TCP $p 已被占用，请检查监听服务或更换端口"
     done
 }
 pick_https_port() {
     local cand
     if [[ -n ${ARMGUARD_HTTPS_PORT:-} ]]; then
-        cand=$((10#$ARMGUARD_HTTPS_PORT))
-        (( cand >= 1024 && cand <= 65535 && cand != port && cand != port+1 && cand != port+2 )) || die "无效的 ARMGUARD_HTTPS_PORT: $ARMGUARD_HTTPS_PORT"
-        [[ -z $(ss -H -ltn "sport = :$cand") ]] || die "Port $cand in use"
-        https_port=$cand
+        # check_ports has already validated the explicit port.
+        https_port=$((10#$ARMGUARD_HTTPS_PORT))
         return 0
     fi
     for _ in {1..40}; do
@@ -193,7 +194,7 @@ if [[ $action == check ]]; then
     else
         [[ ! -e $base && ! -e $state && ! -e $service && ! -L $cli ]] || die '存在旧安装或残留数据，请先核对'
         for item in "${admin_units[@]}";do [[ ! -e /etc/systemd/system/$item ]] || die "Existing unit: $item"; done
-        if command -v ss >/dev/null; then check_ports; else echo '端口检查将在安装 iproute2 后进行'; fi
+        check_ports
         echo '新主机预检通过，可执行 install。'
     fi
     exit 0
@@ -264,6 +265,7 @@ PY
 if [[ $action == install ]]; then
     [[ ! -e $base && ! -e $state && ! -e $service && ! -L $state && ! -L $service ]] || die 'Existing deployment detected'
     check_ports
+    if [[ $unit == armguard-v1 ]]; then pick_https_port; fi
     systemd-sysusers "$PWD/deploy/armguard-sysusers.conf"
     fresh_failed() {
         trap - ERR
@@ -355,7 +357,6 @@ else
     lan_ip=''
     entry_path=''
     if [[ $action == install ]]; then
-        pick_https_port
         install -d -m0700 -o ag-panel -g ag-panel "$state" "$state/tls"
         if [[ ${ARMGUARD_ENTRY_PATH:-} == off ]]; then
             entry_path=''

@@ -5,7 +5,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 version=$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml)
 old=$(cat /opt/armguard-v1/VERSION)
-[[ $old == "$version" || $old == 1.0.0 || $old == 1.1.0 || $old == 1.0.0-alpha.12 || $old == 1.0.0-beta.1 || $old == 1.0.0-beta.2 || $old == 1.0.0-beta.3 || $old =~ ^1\.0\.0-rc\.[1-5]$ || $old =~ ^1\.1\.0-rc\.[1-9][0-9]*$ ]]
+[[ $old == "$version" || $old == 1.2.0 || $old == 1.0.0 || $old == 1.1.0 || $old == 1.0.0-alpha.12 || $old == 1.0.0-beta.1 || $old == 1.0.0-beta.2 || $old == 1.0.0-beta.3 || $old =~ ^1\.0\.0-rc\.[1-5]$ || $old =~ ^1\.1\.0-rc\.[1-9][0-9]*$ ]]
 checks=(--upgrade)
 if [[ $old == 1.0.0-alpha.12 ]]; then checks+=(--legacy); fi
 cd release
@@ -17,6 +17,14 @@ tar -xzf "$file" -C "$stage"
 candidate="$stage/armguard-v$version-linux"
 test -s "$candidate/VERSION"
 state=/var/lib/armguard-v1
+access_state() {
+    # Compare locally without logging the private entry path or key material.
+    for path in entry_path tls/panel.crt tls/panel.key; do
+        if [[ -f $state/$path ]]; then sha256sum "$state/$path"; fi
+    done
+    systemctl show armguard-v1 -p Environment --value | tr ' ' '\n' | sed -n '/^ARMGUARD_HTTPS_PORT=/p'
+}
+original_access=$(access_state)
 if [[ -z ${AG_TEST_PASSWORD:-} ]]; then
     AG_TEST_PASSWORD=$(<"$state/initial_admin_password")
 fi
@@ -24,6 +32,7 @@ runuser -u ag-panel -- mkdir -p "$state/files"
 runuser -u ag-panel -- bash -c 'set -C; if [[ ! -f $1 ]]; then echo keep-12 > "$1"; fi; grep -qx keep-12 "$1"' _ "$state/files/upgrade.txt"
 armguard backup
 verify_old() {
+    [[ $(access_state) == "$original_access" ]]
     armguard doctor
     AG_TEST_PASSWORD="$AG_TEST_PASSWORD" python3 -B ../tests/installed.py "$old" "${checks[@]}"
 }
@@ -51,6 +60,7 @@ test "$pid" = "$(systemctl show -p MainPID --value armguard-v1)"
 )
 verify_old
 armguard update "$file" "$(cut -d ' ' -f1 "$file.sha256")"
+[[ $(access_state) == "$original_access" ]]
 armguard doctor
 AG_TEST_PASSWORD="$AG_TEST_PASSWORD" python3 -B ../tests/installed.py "$version" --upgrade
 python3 -I - "$state/panel.sqlite3" <<'PY'

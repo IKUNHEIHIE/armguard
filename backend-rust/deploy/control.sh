@@ -275,7 +275,9 @@ show_menu() {
  (4) 查看面板访问信息       (11) 关闭双因素认证 (2FA)
  (5) 修改面板管理员密码     (12) 清除登录锁定限制
  (6) 查看面板运行日志       (13) 关闭系统防火墙 (应急解锁)
- (7) 面板健康检查 (doctor)   (0) 退出
+ (7) 健康检查与修复建议     (14) 校验并升级面板
+ (0) 退出                   (15) 查看快照与回退
+                            (16) 归档并卸载面板
 =========================================================
 MENU
 }
@@ -290,7 +292,7 @@ if [[ $# == 0 ]]; then
         exec sudo -- "$cli"
     fi
     show_menu
-    read -r -p '请输入命令编号 [0-13]：' choice
+    read -r -p '请输入命令编号 [0-16]：' choice
     case "$choice" in
         1) set -- restart ;;
         2) set -- stop ;;
@@ -305,6 +307,25 @@ if [[ $# == 0 ]]; then
         11) set -- disable-2fa ;;
         12) set -- unlock ;;
         13) set -- disable-firewall ;;
+        14)
+            echo "当前版本 $(cat "$base/VERSION")。请从可信发布页取得 Linux 压缩包及其 SHA256。"
+            IFS= read -r -p '安装包路径或 HTTPS 地址（留空取消）> ' bundle
+            [[ -n $bundle ]] || exit 0
+            [[ $bundle == https://* || ( -f $bundle && $bundle != -* ) ]] || die '请提供本地文件或 HTTPS 地址'
+            read -r -p '安装包 SHA256（留空取消）> ' checksum
+            [[ -n $checksum ]] || exit 0
+            [[ $checksum =~ ^[0-9a-fA-F]{64}$ ]] || die 'SHA256 应为 64 位十六进制字符串'
+            confirm '校验通过后将创建快照并重启面板。' UPDATE
+            set -- update "$bundle" "$checksum" ;;
+        15)
+            points=$("$cli" snapshots)
+            if [[ -z $points ]]; then echo '暂无可回退的升级快照。'; exit 0; fi
+            printf '%s\n' "$points"
+            read -r -p '要回退的 upgrade-XXXXXXXX 编号（留空退出）> ' point
+            [[ -n $point ]] || exit 0
+            [[ $point =~ ^upgrade-[a-zA-Z0-9]{8}$ && -f $snapshots/$point/checksums ]] || die '未找到该快照'
+            set -- rollback "$point" ;;
+        16) set -- uninstall ;;
         0|'') exit 0 ;;
         *) die "无效编号：$choice" ;;
     esac
@@ -364,7 +385,7 @@ PY
         ;;
     doctor)
         refresh_ports
-        echo "ArmGuard $(cat "$base/VERSION") · $(uname -m) · 127.0.0.1:$port${https_port:+ · https://:$https_port}"
+        echo "ArmGuard $(cat "$base/VERSION") · $(uname -m) · 127.0.0.1:$port${https_port:+ · https://127.0.0.1:$https_port}"
         grep '^PRETTY_NAME=' /etc/os-release
         systemctl show "$unit" -p ActiveState -p MemoryCurrent -p CPUUsageNSec -p NRestarts
         df -h "$state"
@@ -381,17 +402,32 @@ PY
                 failed=1
             fi
         fi
-        if curl -q -fsS --max-time 3 "http://127.0.0.1:$port/healthz"; then echo 'Health: OK'; else failed=1; fi
-        if [[ -n $https_port ]]; then
-            if curl -q -kfsS --max-time 3 "https://127.0.0.1:$https_port/healthz"; then echo "HTTPS (:$https_port): OK"; else failed=1; fi
+        if curl -q -fsS --max-time 3 "http://127.0.0.1:$port/healthz" >/dev/null; then echo 'Health: OK'
+        else
+            echo "本机面板无响应。先执行 sudo ${cli##*/} logs 查看日志，服务已停止时执行 sudo ${cli##*/} start。"
+            failed=1
         fi
-        as_panel python3 -I - "$state/panel.sqlite3" <<'PY'
+        if [[ -n $https_port ]]; then
+            if curl -q -kfsS --max-time 3 "https://127.0.0.1:$https_port/healthz" >/dev/null; then echo "HTTPS (:$https_port): OK"
+            else
+                echo "本机 HTTPS 无响应。请核对证书和 TCP $https_port 占用，端口冲突时运行 sudo ${cli##*/} port。"
+                failed=1
+            fi
+        fi
+        if ! as_panel python3 -I - "$state/panel.sqlite3" <<'PY'
 import sqlite3,sys
 db=sqlite3.connect('file:'+sys.argv[1]+'?mode=ro',uri=True)
 db.execute('PRAGMA trusted_schema=OFF')
 if db.execute('PRAGMA quick_check').fetchone()!=('ok',): sys.exit('Database check failed')
 print('Database: OK, schema',db.execute('PRAGMA user_version').fetchone()[0])
 PY
+        then
+            echo "无法验证面板数据库。请先保留 $state，检查磁盘和权限，再运行 sudo ${cli##*/} snapshots 查看升级快照。"
+            failed=1
+        fi
+        if ((failed == 0)); then
+            echo "本机检查通过。若仍无法访问，请用 sudo ${cli##*/} info 核对完整入口，再检查防火墙、云安全组或反向代理。"
+        fi
         echo "Notifications: $config (example: $base/notify.example.json)"
         if [[ -e $config ]]; then
             as_panel python3 -I - "$config" <<'PY'
@@ -456,7 +492,7 @@ PY
         if [[ $unit == armguard-v1 ]]; then
             for svc in armguard-ops.socket armguard-web.socket armguard-inventory.timer; do
                 if systemctl is-active --quiet "$svc" || systemctl is-enabled --quiet "$svc" 2>/dev/null; then
-                    die "Disable dependent unit first: $svc"
+                    die "依赖服务 $svc 仍在使用面板。请先核对该服务的用途并停用，面板尚未卸载。"
                 fi
             done
         fi

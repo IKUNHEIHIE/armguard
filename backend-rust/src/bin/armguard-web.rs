@@ -559,7 +559,12 @@ fn inventory(policy: &Policy) -> Result<Value> {
         "nginx":admin::ready("web")}),
     )
 }
-fn certbot(action: &str, domain: &str, aliases: &[String]) -> Result<()> {
+fn certbot_args<'a>(
+    action: &str,
+    domain: &'a str,
+    aliases: &'a [String],
+    agree_tos: bool,
+) -> Result<Vec<&'a str>> {
     let mut args = vec!["--non-interactive", "--cert-name", domain];
     match action {
         "issue" => args.extend([
@@ -580,12 +585,20 @@ fn certbot(action: &str, domain: &str, aliases: &[String]) -> Result<()> {
         _ => return Err(BAD),
     }
     if action == "issue" {
+        // Older clients can still issue with an existing account.
+        if agree_tos {
+            args.extend(["--agree-tos", "--register-unsafely-without-email"]);
+        }
         for alias in aliases {
             args.extend(["-d", alias.as_str()]);
         }
     }
+    Ok(args)
+}
+
+fn certbot(action: &str, domain: &str, aliases: &[String], agree_tos: bool) -> Result<()> {
     let output = Command::new("/usr/bin/certbot")
-        .args(args)
+        .args(certbot_args(action, domain, aliases, agree_tos)?)
         .output()
         .map_err(|_| (502, "无法启动 Certbot，请检查软件安装状态"))?;
     if !output.status.success() {
@@ -606,6 +619,8 @@ fn certbot_reason(text: &str) -> Option<&'static str> {
         Some("域名解析失败，请核对主域名和所有别名的 A、AAAA 记录")
     } else if text.contains("Invalid response from") {
         Some("验证文件响应异常，请检查域名解析、CDN 和 /.well-known/acme-challenge/ 路径")
+    } else if text.contains("--agree-tos") || text.contains("--register-unsafely-without-email") {
+        Some("尚未完成 Certbot 账户注册，请刷新面板重新申请并确认服务条款，或先在服务器上注册账户")
     } else {
         None
     }
@@ -675,7 +690,7 @@ fn execute(req: Request, archive: &mut Option<fs::File>) -> Result<Value> {
         if !matches!(req.action.as_str(), "test" | "renew") {
             return Err((403, "面板域名受保护"));
         }
-        certbot(&req.action, domain, &[])?;
+        certbot(&req.action, domain, &[], false)?;
         return Ok(certificate(domain));
     }
     let old = if req.action == "create" {
@@ -814,14 +829,14 @@ fn execute(req: Request, archive: &mut Option<fs::File>) -> Result<Value> {
             if let Some(change) = admin::firewall::website_ports(true)? {
                 change.apply()?;
             }
-            certbot("issue", domain, &next.aliases)?;
+            certbot("issue", domain, &next.aliases, req.agree_tos == Some(true))?;
             next.tls = true;
         }
         "test" | "renew" => {
             if !next.tls {
                 return Err((409, "请先申请证书"));
             }
-            certbot(&req.action, domain, &[])?;
+            certbot(&req.action, domain, &[], false)?;
             return Ok(certificate(domain));
         }
         _ => return Err(BAD),
@@ -1098,6 +1113,18 @@ mod tests {
         let result = recent_lines(io::Cursor::new(input)).unwrap();
         assert_eq!(result.lines().count(), 100);
         assert!(result.starts_with("20\n") && result.ends_with("119"));
+    }
+    #[test]
+    fn registration_only_on_confirmed_issuance() {
+        let aliases = ["www.example.org".to_owned()];
+        for (action, consent) in [("issue", false), ("issue", true), ("test", true), ("renew", true)] {
+            let args = certbot_args(action, "example.org", &aliases, consent).unwrap();
+            for flag in ["--agree-tos", "--register-unsafely-without-email"] {
+                assert_eq!(args.contains(&flag), action == "issue" && consent);
+            }
+            assert_eq!(args.contains(&"www.example.org"), action == "issue");
+            assert_eq!(args.contains(&"--dry-run"), action == "test");
+        }
     }
     #[test]
     fn certbot_connection_failure_identifies_firewalls() {

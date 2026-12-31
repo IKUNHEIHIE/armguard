@@ -57,6 +57,8 @@ pub struct PathRule {
 #[serde(deny_unknown_fields)]
 pub struct Request {
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub agree_tos: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub rules: Option<SiteRules>,
     pub action: String,
     pub domain: String,
@@ -86,6 +88,9 @@ impl Request {
     }
 
     pub fn valid(&self) -> bool {
+        if self.agree_tos.is_some() && self.action != "issue" {
+            return false;
+        }
         if self
             .remark
             .as_ref()

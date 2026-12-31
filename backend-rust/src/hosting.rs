@@ -94,6 +94,7 @@ fn response(reply: Reply) -> Api {
 pub async fn list(State(_db): State<Db>, Extension(user): Extension<User>) -> Api {
     user.admin()?;
     let req = Request {
+        agree_tos: None,
         action: "list".into(),
         domain: String::new(),
         revision: None,
@@ -522,6 +523,7 @@ pub struct SiteCopy {
 }
 pub async fn backup_site(db: &Db, domain: String) -> Result<String> {
     let req = Request {
+        agree_tos: None,
         domain: domain.clone(),
         action: "snapshot".into(),
         html: None,
@@ -671,6 +673,7 @@ pub async fn copies(
         .filter(|d| crate::hosting_protocol::domain_valid(d))
         .ok_or(Error::invalid("域名无效"))?;
     let mut req = Request {
+        agree_tos: None,
         domain: domain.clone(),
         action: "snapshot".into(),
         html: None,

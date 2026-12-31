@@ -10,6 +10,13 @@ file="armguard-v$version-linux.tar.gz"
 sha256sum -c "$file.sha256"
 sha256sum -c "armguard-v$version-setup.sh.sha256"
 bash "armguard-v$version-setup.sh" check
+for internal in 18089 18090 18091; do
+    if result=$(ARMGUARD_HTTPS_PORT=$internal bash "armguard-v$version-setup.sh" check 2>&1); then
+        echo "Preflight accepted internal port $internal" >&2
+        exit 1
+    fi
+    grep -F "HTTPS 端口 $internal 与面板内部端口冲突" <<<"$result"
+done
 [[ ! -e /opt/armguard-v1 && ! -e /var/lib/armguard-v1 ]]
 # Exercise the exact release command with local fixtures before publishing.
 # Only the two expected GitHub downloads are intercepted. Health checks use real curl.

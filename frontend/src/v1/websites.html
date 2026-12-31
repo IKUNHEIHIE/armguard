@@ -73,7 +73,10 @@
               <small>续期配置{{cert.renewal?'已就绪':'缺失'}}</small>
             </details>}
           </div>
-          @if(host.certificate;as cert){
+          @if(host.revision&&!host.tls){
+            <small>{{!host.enabled?'网站已停用，请先启用':host.certificate?'已有证书，HTTPS 尚未启用':'尚无证书'}}</small>
+            <div class="controls"><button matButton="outlined" [disabled]="busy()||!!job()||!host.enabled" (click)="certificate(host,'issue')">{{host.certificate?'重试启用 HTTPS':'申请证书'}}</button></div>
+          }@else if(host.certificate;as cert){
             <div><span class="status" [class.warn]="days(cert)<=30">{{expiry(cert)}}</span>
               @if(cert.expires){<small>{{cert.expires*1000|date:'yyyy-MM-dd HH:mm'}} 到期</small>}
             </div>
@@ -82,8 +85,7 @@
               <button matButton="outlined" [disabled]="busy()||!!job()||!cert.renewal" (click)="certificate(host,'renew')">检查续期</button>
             </div>
           }@else{
-            <small>尚无证书</small>
-            @if(host.revision){<div class="controls"><button matButton="outlined" [disabled]="busy()||!!job()" (click)="certificate(host,'issue')">申请证书</button></div>}
+            <small>{{host.tls?'无法读取证书，请检查 Certbot 证书文件':'尚无证书'}}</small>
           }
         </div>
       }@empty{@if(!busy()&&!error()){<ag-empty scene="search" heading="没有匹配的域名" action="清除筛选" (proceed)="search=''"/>}}
@@ -138,7 +140,7 @@
         }
         <mat-form-field appearance="outline" class="remark"><mat-label>备注</mat-label><input matInput name="remark" [(ngModel)]="d.remark" placeholder="可选" maxlength="100"></mat-form-field>
         @if(!d.site){
-          <mat-checkbox name="issue" [(ngModel)]="d.issue">同时申请 SSL 证书</mat-checkbox>
+          <mat-checkbox name="issue" [disabled]="busy()" [(ngModel)]="d.issue">同时申请 SSL 证书</mat-checkbox>
           <small>内置防火墙会自动放行 TCP {{d.issue?'80 和 443':'80'}}。云安全组和其他防火墙需单独放行。</small>
           @if(d.issue){<small>所有域名须解析到本机。签发后自动启用 HTTPS，失败时保留 HTTP 网站。如需共享 443，已接管的自动模式节点将短暂重启。</small>}
         }
@@ -161,15 +163,16 @@
             <p>HTTPS 已启用 · {{expiry(cert)}}</p><small>{{cert.issuer}}</small>
             <p>证书覆盖的站点域名</p><strong>{{d.domain}}</strong>
             <div class="inline">
-              <button type="button" matButton="outlined" [disabled]="busy()||!!job()" (click)="certificate(s,'test')">续期演练</button>
-              <button type="button" matButton="filled" [disabled]="busy()||!!job()" (click)="certificate(s,'renew')">检查续期</button>
+              <button type="button" matButton="outlined" [disabled]="busy()||!!job()||!cert.renewal" (click)="certificate(s,'test')">续期演练</button>
+              <button type="button" matButton="filled" [disabled]="busy()||!!job()||!cert.renewal" (click)="certificate(s,'renew')">检查续期</button>
             </div>
+            @if(!cert.renewal){<small>缺少 Certbot 续期配置，请先恢复该域名的续期配置。</small>}
            }@else if(s.tls){
             <p>暂时无法读取证书，请检查 Certbot 证书文件。</p>
            }@else{
             <p>{{s.enabled?'请将全部域名解析至本机。申请时会自动检查并放行内置防火墙的 TCP 80 和 443，云安全组和其他防火墙需单独放行。':'请先启用网站再申请证书。'}}</p>
             <strong>{{d.domain}}</strong>
-            <button type="button" matButton="filled" [disabled]="busy()||!!job()||!s.enabled" (click)="certificate(s,'issue')">申请证书</button>
+            <button type="button" matButton="filled" [disabled]="busy()||!!job()||!s.enabled" (click)="certificate(s,'issue')">{{s.certificate?'重试启用 HTTPS':'申请证书'}}</button>
            }
          }@else if(section===4&&d.rules){
            <mat-form-field appearance="outline"><mat-label>路由规则</mat-label>
