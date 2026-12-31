@@ -1,3 +1,4 @@
+import {JobFeed} from './job-feed'
 import {Feedback} from './feedback'
 import {Component,EventEmitter,Input,Output,inject,signal} from '@angular/core'
 import {FormsModule} from '@angular/forms'
@@ -36,6 +37,7 @@ interface Release{version:string;newer:boolean;url?:string;hash?:string}
   `]
 })
 export class PanelSettings{
+  @Input({required:true}) feed!:JobFeed
   @Input({required:true}) api!:<T>(url:string,method?:string,body?:unknown)=>Promise<T>
   readonly current=location.origin
   readonly tabs=sections
@@ -53,30 +55,43 @@ export class PanelSettings{
   port=8443
   url(e:Entry){return 'https://'+e.domain+':'+e.port}
   readonly progress=signal<{state:string;version:string}|null>(null)
-  private timer?:number
+  private watchController?:AbortController
   private disposed=false
-  ngOnDestroy(){this.disposed=true;clearTimeout(this.timer)}
-  private async watch(retry=0){
-    clearTimeout(this.timer)
+  ngOnDestroy(){this.disposed=true;this.watchController?.abort()}
+  private async watch(id?:number){
+    this.watchController?.abort()
+    const controller=this.watchController=new AbortController()
     try{
+      if(!id&&!this.feed.loaded())await this.feed.refresh()
+      if(controller.signal.aborted)return
+      const pending=this.feed.rows().find(j=>j.kind==='panel_update'&&j.stage==='running')
+      const task=id??pending?.task_id
+      if(task){
+        const version=pending?.detail??this.progress()?.version??''
+        this.progress.set({state:'running',version})
+        const result=await this.feed.wait(task,controller.signal)
+        if(controller.signal.aborted)return
+        this.progress.set({state:result.stage==='done'?'success':'failed',version})
+        if(result.stage!=='done')this.error.set(result.detail)
+        return
+      }
       const status=await this.api<{state:string;version:string}>('/admin','POST',{op:'update_status'})
-      this.progress.set(status)
-      if(status.state!=='running')return
-      retry=0
-    }catch{
-      if(!this.progress()||retry++>=12){this.progress.set(null);this.error.set('无法读取升级进度，请刷新或重新登录。');return}
+      if(!controller.signal.aborted)this.progress.set(status)
+    }catch(e){
+      if(!controller.signal.aborted){this.progress.set(null);this.error.set((e as Error).message)}
     }
-    if(!this.disposed&&this.tab==='版本更新')this.timer=window.setTimeout(()=>this.watch(retry),4000)
   }
   async upgrade(r:Release){
     if(!await this.dialogs.confirm('升级至 '+r.version+' 将创建快照并短暂重启面板。请先保存编辑中的文件，等待其他任务完成。','立即升级？'))return
     this.act(async()=>{
-      this.progress.set(await this.api<{state:string;version:string}>('/admin','POST',{op:'panel_update',name:r.version,target:r.hash}))
-      this.release.set(null);void this.watch()
+      const task=await this.api<{task_id:number;state:string;version:string}>('/admin','POST',{op:'panel_update',scope:'background',name:r.version,target:r.hash})
+      this.progress.set(task)
+      this.release.set(null)
+      if(!this.disposed&&this.tab==='版本更新')void this.watch(task.task_id)
     })
   }
   @Input({required:true}) set section(name:SettingsSection){
-    clearTimeout(this.timer)
+    this.watchController?.abort()
     this.tab=name;this.error.set('');this.note.set('')
     if(name==='版本更新')void this.watch()
     if((name==='访问设置'||name==='版本更新')&&!this.info())this.load()

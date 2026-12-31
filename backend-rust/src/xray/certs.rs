@@ -617,32 +617,6 @@ pub fn publish() -> Result<()> {
     )
 }
 
-pub fn affected(domain: &str) -> Vec<String> {
-    let mut out = vec![];
-    let Ok(entries) = fs::read_dir(ROOT) else {
-        return out;
-    };
-    for entry in entries.flatten() {
-        if !entry.path().join("managed").is_file() {
-            continue;
-        }
-        let Ok(buf) = fs::read(entry.path().join("metadata")) else {
-            continue;
-        };
-        let Ok(meta) = serde_json::from_slice::<Value>(&buf) else {
-            continue;
-        };
-        if let Some(nodes) = meta["nodes"].as_object() {
-            for n in nodes.values() {
-                if n["cert"] == format!("acme/{domain}") {
-                    out.push(s(&n["name"]).into())
-                }
-            }
-        }
-    }
-    out
-}
-
 // Check the leaf served by changed managed TLS listeners, not only the PEM on disk.
 pub fn live_matches(before: &Plan, after: &Plan) -> bool {
     let old = nodes::all(before);

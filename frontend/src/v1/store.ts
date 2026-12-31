@@ -1,4 +1,5 @@
-import {XrayManager} from './xray/manager'
+import {Job,JobFeed} from './job-feed'
+import {Extensions} from './extensions'
 import {Feedback} from './feedback'
 import {DialogIcon} from './dialogs'
 import {Component,Input,OnInit,OnDestroy,inject,signal} from '@angular/core'
@@ -23,15 +24,17 @@ interface ModuleInfo {
   revision?:string; memory?:number; used?:number|null
 }
 export type ModuleName='mariadb'|'pgsql'|'web'|'docker'
-type Status=Record<ModuleName,boolean>&{states?:Record<ModuleName,ModuleState>;running:boolean;last:string;hint?:string;panel:string|null}
+type Status=Record<ModuleName,boolean>&{plugins?:Record<string,boolean>;states?:Record<ModuleName,ModuleState>;running:boolean;last:string;hint?:string;panel:string|null}
 
 @Component({
   selector:'ag-store',standalone:true,
-  imports:[XrayManager,Feedback,DialogIcon,MatCardModule,MatButtonModule,MatInputModule,MatFormFieldModule,MatProgressBarModule,FormsModule,PanelDialog],
+  imports:[Extensions,Feedback,DialogIcon,MatCardModule,MatButtonModule,MatInputModule,MatFormFieldModule,MatProgressBarModule,FormsModule,PanelDialog],
   templateUrl:'./store.html',styleUrl:'./store.scss'
 })
 export class Store implements OnInit,OnDestroy{
   extension=signal(false)
+  @Input({required:true}) feed!:JobFeed
+  private readonly lifetime=new AbortController()
   @Input({required:true}) api!:Api
   private dialogs=inject(Dialogs)
   private disposed=false
@@ -39,7 +42,7 @@ export class Store implements OnInit,OnDestroy{
   notice=signal('')
   busy=signal(false)
   ngOnInit(){this.refresh()}
-  ngOnDestroy(){this.disposed=true;clearTimeout(this.timer)}
+  ngOnDestroy(){this.lifetime.abort();this.disposed=true;clearTimeout(this.timer)}
   async act(fn:()=>Promise<void>){
     if(this.busy())return
     this.busy.set(true);this.error.set('');this.notice.set('')
@@ -67,10 +70,22 @@ export class Store implements OnInit,OnDestroy{
   private taskId?:number
   private track(name:ModuleName,id?:number){
     if(this.disposed)return
-    this.taskId=id
     this.state.update(s=>s&&{...s,running:true,last:name+' running'})
     clearTimeout(this.timer)
-    this.timer=setTimeout(()=>this.refresh(),1700)
+    if(!id){this.timer=setTimeout(()=>this.refresh(),4500);return}
+    this.follow(id)
+  }
+  private follow(id:number){
+    this.taskId=id
+    void this.feed.wait(id,this.lifetime.signal).then(job=>{
+      this.taskId=undefined
+      this.refresh(job)
+    }).catch(e=>{
+      if(this.disposed)return
+      this.taskId=undefined
+      this.refresh()
+      this.error.set((e as Error).message)
+    })
   }
   async service(name:ModuleName,scope:'start'|'stop'|'restart'){
     if(this.busy()||this.state()?.running)return
@@ -226,15 +241,10 @@ export class Store implements OnInit,OnDestroy{
     const k=this.focusModule
     return k&&this.keys.includes(k)?[k,...this.keys.filter(item=>item!==k)]:this.keys
   }
-  refresh(){
-    if(this.disposed)return
+  refresh(job?:Job){
+    if(this.disposed||this.taskId)return
     this.act(async()=>{
       clearTimeout(this.timer)
-      let job:{detail:string;stage:string}|undefined
-      if(this.taskId){
-        job=await this.api('/tasks/'+this.taskId)
-        if(job?.stage==='running'||job?.stage==='queued')return
-      }
       let s:Status
       try{s=await this.api<Status>('/admin','POST',{op:'modules'})}
       catch(e){
@@ -242,9 +252,12 @@ export class Store implements OnInit,OnDestroy{
         throw e
       }
       if(this.disposed)return
-      this.taskId=undefined
       const finished=this.state()?.running&&!s.running
       this.state.set(s)
+      if(s.running&&!job){
+        const pending=this.feed.rows().find(j=>j.kind==='module'&&j.stage==='running')
+        if(pending)this.follow(pending.task_id)
+      }
       const name=this.configuring()
       if(job){
         if(job.stage==='done')this.notice.set(job.detail)
@@ -259,9 +272,9 @@ export class Store implements OnInit,OnDestroy{
         }
       }
     }).finally(()=>{
-      if(!this.disposed&&this.state()?.running){
+      if(!this.disposed&&!this.taskId&&this.state()?.running){
         clearTimeout(this.timer)
-        this.timer=setTimeout(()=>this.refresh(),this.taskId?2200:4500)
+        this.timer=setTimeout(()=>this.refresh(),4500)
       }
     })
   }

@@ -19,7 +19,7 @@ mod releases;
 mod service;
 pub(crate) mod shared;
 use service::*;
-const ROOT: &str = "/var/lib/armguard-xray";
+use super::ROOT;
 const UNIT: &str = "armguard-xray.service";
 const OPT: &str = "/opt/armguard-xray";
 const ETC: &str = "/etc/armguard-xray";
@@ -173,8 +173,12 @@ pub fn diagnostic() -> Result<Value> {
     }
     Ok(result)
 }
-fn enabled() -> bool {
+pub(super) fn enabled() -> bool {
     Path::new(ROOT).join("enabled").is_file()
+}
+pub(super) fn prepare(r: Admin) -> Result<Value> {
+    let _lock = lock()?;
+    shared::prepare(&r.target, r.revision.as_deref())
 }
 pub fn handle(r: Admin) -> Result<Value> {
     let action = r.name.as_str();
@@ -182,9 +186,6 @@ pub fn handle(r: Admin) -> Result<Value> {
         return Ok(json!({"enabled":false,"instances":[]}));
     }
     let _lock = lock()?;
-    if action == "prepare443" {
-        return shared::prepare(&r.target, r.revision.as_deref());
-    }
     if action == "enable" {
         mkdir(Path::new(ROOT), 0o700)?;
         store(&Path::new(ROOT).join("enabled"), &true)?;

@@ -2,7 +2,7 @@
 use super::*;
 use std::collections::BTreeSet;
 
-const SNIPPET: &str = "/etc/nginx/modules-enabled/zz-armguard-443.conf";
+use super::super::{checked_site, owners, SNIPPET};
 const HEADER: &str = "# ArmGuard HTTPS mux ";
 const DIRECT: &str = "    listen 443 ssl;\n    listen [::]:443 ssl;";
 const LOCAL: &str = "    listen unix:/run/armguard-site-443.sock ssl proxy_protocol;\n    set_real_ip_from unix:;\n    real_ip_header proxy_protocol;\n    port_in_redirect off;";
@@ -152,19 +152,8 @@ pub(crate) fn website(site: &crate::Site, conf: String) -> Result<String> {
     Ok(conf)
 }
 
-fn owners() -> Result<String> {
-    let bytes = command("/usr/bin/ss", &["-H", "-lntp", "sport = :443"], &[], "4")?;
-    Ok(String::from_utf8_lossy(&bytes).trim().into())
-}
-
 pub(super) fn prepare(domain: &str, rev: Option<&str>) -> Result<Value> {
-    if !domain_valid(domain) {
-        return Err(INVALID);
-    }
-    let site = crate::load(domain)?;
-    if Some(site.revision.as_str()) != rev || site.tls || !site.enabled {
-        return Err(crate::CONFLICT);
-    }
+    let site = checked_site(domain, rev)?;
     if let Some(routes) = current()? {
         routes.check(&site)?;
         if !owners()?.contains("\"nginx\"") {

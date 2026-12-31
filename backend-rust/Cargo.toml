@@ -1,11 +1,15 @@
 [package]
 name = "armguard"
-version = "1.2.1"
+version = "1.3.0-alpha.1"
 default-run = "armguard"
 edition = "2021"
 rust-version = "1.85"
 publish = false
 license = "Apache-2.0"
+
+[features]
+default = ["xray"]
+xray = []
 
 [dependencies]
 base64 = "0.22.1"

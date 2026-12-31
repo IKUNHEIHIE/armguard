@@ -11,8 +11,6 @@ pub(super) mod system_files;
 pub(super) mod firewall;
 #[path = "ssh_mgr.rs"]
 mod ssh_mgr;
-#[path = "xray/mod.rs"]
-pub(super) mod xray;
 #[path = "toolbox.rs"]
 mod toolbox;
 use serde_json::{json, Value};
@@ -349,7 +347,9 @@ pub fn handle(r: Admin) -> Result<Value> {
         "module_progress" => return Ok(lifecycle::progress()),
         "module_service" => return lifecycle::service(&r.name, &r.scope),
         "toolbox" => return toolbox::handle(r),
-        "xray" => return xray::handle(r),
+        "prepare_https" => return crate::plugins::prepare_https(r),
+        "xray" if r.name == "prepare443" => return crate::plugins::prepare_https(r),
+        "xray" => return crate::plugins::handle(r),
         "security_fw" => return firewall::handle(r),
         "security_ssh" => return ssh_mgr::handle(r),
         _ => {}

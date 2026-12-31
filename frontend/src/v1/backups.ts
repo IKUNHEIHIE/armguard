@@ -1,3 +1,4 @@
+import {JobFeed} from './job-feed'
 import {Feedback} from './feedback'
 import {MatPaginatorModule} from '@angular/material/paginator'
 import {panelPagination} from './pagination'
@@ -25,7 +26,9 @@ interface Database{name:string;db_name:string;backups:Copy[]}
   templateUrl:'./backups.html',styleUrl:'./backups.scss'
 })
 export class Backups implements OnInit,OnDestroy{
- @Input({required:true}) api!:<T>(url:string,method?:string,body?:unknown)=>Promise<T>
+ @Input({required:true}) feed!:JobFeed
+  private readonly lifetime=new AbortController()
+  @Input({required:true}) api!:<T>(url:string,method?:string,body?:unknown)=>Promise<T>
  @Input() preset?:{engine:string;name:string}
  @Output() plan=new EventEmitter<Target>()
  private dialogs=inject(Dialogs)
@@ -60,14 +63,8 @@ export class Backups implements OnInit,OnDestroy{
  }
  private async wait(id:number){
    this.message.set('任务 #'+id+' 执行中，可在「任务 → 执行记录」查看')
-   while(!this.disposed){
-     await new Promise(resolve=>setTimeout(resolve,1600))
-     if(this.disposed)return
-     const job=await this.api<{stage:string;detail:string}>('/tasks/'+id)
-     if(['running','queued'].includes(job.stage))continue
-     if(job.stage!=='done')throw Error(job.detail)
-     return
-   }
+   const job=await this.feed.wait(id,this.lifetime.signal)
+   if(job.stage!=='done')throw Error(job.detail)
  }
  async ship(c:Copy){
    if(!await this.dialogs.confirm('将此版本上传到已配置的加密存储并回读校验。目标服务器可在「备份 → 异地版本」中取回。','上传 '+this.labels[c.engine]+' 备份？',false))return
@@ -117,7 +114,7 @@ export class Backups implements OnInit,OnDestroy{
    this.refresh()
    requestAnimationFrame(()=>document.querySelector('ag-backups')?.scrollIntoView({behavior:'smooth',block:'start'}))
  }
- ngOnDestroy(){this.disposed=true}
+ ngOnDestroy(){this.lifetime.abort();this.disposed=true}
  async load(){
    const rows:Copy[]=[]
    const sources:Target[]=[{engine:'panel',name:''}]
@@ -172,7 +169,7 @@ export class Backups implements OnInit,OnDestroy{
        copy={...copy,remote:false,id:data.id.replace(/\.(db|json|agsite)$/,'')}
      }
      if(engine==='panel')task=await this.api('/settings/backup/create','POST',{})
-     else if(engine==='site')await this.api('/copies','POST',{action,domain:copy?dest:name,id:copy?.id})
+     else if(engine==='site')task=await this.api('/copies','POST',{action,domain:copy?dest:name,id:copy?.id,background:true})
      else if(engine==='sqlite')await this.api('/databases/'+encodeURIComponent(name)+'/'+action,'POST',copy?{target:dest,id:copy.id}:undefined)
      else task=await this.api('/operations','POST',{engine,name,action:copy?.remote?'migrate':action,...(copy?{id:copy.id,target:dest}:{})})
      this.close()

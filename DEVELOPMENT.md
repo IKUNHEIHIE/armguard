@@ -4,6 +4,16 @@
 
 接手时先查看[开发路线图](ROADMAP.md)。v1.2.1 已在 Ubuntu 24.04 和 Debian 13 的 AMD64、ARM64 环境验证。核对低配主机的 24 小时报告时，先检查 `sudo ag report` 中的 `complete`、`failures` 和 `process_changes`。公开证书重新签发与续期、原生数据库修复和手机软键盘仍待专项验证，详见[实测记录](backend-rust/TESTING.md#121-发布验证)。
 
+## 1.3.0-alpha.1 开发分支
+
+- 后台写操作优先使用 `backend-rust/src/jobs/runner.rs` 的 `Task::start`。先鉴权和校验，再按 `kind` 预留运行位置。任务详情和审计中只能保存可公开给管理员的说明，不要保存请求正文、凭据或下载地址。计划任务仍由调度器原子维护排队、取消与重试。
+- `POST /api/v1/copies` 的备份和恢复传 `background: true` 时返回 `task_id`，省略时沿用同步响应。归档读写与旧格式兼容逻辑见 `hosting/site_copies.rs`。
+- `panel_update` 使用 `scope: "background"` 接入任务中心。运行中的任务用 `detail` 保存目标版本，面板重启后由 `hosting/panel_update.rs` 只查询 systemd 更新结果。服务报告成功且当前运行版本匹配才标记完成。其余运行中任务在重启后标为中断。
+- 前端从 `JobFeed.wait` 订阅进度，页面销毁时取消订阅。任务列表最多 50 条，缺少正在等待的任务时再单独查询。Docker 的资源采样由 `docker-stats.ts` 管理。
+- `backend-rust/src/plugins.rs` 负责网站和插件的交互，普通 HTTPS 预检走 `prepare_https`。默认构建带 Xray。可在 `backend-rust` 下用 `cargo test --locked --bin armguard-web --no-default-features` 检查无插件构建。该构建会隐藏插件入口，遇到已有的共享 443 配置会阻止改写 TLS 监听。现有共享 443 主机继续使用完整构建。
+
+## 日常维护
+
 宿主机列表和回收站通过 `target` 传递 `偏移量:页大小`，旧请求只传偏移量时仍取 500 项。数据库安装步骤由 `deploy/initialize.sh` 和 `deploy/install-native.sh` 标记，任务与商店复用 `module_jobs.rs` 的提示。构建前端后，可在具备 playwright-core 和 Chromium 的环境运行 `node backend-rust/tests/daily.cjs`，用模拟接口检查文件、商店和终端交互。可通过 `CHROME_PATH` 指定浏览器。
 
 ## 近期入口变更

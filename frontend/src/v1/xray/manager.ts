@@ -106,7 +106,12 @@ export class XrayManager implements OnInit {
  qr=''
  address=''
  client=0
- ngOnInit(){void this.refresh()}
+ ngOnInit(){
+  void this.task(async()=>{
+   await this.scan()
+   if(this.inventory()?.enabled)await this.show()
+  })
+ }
  private call<T>(name:string,data:Payload={},i:Instance|null=this.current()){
   return this.api<T>('/admin','POST',{op:'xray',name,target:i?.unit??'',revision:i?.revision,content:JSON.stringify(data)})
  }
@@ -139,10 +144,14 @@ export class XrayManager implements OnInit {
     if(!this.releaseLoaded||refresh)await this.fetch(1)
   }
  }
- enter(){return this.task(async()=>{
-  await this.scan(!this.inventory()?.enabled)
+ private async show(){
   this.open.set(true);this.expanded.emit(true)
   await this.focus()
+ }
+ enter(){return this.task(async()=>{
+  // A failed status request must never turn a retry into an installation.
+  await this.scan(this.inventory()?.enabled===false)
+  if(this.inventory()?.enabled)await this.show()
  })}
  leave(){
   this.current.set(null);this.open.set(false);this.expanded.emit(false);this.notice.set('')

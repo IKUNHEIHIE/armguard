@@ -111,7 +111,7 @@ class Console implements OnDestroy {
     '账户':'M16 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0M4 21v-2c0-7 16-7 16 0v2'
   }
   readonly feed=new JobFeed(()=>this.api('/tasks'),()=>this.user()?.role==='admin',
-    ()=>!!this.center?.opened()||this.tab()==='任务'&&this.taskView==='history')
+    ()=>!!this.center?.opened()||this.tab()==='任务'&&this.taskView==='history',id=>this.api('/tasks/'+id))
   private dialogs=inject(Dialogs)
   compact=signal(window.innerWidth<=900)
   drawer=signal(!this.compact())

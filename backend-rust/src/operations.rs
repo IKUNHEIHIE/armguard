@@ -2,6 +2,7 @@
 use crate::{
     auth::User,
     db::{audit, Db},
+    jobs::Task,
     error::{Error, Result},
     ops_protocol::{Reply, Request},
 };
@@ -11,7 +12,6 @@ use axum::{
     response::{IntoResponse, Response},
     Extension, Json,
 };
-use rusqlite::params;
 use serde_json::json;
 use std::{
     io::{Read, Write},
@@ -71,16 +71,14 @@ async fn submit(db: Db, owner: String, req: Request) -> Result<Response> {
             "pull" | "backup" | "restore" | "clone" | "migrate" | "ship"
         )
     {
-        let kind = tag.clone();
-        let label = format!("{} · {}", req.engine, target);
-        let description = label.clone();
-        let user = owner.clone();
-        let id=db.run(move|c|{
-            let changed=c.execute("INSERT INTO jobs(kind,owner,stage,detail) VALUES(?,?,'running',?) ON CONFLICT DO NOTHING",params![kind,user,description])?;
-            if changed==0{return Err(Error(S::CONFLICT,"同类任务正在运行"))}
-            Ok(c.last_insert_rowid())
-        }).await?;
-        tokio::spawn(async move {
+        let id = Task {
+            kind: tag.clone(),
+            label: format!("{} · {}", req.engine, target),
+            action: tag,
+            target: Some(target),
+            conflict: "同类任务正在运行",
+        }
+        .start(db, owner, move |_| async move {
             let done = match req.action.as_str() {
                 "migrate" => "已校验异地副本并迁入新库",
                 "ship" => "已上传加密副本并通过回读校验",
@@ -90,27 +88,13 @@ async fn submit(db: Db, owner: String, req: Request) -> Result<Response> {
                 "restore" => "已恢复到新库",
                 _ => "备份已完成",
             };
-            let (stage, status, msg) = match invoke(req).await {
-                Ok(r) if r.code == 0 => ("done", "success", done.to_string()),
-                Ok(r) => ("failed", "failed", r.message),
-                Err(e) => ("failed", "failed", e.1.to_owned()),
-            };
-            if let Err(e) = db
-                .run(move |c| {
-                    let tx = c.transaction()?;
-                    tx.execute(
-                        "UPDATE jobs SET stage=?,detail=?,finished_at=unixepoch() WHERE id=?",
-                        params![stage, format!("{label} · {msg}"), id],
-                    )?;
-                    audit(&tx, &owner, &tag, &target, status)?;
-                    tx.commit()?;
-                    Ok(())
-                })
-                .await
-            {
-                eprintln!("operation {id}: {e:?}")
+            match invoke(req).await {
+                Ok(r) if r.code == 0 => Ok(done.to_string()),
+                Ok(r) => Err(r.message),
+                Err(e) => Err(e.1.to_owned()),
             }
-        });
+        })
+        .await?;
         return Ok(Json(json!({"code":0,"message":"ok","data":{"task_id":id}})).into_response());
     }
     let r = invoke(req).await;

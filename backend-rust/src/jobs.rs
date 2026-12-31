@@ -16,17 +16,27 @@ use std::{fs, path::Path as FsPath};
 pub(crate) const CANCELLED: &str = "已取消本次手动备份，原排期不变";
 
 pub async fn recover(db: &Db) -> Result<()> {
-    db.run(|c|{
+    let update = db.run(|c|{
         let tx=c.transaction()?;
+        // systemd runs a panel upgrade outside this process. Reattach once, never replay it.
+        let pending = tx.query_row(
+            "SELECT id,owner,detail FROM jobs WHERE kind='panel_update' AND stage='running'",
+            [], |r| Ok((r.get::<_,i64>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?))
+        ).optional()?;
+        let skip = pending.as_ref().map(|row| row.0);
         tx.execute("UPDATE schedules SET manual=0 WHERE manual=1 AND EXISTS(SELECT 1 FROM jobs WHERE kind='schedule_'||schedules.id AND stage='queued')",[])?;
         tx.execute("INSERT INTO audit(username,action,target,status)
-          SELECT owner,kind,CAST(id AS TEXT),'failed' FROM jobs WHERE stage IN ('running','queued')",[])?;
+          SELECT owner,kind,CAST(id AS TEXT),'failed' FROM jobs WHERE stage IN ('running','queued') AND id IS NOT ?",[skip])?;
         tx.execute("UPDATE jobs SET stage='interrupted',finished_at=unixepoch(),detail=detail || ' · 服务已重启，请核对实际状态'
-          WHERE stage IN ('running','queued')",[])?;
+          WHERE stage IN ('running','queued') AND id IS NOT ?",[skip])?;
         tx.execute("UPDATE schedules SET running=0,attempt=0,retry_job=NULL WHERE running=1",[])?;
         tx.commit()?;
-        Ok(())
-    }).await
+        Ok(pending)
+    }).await?;
+    if let Some((id, owner, version)) = update {
+        crate::hosting::resume_update(db.clone(), owner, id, version);
+    }
+    Ok(())
 }
 
 pub(crate) fn snapshot(root: &FsPath, id: i64) -> Result<String> {
@@ -59,54 +69,27 @@ pub(crate) fn snapshot(root: &FsPath, id: i64) -> Result<String> {
     Ok(name)
 }
 
-async fn run(db: Db, id: i64, owner: String) -> Result<()> {
-    db.run(move |c| {
-        c.execute("UPDATE jobs SET stage='running' WHERE id=?", [id])?;
-        Ok(())
-    })
-    .await?;
-    let root = db.root.clone();
-    let result = tokio::task::spawn_blocking(move || snapshot(&root, id)).await;
-    let (stage, detail, status) = match result {
-        Ok(Ok(name)) => ("done", name, "success"),
-        _ => (
-            "failed",
-            "备份失败，请检查目录权限和磁盘空间".to_owned(),
-            "failed",
-        ),
-    };
-    db.run(move |c| {
-        let tx = c.transaction()?;
-        tx.execute(
-            "UPDATE jobs SET stage=?,detail=?,finished_at=unixepoch() WHERE id=?",
-            params![stage, detail, id],
-        )?;
-        audit(&tx, &owner, "panel_backup", &id.to_string(), status)?;
-        tx.commit()?;
-        Ok(())
-    })
-    .await
-}
+mod runner;
+pub(crate) use runner::Task;
 
 pub async fn backup(State(db): State<Db>, Extension(user): Extension<User>) -> Api {
     user.admin()?;
-    // Detach before insertion, so closing the browser cannot strand a queued job.
-    let handle = tokio::spawn(async move {
-        let owner = user.name.clone();
-        let id=db.run(move|c|{
-            if c.execute("INSERT INTO jobs(kind,owner,stage) VALUES('panel_backup',?,'queued') ON CONFLICT DO NOTHING",[owner])?!=1{
-                return Err(Error(StatusCode::CONFLICT,"已有备份任务正在运行"));
-            }
-            Ok(c.last_insert_rowid())
-        }).await?;
-        tokio::spawn(async move {
-            if let Err(err) = run(db, id, user.name).await {
-                eprintln!("job {id}: {err:?}");
-            }
-        });
-        Ok::<_, Error>(id)
-    });
-    let id = handle.await.map_err(Error::internal)??;
+    let root = db.root.clone();
+    let id = Task {
+        kind: "panel_backup".into(),
+        label: String::new(),
+        action: "panel_backup".into(),
+        target: None,
+        conflict: "已有备份任务正在运行",
+    }
+    .start(db, user.name, move |id| async move {
+        tokio::task::spawn_blocking(move || snapshot(&root, id))
+            .await
+            .ok()
+            .and_then(Result::ok)
+            .ok_or_else(|| "备份失败，请检查目录权限和磁盘空间".to_owned())
+    })
+    .await?;
     ok(json!({"task_id":id}))
 }
 

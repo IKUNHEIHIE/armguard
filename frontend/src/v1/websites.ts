@@ -1,3 +1,4 @@
+import {JobFeed} from './job-feed'
 import {Feedback} from './feedback'
 import {DirectoryPicker} from './directory-picker'
 import {MatCheckboxModule} from '@angular/material/checkbox'
@@ -34,7 +35,6 @@ interface Draft {
   root?:string; existingRoot?:string; directory?:string
  adopt?:boolean; issue?:boolean; welcome?:boolean; site?:Site
 }
-interface Job { task_id:number; stage:string; detail:string }
 type Api=<T>(path:string,method?:string,body?:unknown)=>Promise<T>
 
 @Component({
@@ -44,6 +44,8 @@ type Api=<T>(path:string,method?:string,body?:unknown)=>Promise<T>
 export class Websites implements OnInit,OnDestroy {
   private dialogs=inject(Dialogs)
   @Output() configure=new EventEmitter<void>()
+  @Input({required:true}) feed!:JobFeed
+  private readonly lifetime=new AbortController()
   @Input({required:true}) api!:Api
   @Input() source=''
   @Input() publishDirectory=''
@@ -55,7 +57,6 @@ export class Websites implements OnInit,OnDestroy {
   readonly error=signal('')
   readonly message=signal('')
   readonly job=signal<number|null>(null)
-  private timer?:ReturnType<typeof setTimeout>
   private disposed=false
   search=''
   readonly sections=['站点设置','SSL 证书','网站备份','日志','Nginx 规则']
@@ -123,8 +124,8 @@ export class Websites implements OnInit,OnDestroy {
     this.act(async()=>{
       await this.load()
       if(!this.info())return
-      const jobs=await this.api<{list:(Job & {kind:string})[]}>('/tasks')
-      const pending=jobs.list.find(j=>j.kind==='certificate' && j.stage==='running')
+      if(!this.feed.loaded())await this.feed.refresh()
+      const pending=this.feed.rows().find(j=>j.kind==='certificate' && j.stage==='running')
       if(pending)this.watch(pending.task_id)
       if(!this.info()?.nginx)return
       if(this.publishDirectory.startsWith('/www/wwwroot/')){
@@ -140,7 +141,7 @@ export class Websites implements OnInit,OnDestroy {
       }
     })
   }
-  ngOnDestroy(){this.disposed=true;clearTimeout(this.timer)}
+  ngOnDestroy(){this.lifetime.abort();this.disposed=true}
   async act(fn:()=>Promise<void>){
     if(this.busy())return
     this.busy.set(true);this.error.set('');this.message.set('')
@@ -242,8 +243,9 @@ export class Websites implements OnInit,OnDestroy {
   }
   backup(site:Site){
     this.act(async()=>{
-      await this.api('/copies','POST',{action:'backup',domain:site.domain})
-      this.draft.set(null);this.message.set(site.domain+' 已备份，可在「备份」中恢复到新域名。')
+      const task=await this.api<{task_id:number}>('/copies','POST',{action:'backup',domain:site.domain,background:true})
+      this.draft.set(null)
+      this.message.set(site.domain+' 已提交备份任务 #'+task.task_id+'，可离开页面，在任务中心查看结果。')
     })
   }
   async change(site:Site,action:'toggle'|'remove'){
@@ -294,24 +296,20 @@ export class Websites implements OnInit,OnDestroy {
       ...(action==='issue'?{agree_tos:true}:{})})
     this.watch(r.task_id)
   }
-  private watch(id:number){
+  private async watch(id:number){
     if(this.disposed)return
     this.job.set(id)
-    this.timer=setTimeout(async()=>{
+    try{
+      const task=await this.feed.wait(id,this.lifetime.signal)
       if(this.disposed)return
-      try{
-        const task=await this.api<Job>('/tasks/'+id)
-        if(this.disposed)return
-        if(['queued','running'].includes(task.stage)){this.watch(id);return}
-        this.job.set(null)
-        if(task.stage==='done')this.message.set(task.detail)
-        else this.error.set(task.detail)
-        await this.load()
-        const created=this.created()
-        if(created)this.created.set(this.info()?.list.find(s=>s.domain===created.domain)??null)
-      }catch{
-        this.job.set(null);this.error.set('任务状态暂时不可用，请在「任务」中核对结果')
-      }
-    },1600)
+      this.job.set(null)
+      if(task.stage==='done')this.message.set(task.detail)
+      else this.error.set(task.detail)
+      await this.load()
+      const created=this.created()
+      if(created)this.created.set(this.info()?.list.find(s=>s.domain===created.domain)??null)
+    }catch(e){
+      this.job.set(null);this.error.set((e as Error).message)
+    }
   }
 }

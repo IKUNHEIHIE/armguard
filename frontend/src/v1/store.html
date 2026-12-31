@@ -143,6 +143,4 @@
 }
 
 }
-@defer (on immediate){
-  <ag-xray [api]="api" (expanded)="extension.set($event)"/>
-}
+@if(state();as modules){<ag-extensions [available]="modules.plugins" [api]="api" (expanded)="extension.set($event)"/>}

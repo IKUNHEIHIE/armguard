@@ -1,3 +1,5 @@
+import {DockerStats} from './docker-stats'
+import {JobFeed} from './job-feed'
 import {Feedback,OperationState} from './feedback'
 import {grid,Grid,Rows,Cell} from './query-grid'
 import {TerminalSession} from './terminal-session'
@@ -6,7 +8,7 @@ import {MatCheckboxModule} from '@angular/material/checkbox'
 import {MatMenuModule} from '@angular/material/menu'
 import {DialogIcon} from './dialogs'
 import {EmptyState} from './empty-state'
-import {inject,Output,EventEmitter} from '@angular/core'
+import {inject,Output,EventEmitter,ViewChild} from '@angular/core'
 import {MatInputModule} from '@angular/material/input'
 import {MatFormFieldModule} from '@angular/material/form-field'
 import {Dialogs,PanelDialog} from './dialogs'
@@ -20,16 +22,14 @@ interface PortSpec {ip:string;host:number;container:number;proto:'tcp'|'udp'}
 interface MountSpec {kind:'bind'|'volume';source:string;destination:string;readonly:boolean}
 interface ContainerSettings {name:string;image:string;state:string;memory:number;cpu:number;restart:string;env:string;ports:PortSpec[];mounts:MountSpec[];network_mode:string}
 interface Container {previous?:string;networks:string;id:string;name:string;image:string;state:string;status:string;ports:string;owner:string}
-interface Stats {Name:string;CPUPerc:string;MemUsage:string;MemPerc:string;NetIO:string;BlockIO:string;PIDs:string}
 interface Inventory {networks:string[];volumes:string[];containers:Container[];images:{image:string;size:string|null}[];projects:string[]}
 interface Backup {id:string;created_at:number;size:number}
 interface Connection {login:string;database:string;password:string|null;exists:boolean;host:string;port:number;network:string;access?:string}
 interface Database {name:string;size:number;backups:Backup[]}
-interface Job {stage:string;detail:string}
 type Api=<T>(path:string,method?:string,body?:unknown)=>Promise<T>
 type Section='网络'|'数据卷'|'资源监控'|'容器'|'镜像'|'Compose'|'SQLite'|'MariaDB'|'PostgreSQL'
 @Component({
-  selector:'ag-resources',standalone:true,imports:[Feedback,TerminalSession,DirectoryPicker,MatMenuModule,MatCheckboxModule,DialogIcon,EmptyState,MatFormFieldModule,MatInputModule,PanelDialog,DatePipe,FormsModule,MatButtonModule,MatProgressBarModule],
+  selector:'ag-resources',standalone:true,imports:[DockerStats,Feedback,TerminalSession,DirectoryPicker,MatMenuModule,MatCheckboxModule,DialogIcon,EmptyState,MatFormFieldModule,MatInputModule,PanelDialog,DatePipe,FormsModule,MatButtonModule,MatProgressBarModule],
   templateUrl:'./resources.html',styleUrl:'./resources.scss'
 })
 export class Resources implements OnInit,OnDestroy{
@@ -37,6 +37,8 @@ export class Resources implements OnInit,OnDestroy{
   @Output() configure=new EventEmitter<'mariadb'|'pgsql'|'docker'>()
   get canCreateDb(){return !this.docker&&(this.tab==='SQLite'||!!this.version())}
   openStore(){this.configure.emit(this.docker?'docker':this.engine==='sqlite'?'mariadb':this.engine)}
+  @Input({required:true}) feed!:JobFeed
+  private readonly lifetime=new AbortController()
   @Input({required:true}) api!:Api
   @Input() request!:(data:Blob,path:string)=>Promise<Response>
   @Input() token=''
@@ -183,10 +185,7 @@ export class Resources implements OnInit,OnDestroy{
     if(f.size>48000){this.error.set('文件上限 48 KB');return}
     this.verified='';this.yaml=await f.text();this.error.set('')
   }
-  metrics=signal<Stats[]>([])
-  sampled=signal('')
-  private timer?:ReturnType<typeof setTimeout>
-  private sampling=false
+  @ViewChild(DockerStats) private stats?:DockerStats
   copied=signal(false)
   async copyConnection(){
     const c=this.credentials()
@@ -195,18 +194,6 @@ export class Resources implements OnInit,OnDestroy{
     if(c.password)config.push('DB_PASSWORD='+c.password)
     try{await navigator.clipboard.writeText(config.join('\n'));this.copied.set(true)}
     catch{this.error.set('无法写入剪贴板，请手动复制')}
-  }
-  async sample(){
-    if(this.disposed||this.sampling||this.tab!=='资源监控')return
-    if(document.hidden){this.timer=setTimeout(()=>this.sample(),5000);return}
-    clearTimeout(this.timer)
-    this.sampling=true
-    try{
-      const r=await this.call<{stats:Stats[]}>('docker','stats')
-      this.metrics.set(r.stats);this.sampled.set(new Date().toLocaleTimeString())
-      if(this.tab==='资源监控')this.error.set('')
-    }catch{if(this.tab==='资源监控')this.error.set('采样失败，稍后自动重试')}
-    finally{this.sampling=false;if(!this.disposed&&this.tab==='资源监控')this.timer=setTimeout(()=>this.sample(),5000)}
   }
   copyMode=false
   backupId=''
@@ -304,7 +291,7 @@ export class Resources implements OnInit,OnDestroy{
       this.databaseName=(this.importPath.split('/').pop()||'').replace(/\.[^.]+$/,'').replace(/[^a-zA-Z0-9_-]/g,'_').slice(0,48)
     }
   }
-  ngOnDestroy(){this.disposed=true;clearTimeout(this.timer)}
+  ngOnDestroy(){this.lifetime.abort();this.disposed=true}
   bytes(n:number){
     const i=Math.min(4,Math.floor(Math.log2(n||1)/10))
     return (n/1024**i).toFixed(i?1:0)+' '+['B','KiB','MiB','GiB','TiB'][i]
@@ -313,10 +300,10 @@ export class Resources implements OnInit,OnDestroy{
   running(name:string){return this.project(name).some(c=>c.state==='running')}
   switchTo(tab:Section){
     if(this.busy())return
-    clearTimeout(this.timer);this.tab=tab;this.query='';this.name='';this.selectedImages=[];this.stores.set([]);this.version.set('')
+    this.tab=tab;this.query='';this.name='';this.selectedImages=[];this.stores.set([]);this.version.set('')
     this.refresh()
   }
-  refresh(){if(this.tab==='资源监控'){this.sample();return}this.act(()=>this.load())}
+  refresh(){if(this.tab==='资源监控'){this.stats?.sample();return}this.act(()=>this.load())}
   private async load(){
     if(this.disposed)return
     if(this.docker){
@@ -349,13 +336,11 @@ export class Resources implements OnInit,OnDestroy{
   private readonly act=this.operation.run
   private async wait(id:number){
     this.notice.set('任务 #'+id+' 执行中，可在「任务」查看进度')
-    while(!this.disposed){
-      await new Promise(r=>setTimeout(r,1500))
-      if(this.disposed)return
-      const job=await this.api<Job>('/tasks/'+id)
-      if(job.stage==='done'){this.notice.set(job.detail);return}
-      if(job.stage!=='running'&&job.stage!=='queued'){this.notice.set('');throw Error(job.detail)}
-    }
+    try{
+      const job=await this.feed.wait(id,this.lifetime.signal)
+      if(job.stage!=='done')throw Error(job.detail)
+      this.notice.set(job.detail)
+    }catch(e){this.notice.set('');throw e}
   }
   openCreate(image=''){
     this.verified='';this.name='';this.image=image;this.port=null;this.env='';this.volume='';this.network='';this.memory=128

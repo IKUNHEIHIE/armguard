@@ -2,11 +2,11 @@
 use crate::{
     auth::User,
     db::{audit, Db},
+    jobs::Task,
     error::{ok, Api, Error, Result},
     hosting_protocol::{Reply, Request},
 };
 use axum::{extract::State, http::StatusCode as S, Extension, Json};
-use rusqlite::params;
 use serde_json::json;
 use std::{
     io::{Read, Write},
@@ -20,7 +20,7 @@ fn call(req: Request) -> Result<Reply> {
     if req.action == "issue" {
         let check = send(
             "ARMGUARD_ADMIN_SOCKET",
-            &json!({"op":"xray","name":"prepare443","target":req.domain,"revision":req.revision}),
+            &json!({"op":"prepare_https","target":req.domain,"revision":req.revision}),
             90,
         )?;
         if check.code != 0 {
@@ -116,52 +116,26 @@ pub async fn list(State(_db): State<Db>, Extension(user): Extension<User>) -> Ap
 }
 
 async fn certificate(db: Db, owner: String, req: Request) -> Result<i64> {
-    let name = owner.clone();
-    let domain = req.domain.clone();
-    let action = format!("certificate_{}", req.action);
-    let label = format!(
-        "{} · {}",
-        domain,
-        match req.action.as_str() {
-            "issue" => "申请证书",
-            "renew" => "检查续期",
-            _ => "续期演练",
+    let (verb, success) = match req.action.as_str() {
+        "issue" => ("申请证书", "证书已签发，HTTPS 已启用"),
+        "renew" => ("检查续期", "已完成续期检查，仅在到期窗口内更新"),
+        _ => ("续期演练", "续期演练成功，线上证书保持不变"),
+    };
+    Task {
+        kind: "certificate".into(),
+        label: format!("{} · {verb}", req.domain),
+        action: format!("certificate_{}", req.action),
+        target: Some(req.domain.clone()),
+        conflict: "已有证书任务在运行，请稍后再试",
+    }
+    .start(db, owner, move |_| async move {
+        match execute(req).await {
+            Ok(reply) if reply.code == 0 => Ok(success.to_owned()),
+            Ok(reply) => Err(reply.message),
+            Err(e) => Err(e.1.to_owned()),
         }
-    );
-    let id=db.run(move|c|{
-        if c.execute("INSERT INTO jobs(kind,owner,stage,detail) VALUES('certificate',?,'running',?) ON CONFLICT DO NOTHING",params![name,label])?!=1 {
-            return Err(Error(S::CONFLICT,"已有证书任务在运行，请稍后再试"));
-        }
-        Ok(c.last_insert_rowid())
-    }).await?;
-    tokio::spawn(async move {
-        let success = match req.action.as_str() {
-            "issue" => "证书已签发，HTTPS 已启用",
-            "renew" => "已完成续期检查，仅在到期窗口内更新",
-            _ => "续期演练成功，线上证书保持不变",
-        };
-        let (stage, status, message) = match execute(req).await {
-            Ok(reply) if reply.code == 0 => ("done", "success", success.to_owned()),
-            Ok(reply) => ("failed", "failed", reply.message),
-            Err(e) => ("failed", "failed", e.1.to_owned()),
-        };
-        if let Err(e) = db
-            .run(move |c| {
-                let tx = c.transaction()?;
-                tx.execute(
-                    "UPDATE jobs SET stage=?,detail=?,finished_at=unixepoch() WHERE id=?",
-                    params![stage, format!("{domain} · {message}"), id],
-                )?;
-                audit(&tx, &owner, &action, &domain, status)?;
-                tx.commit()?;
-                Ok(())
-            })
-            .await
-        {
-            eprintln!("certificate job {id}: {e:?}")
-        }
-    });
-    Ok(id)
+    })
+    .await
 }
 
 pub async fn operate(
@@ -189,9 +163,7 @@ pub async fn operate(
         );
     }
     if req.certificate_job() {
-        let id = tokio::spawn(certificate(db, user.name, req))
-            .await
-            .map_err(Error::internal)??;
+        let id = certificate(db, user.name, req).await?;
         return ok(json!({"task_id":id}));
     }
     if matches!(req.action.as_str(), "read" | "access_log" | "error_log") {
@@ -342,6 +314,8 @@ pub async fn transfer(
 
 #[path = "module_jobs.rs"]
 mod module_jobs;
+mod panel_update;
+pub(crate) use panel_update::resume_update;
 
 // Bound concurrent JSON extraction even when text consists entirely of escaped bytes.
 pub async fn limit_admin(
@@ -407,6 +381,11 @@ pub async fn admin(
         || req.target.len() > 1024
     {
         return Err(Error::invalid("请检查操作和文件名"));
+    }
+    if req.op == "panel_update" && req.scope == "background" {
+        let version = req.name.clone();
+        let id = panel_update::submit(db, user.name, req).await?;
+        return Ok(ok(json!({"task_id":id,"state":"running","version":version}))?.into_response());
     }
     if matches!(req.op.as_str(), "initialize" | "module_service")
         || req.op == "module_change"
@@ -527,252 +506,8 @@ pub async fn services(
     ok(reply.data)
 }
 
-// Keep the contents outside the web root and never include certificate material.
-#[derive(serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct SiteCopy {
-    action: String,
-    domain: Option<String>,
-    id: Option<String>,
-}
-pub async fn backup_site(db: &Db, domain: String) -> Result<String> {
-    let req = Request {
-        agree_tos: None,
-        domain: domain.clone(),
-        action: "snapshot".into(),
-        html: None,
-        revision: None,
-        enabled: None,
-        port: None,
-        upstream: None,
-        route: None,
-        rules: None,
-        directory: None,
-        root: None,
-        aliases: None,
-        adopt: false,
-        welcome: None,
-        remark: None,
-        assets: None,
-    };
-    if !req.valid() {
-        return Err(Error::invalid("网站域名无效"));
-    }
-    let dir = db.root.join("site-copies");
-    tokio::task::spawn_blocking(move || {
-        use std::io::{BufRead, BufReader};
-        std::fs::create_dir_all(&dir)?;
-        let mut socket = archive_socket()?;
-        serde_json::to_writer(&mut socket, &req).map_err(Error::internal)?;
-        socket.shutdown(Shutdown::Write)?;
-        let mut input = BufReader::new(socket);
-        let mut line = Vec::new();
-        input
-            .by_ref()
-            .take(8 * 1024 * 1024)
-            .read_until(b'\n', &mut line)?;
-        let reply: Reply = serde_json::from_slice(&line).map_err(|_| OFFLINE)?;
-        let mut data = response(reply)?.0["data"].take();
-        data["domain"] = json!(domain);
-        let key = crate::auth::secret();
-        let tmp = dir.join(format!("{key}.tmp"));
-        let result = (|| -> Result<()> {
-            let mut f = std::fs::File::create_new(&tmp)?;
-            serde_json::to_writer(&mut f, &data).map_err(Error::internal)?;
-            if let Some(bytes) = data["zip_size"].as_u64() {
-                f.write_all(b"\n")?;
-                if bytes > MAX_ZIP || std::io::copy(&mut input.take(bytes + 1), &mut f)? != bytes {
-                    return Err(BROKEN);
-                }
-            }
-            f.sync_all()?;
-            std::fs::rename(&tmp, dir.join(format!("{key}.agsite")))?;
-            Ok(())
-        })();
-        if result.is_err() {
-            let _ = std::fs::remove_file(tmp);
-        }
-        result.map(|_| key)
-    })
-    .await
-    .map_err(Error::internal)?
-}
-
-const MAX_ZIP: u64 = 1056 * 1024 * 1024;
-const BROKEN: Error = Error(S::BAD_REQUEST, "网站备份不完整或格式错误");
-fn archive_socket() -> Result<UnixStream> {
-    let s = UnixStream::connect(std::env::var_os("ARMGUARD_WEB_SOCKET").ok_or(OFFLINE)?)
-        .map_err(|_| OFFLINE)?;
-    s.set_read_timeout(Some(Duration::from_secs(245)))?;
-    s.set_write_timeout(Some(Duration::from_secs(245)))?;
-    Ok(s)
-}
-pub(crate) fn copy_path(dir: &std::path::Path, key: &str) -> std::path::PathBuf {
-    let current = dir.join(format!("{key}.agsite"));
-    if current.exists() {
-        current
-    } else {
-        dir.join(format!("{key}.json"))
-    }
-}
-// Existing copies are JSON only. A new archive is one JSON header and optional ZIP.
-pub(crate) fn copy_header(path: &std::path::Path) -> Result<(serde_json::Value, u64)> {
-    use std::io::BufRead;
-    let f = std::fs::File::open(path)?;
-    let len = f.metadata()?.len();
-    let mut line = Vec::new();
-    std::io::BufReader::new(f)
-        .take(8 * 1024 * 1024)
-        .read_until(b'\n', &mut line)?;
-    let data: serde_json::Value = serde_json::from_slice(&line).map_err(|_| BROKEN)?;
-    let count = data["zip_size"].as_u64().unwrap_or(0);
-    if count > MAX_ZIP
-        || count + line.len() as u64 != len
-        || !data["domain"]
-            .as_str()
-            .is_some_and(crate::hosting_protocol::domain_valid)
-    {
-        return Err(BROKEN);
-    }
-    Ok((data, line.len() as u64))
-}
-fn restore_archive(req: Request, path: std::path::PathBuf, start: u64) -> Result<Reply> {
-    use std::io::{Seek, SeekFrom};
-    let mut src = std::fs::File::open(path)?;
-    src.seek(SeekFrom::Start(start))?;
-    let mut s = archive_socket()?;
-    s.write_all(&[0])?;
-    serde_json::to_writer(&mut s, &req).map_err(Error::internal)?;
-    s.write_all(b"\n")?;
-    std::io::copy(&mut src, &mut s)?;
-    s.shutdown(Shutdown::Write)?;
-    serde_json::from_reader(s.take(1024 * 1024)).map_err(|_| BROKEN)
-}
-pub async fn copies(
-    State(db): State<Db>,
-    Extension(user): Extension<User>,
-    Json(change): Json<SiteCopy>,
-) -> Api {
-    user.admin()?;
-    let dir = db.root.join("site-copies");
-    tokio::fs::create_dir_all(&dir).await?;
-    if change.action == "list" {
-        let root = db.root.clone();
-        return ok(tokio::task::spawn_blocking(move||->Result<serde_json::Value>{
-            let mut rows=vec![];
-            for (kind,scope) in [("site",dir),("panel",root.join("backups"))]{
-                if !scope.is_dir(){continue}
-                for file in std::fs::read_dir(scope)?{
-                    let file=file?;
-                    if !file.file_type()?.is_file(){continue}
-                    let name=file.file_name().to_string_lossy().to_string();
-                    let domain=if kind=="site"{
-                        if !name.strip_suffix(".agsite").or_else(||name.strip_suffix(".json")).is_some_and(crate::vault::valid_id){continue}
-                        let Ok((meta,_))=copy_header(&file.path())else{continue};
-                        meta["domain"].as_str().unwrap_or_default().to_owned()
-                    }else{
-                        if !name.ends_with(".sqlite3"){continue}
-                        String::new()
-                    };
-                    let m=file.metadata()?;
-                    rows.push(json!({"engine":kind,"name":domain,"id":name.trim_end_matches(".json").trim_end_matches(".agsite"),"size":m.len(),"created_at":m.modified()?.duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs()}));
-                }
-            }
-            rows.sort_by_key(|v|std::cmp::Reverse(v["created_at"].as_u64()));
-            Ok(json!({"list":rows}))
-        }).await.map_err(Error::internal)??);
-    }
-    let domain = change
-        .domain
-        .filter(|d| crate::hosting_protocol::domain_valid(d))
-        .ok_or(Error::invalid("域名无效"))?;
-    let mut req = Request {
-        agree_tos: None,
-        domain: domain.clone(),
-        action: "snapshot".into(),
-        html: None,
-        revision: None,
-        enabled: None,
-        port: None,
-        upstream: None,
-        route: None,
-        rules: None,
-        directory: None,
-        root: None,
-        aliases: None,
-        adopt: false,
-        welcome: None,
-        remark: None,
-        assets: None,
-    };
-    let action = change.action;
-    let label = domain.clone();
-    let result: Result<serde_json::Value> = async {
-        match action.as_str() {
-            "backup" => {
-                let key = backup_site(&db, domain).await?;
-                Ok(json!({"id":key}))
-            }
-            "restore" => {
-                let key = change
-                    .id
-                    .filter(|id| crate::vault::valid_id(id))
-                    .ok_or(Error::invalid("无效备份"))?;
-                let path = copy_path(&dir, &key);
-                let p = path.clone();
-                let (data, offset) = tokio::task::spawn_blocking(move || copy_header(&p))
-                    .await
-                    .map_err(Error::internal)??;
-                let zipped = data["zip_size"].as_u64().is_some_and(|n| n > 0);
-                if zipped && !data["root"].is_string() {
-                    return Err(BROKEN);
-                }
-                req.action = "create".into();
-                req.enabled = Some(false);
-                req.port = data["port"].as_u64().and_then(|p| u16::try_from(p).ok());
-                req.upstream = serde_json::from_value(data["upstream"].clone())
-                    .map_err(|_| Error::invalid("网站代理地址备份损坏"))?;
-                req.rules = serde_json::from_value(data["rules"].clone())
-                    .map_err(|_| Error::invalid("网站规则备份损坏"))?;
-                req.route = data["route"].as_str().map(str::to_string);
-                req.remark = data["remark"].as_str().map(str::to_owned);
-                if data["root"].is_string() {
-                    if !zipped && data["assets"].is_null() {
-                        return Err(Error::invalid("备份缺少网站文件"));
-                    }
-                    // Never restore files into a path supplied by a backup.
-                    req.root = Some(format!("/www/wwwroot/{domain}"));
-                }
-                if !data["assets"].is_null() {
-                    req.assets = Some(
-                        serde_json::from_value(data["assets"].clone())
-                            .map_err(|_| Error::invalid("网站目录备份损坏"))?,
-                    );
-                } else if !zipped && req.port.is_none() && req.upstream.is_none() {
-                    req.html = data["html"].as_str().map(str::to_owned)
-                }
-                if !req.valid() {
-                    return Err(Error::invalid("备份无效"));
-                }
-                let reply = if zipped {
-                    tokio::task::spawn_blocking(move || restore_archive(req, path, offset))
-                        .await
-                        .map_err(Error::internal)??
-                } else {
-                    execute(req).await?
-                };
-                let _ = response(reply)?;
-                Ok(json!({}))
-            }
-            _ => Err(Error::invalid("无效操作")),
-        }
-    }
-    .await;
-    let status = if result.is_ok() { "success" } else { "failed" };
-    db.run(move |c| audit(c, &user.name, &format!("website_{action}"), &label, status))
-        .await?;
-    ok(result?)
-}
+mod site_copies;
+pub(crate) use site_copies::{backup_site, copies, copy_header, copy_path};
 
 // Only whitelisted operation names belong in audit records, never credentials or caller-supplied labels.
 pub fn xray_label(action: &str) -> &str {

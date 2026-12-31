@@ -18,13 +18,7 @@
   </div>
   @if(docker){
     @if(tab==='资源监控'){
-      <p>运行中的容器 · 每次采样后 5 秒刷新 · {{sampled()||'正在采样…'}}</p>
-      @for(m of metrics();track m.Name){
-        <div class="entry"><div><b>{{m.Name}}</b><small>{{m.PIDs}} 个进程</small></div>
-          <div>CPU {{m.CPUPerc}}<small>内存 {{m.MemUsage}} · {{m.MemPerc}}</small><mat-progress-bar aria-label="内存占比" mode="determinate" [value]="+m.MemPerc.replace('%','')"/></div>
-          <div><small>网络收发 {{m.NetIO}}</small><small>磁盘读写 {{m.BlockIO}}</small></div>
-        </div>
-      }@empty{ @if(sampled()){<ag-empty scene="box" heading="暂无运行中的容器" hint="启动容器后即可查看资源占用。"/>} }
+      <ag-docker-stats [api]="api"/>
     }@else if(data();as inv){
       @if(tab==='容器'){
         <div class="health"><b>{{counts.total}} 个容器</b><span>运行中 {{counts.running}}</span><span>数据卷 {{inv.volumes.length}}</span></div>

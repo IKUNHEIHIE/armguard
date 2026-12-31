@@ -324,7 +324,7 @@ fn parse_nginx_listen_ports(conf: &str) -> Vec<u16> {
     ports
 }
 
-pub(super) fn detect_panel_entry_port() -> Option<u16> {
+pub(crate) fn detect_panel_entry_port() -> Option<u16> {
     let data = fs::read_to_string("/etc/nginx/armguard/panel-entry.conf").ok()?;
     let header = data.lines().next()?.strip_prefix("# armguard-entry ")?;
     let v: Value = serde_json::from_str(header).ok()?;

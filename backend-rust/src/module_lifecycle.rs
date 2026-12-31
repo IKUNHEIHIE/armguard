@@ -140,6 +140,7 @@ pub(super) fn inventory() -> Value {
         states[name] = json!(state);
     }
     data["states"] = states;
+    data["plugins"] = crate::plugins::available();
     data["panel"] = fs::read(crate::POLICY)
         .ok()
         .and_then(|b| serde_json::from_slice::<Value>(&b).ok())

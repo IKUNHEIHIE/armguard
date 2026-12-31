@@ -10,7 +10,7 @@
     }
    </div></div>
    <p>管理本机内核、节点和证书，分享节点链接。</p>
-   <button matButton="outlined" [disabled]="busy()" (click)="enter()">{{inventory()?.enabled?'管理':'安装插件'}}</button>
+   <button matButton="outlined" [disabled]="busy()" (click)="enter()">{{!inventory()?'重新检测':inventory()?.enabled?'管理':'安装插件'}}</button>
  </mat-card>
  <ag-feedback [busy]="busy()" [error]="error()" label="正在检测 Xray"/>
 }@else if(inventory();as inv){

@@ -1,7 +1,7 @@
 //! A single durable job for each store operation; the worker survives browser disconnects.
-use super::{audit, send, Db, Error, Reply, Result, S};
+use super::{send, Db, Error, Reply, Result};
 use crate::hosting_protocol::Admin;
-use rusqlite::params;
+use crate::jobs::Task;
 use serde_json::json;
 use std::time::Duration;
 
@@ -46,37 +46,20 @@ pub(super) async fn submit(db: Db, owner: String, req: Admin) -> Result<i64> {
         }
         _ => return Err(Error::invalid("该应用不支持此操作")),
     };
-    let label = format!("{app} · {verb}");
-    let action = format!("host_{}", req.op);
-    // Reserve the same slot as the shared systemd installer before dispatch.
-    tokio::spawn(async move{
-        let user=owner.clone();
-        let detail=label.clone();
-        let id=db.run(move|c|{
-            if c.execute("INSERT INTO jobs(kind,owner,stage,detail) VALUES('module',?,'running',?) ON CONFLICT DO NOTHING",params![user,detail])?!=1{
-                return Err(Error(S::CONFLICT,"已有基础应用任务，请在任务中心查看"))
-            }
-            Ok(c.last_insert_rowid())
-        }).await?;
-        tokio::spawn(async move{
-            let result=execute(req,expected).await;
-            let (stage,status,message)=match result{
-                Ok(())=>("done","success","已完成".to_owned()),
-                Err(error)=>("failed","failed",error),
-            };
-            if let Err(e)=db.run(move|c|{
-                let tx=c.transaction()?;
-                tx.execute("UPDATE jobs SET stage=?,detail=?,finished_at=unixepoch() WHERE id=?",params![stage,format!("{label} · {message}"),id])?;
-                audit(&tx,&owner,&action,&format!("{label} · #{id}"),status)?;
-                tx.commit()?;
-                Ok(())
-            }).await{eprintln!("module task {id}: {e:?}")}
-        });
-        Ok::<_,Error>(id)
-    }).await.map_err(Error::internal)?
+    Task {
+        kind: "module".into(),
+        label: format!("{app} · {verb}"),
+        action: format!("host_{}", req.op),
+        target: None,
+        conflict: "已有基础应用任务，请在任务中心查看",
+    }
+    .start(db, owner, move |_| async move {
+        execute(req, expected).await.map(|_| "已完成".into())
+    })
+    .await
 }
 
-async fn dispatch(
+pub(super) async fn dispatch(
     req: impl serde::Serialize + Send + 'static,
 ) -> std::result::Result<Reply, String> {
     let reply = tokio::task::spawn_blocking(move || send("ARMGUARD_ADMIN_SOCKET", &req, 200))

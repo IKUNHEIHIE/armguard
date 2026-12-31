@@ -2,12 +2,12 @@
 const {chromium}=require('playwright-core'),assert=require('node:assert/strict'),path=require('node:path')
 ;(async()=>{
  const b=await chromium.launch({headless:true,executablePath:process.env.CHROME_PATH||undefined})
- const p=await b.newPage({viewport:{width:1240,height:820}})
+ const p=await b.newPage({reducedMotion:'reduce',viewport:{width:1240,height:820}})
  p.setDefaultTimeout(5500)
  const errors=[],pages=[]
  p.on('pageerror',e=>errors.push(e.message))
  const click=name=>p.getByRole('button',{name,exact:true}).click()
- let trash=0,fragment=0
+ let trash=0,fragment=0,pluginReads=0,job,individualReads=0
  await p.route('**/*',async route=>{
   const req=route.request(),url=new URL(req.url()),key=url.pathname
   if(url.hostname!=='127.0.0.1')return route.abort()
@@ -15,10 +15,32 @@ const {chromium}=require('playwright-core'),assert=require('node:assert/strict')
   let data={}
   if(key.endsWith('/login'))data={user:{username:'admin',role:'admin'},token:'fixture'}
   if(key.endsWith('/overview'))data={host:{},metrics:{timestamp:0}}
-  if(key.endsWith('/tasks'))data={list:[]}
+  if(key.endsWith('/tasks'))data={list:job?[job]:[]}
+  if(key.includes('/tasks/'))individualReads++
+  if(key.endsWith('/websites'))data=req.method()==='GET'
+    ?{nginx:true,list:[{domain:'example.org',enabled:true,revision:'one'}]}
+    :{html:'test',revision:'one'}
+  if(key.endsWith('/copies')&&req.postDataJSON().action==='backup'){
+    assert.equal(req.postDataJSON().background,true)
+    job={task_id:18,kind:'site_backup',stage:'running',detail:'example.org',created_at:1}
+    data={task_id:18}
+  }
   if(key.includes('/monitor'))data={events:[],samples:[],channels:[],pending:0}
   if(key.endsWith('/admin')){
     const q=req.postDataJSON()
+    if(q.op==='panel_access')data={version:'1.3.0-alpha.1',entry:null}
+    if(q.op==='panel_release')data={version:'1.3.0',newer:true,url:'https://example.org/update',hash:'a'.repeat(64)}
+    if(q.op==='update_status')data={state:'idle',version:''}
+    if(q.op==='panel_update'){
+      assert.equal(q.scope,'background')
+      job={task_id:19,kind:'panel_update',stage:'running',detail:q.name,created_at:2}
+      data={task_id:19,state:'running',version:q.name}
+    }
+    if(q.op==='xray'){
+      pluginReads++
+      assert.equal(q.name,'status')
+      return route.fulfill({status:503,json:{code:503,message:'插件暂不可用'}})
+    }
     if(q.op==='modules')data={running:false,mariadb:false,pgsql:false,web:false,docker:false,states:{mariadb:'repair',pgsql:'external'},last:'mariadb native_start',hint:'MariaDB 启动失败，请检查 3306 端口'}
     if(q.op==='list'){
       pages.push(q.target)
@@ -74,6 +96,39 @@ const {chromium}=require('playwright-core'),assert=require('node:assert/strict')
  await p.getByText(/将继续初始化本机数据库/).waitFor()
  await click('取消')
  console.log('PASS store failure and repair confirmation')
+ assert.equal(pluginReads,0)
+ await click('打开 Xray 管理')
+ await p.getByText('插件暂不可用').waitFor()
+ assert.equal(pluginReads,1)
+ await p.getByRole('button',{name:'修复 MariaDB'}).waitFor()
+ await click('网站')
+ await click('example.org 更多操作')
+ await p.getByRole('menuitem',{name:'网站备份'}).click()
+ await click('立即备份')
+ await p.getByText(/已提交备份任务 #18/).waitFor()
+ await click('应用商店')
+ await click('任务中心')
+ await p.locator('mat-dialog-container').getByText('网站备份').waitFor()
+ job={...job,stage:'done',detail:'example.org 已完成备份',finished_at:2}
+ await p.locator('mat-dialog-container').getByRole('button',{name:'刷新'}).click()
+ await p.getByText('example.org 已完成备份').waitFor()
+ await click('关闭')
+ assert.equal(individualReads,0)
+ assert.equal(pluginReads,1)
+ console.log('PASS optional plugin isolation and site backup across navigation')
+ await click('设置')
+ await click('版本更新')
+ await click('检查更新')
+ await click('在线升级')
+ await click('确认')
+ await p.getByText(/正在升级 1.3.0/).waitFor()
+ job={...job,stage:'done',detail:'面板升级完成',finished_at:4}
+ await click('任务中心')
+ await p.locator('mat-dialog-container').getByText('面板升级完成').waitFor()
+ await click('关闭')
+ await p.getByText(/上次升级已完成/).waitFor()
+ assert.equal(individualReads,0)
+ console.log('PASS upgrade progress shared with task center')
  await click('终端')
  const ready=()=>p.locator('ag-terminal-session [role=status]').filter({hasText:'已连接'}).waitFor()
  await ready()
@@ -94,6 +149,6 @@ const {chromium}=require('playwright-core'),assert=require('node:assert/strict')
  assert.equal(await p.evaluate(()=>window.connections),2)
  assert.deepEqual(errors,[])
  console.log('PASS initial connection, mobile fullscreen, retry and offline cancellation')
- }catch(e){console.log((await p.locator('body').innerText()).slice(0,420),errors.slice(-3));throw e}
+ }catch(e){console.log((await p.locator('body').innerText()).slice(0,420),pages,errors.slice(-3));throw e}
  finally{await b.close()}
 })().catch(e=>{console.error(e.message);process.exitCode=1})

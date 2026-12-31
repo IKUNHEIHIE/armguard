@@ -2,6 +2,8 @@
 #![forbid(unsafe_code)]
 #[path = "../admin.rs"]
 mod admin;
+#[path = "../plugins.rs"]
+mod plugins;
 #[path = "../engine_status.rs"]
 mod engine_status;
 #[path = "../hosting_protocol.rs"]
@@ -432,7 +434,7 @@ fn apply(
         None
     };
     let conf = new
-        .map(|site| admin::xray::shared::website(site, render(site)?))
+        .map(|site| plugins::website(site, render(site)?))
         .transpose()?;
     if let Some(site) = new.filter(|s| s.revision_content()) {
         if site.bundle {
@@ -528,7 +530,7 @@ fn certificate(domain: &str) -> Value {
     };
     let expires = text("/usr/bin/date", &["-u", "-d", field("notAfter="), "+%s"])
         .and_then(|s| s.parse::<i64>().ok());
-    json!({"xray":admin::xray::certs::affected(domain),"issuer":field("issuer="),"expires":expires,"serial":field("serial="),
+    json!({"xray":plugins::affected(domain),"issuer":field("issuer="),"expires":expires,"serial":field("serial="),
         "renewal":Path::new(&format!("/etc/letsencrypt/renewal/{domain}.conf")).is_file()})
 }
 fn inventory(policy: &Policy) -> Result<Value> {
@@ -1016,7 +1018,7 @@ fn handle(archive: &mut Option<fs::File>) -> Result<Value> {
 }
 fn main() {
     if std::env::args().nth(1).as_deref() == Some("--xray-check") {
-        match admin::xray::diagnostic() {
+        match plugins::diagnostic() {
             Ok(info) => println!("{info}"),
             Err((_, reason)) => {
                 eprintln!("{reason}");
@@ -1026,7 +1028,7 @@ fn main() {
         return;
     }
     if std::env::args().nth(1).as_deref() == Some("--xray-renew") {
-        if admin::xray::certs::renew().is_err() {
+        if plugins::renew().is_err() {
             eprintln!("Xray certificate deployment failed, check ArmGuard.");
             std::process::exit(1);
         }
