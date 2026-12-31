@@ -139,7 +139,8 @@
         <mat-form-field appearance="outline" class="remark"><mat-label>备注</mat-label><input matInput name="remark" [(ngModel)]="d.remark" placeholder="可选" maxlength="100"></mat-form-field>
         @if(!d.site){
           <mat-checkbox name="issue" [(ngModel)]="d.issue">同时申请 SSL 证书</mat-checkbox>
-          @if(d.issue){<small>所有域名须能通过公网 80 端口访问。签发后自动启用 HTTPS，失败时保留 HTTP 网站。如需共享 443，已接管的自动模式节点将短暂重启。</small>}
+          <small>内置防火墙会自动放行 TCP {{d.issue?'80 和 443':'80'}}。云安全组和其他防火墙需单独放行。</small>
+          @if(d.issue){<small>所有域名须解析到本机。签发后自动启用 HTTPS，失败时保留 HTTP 网站。如需共享 443，已接管的自动模式节点将短暂重启。</small>}
         }
         @if(!d.site||d.type==='static'&&!d.adopt){<details [open]="d.route!=='plain'">
           <summary>高级设置</summary>
@@ -166,7 +167,7 @@
            }@else if(s.tls){
             <p>暂时无法读取证书，请检查 Certbot 证书文件。</p>
            }@else{
-            <p>{{s.enabled?'请将全部域名解析至本机，并确认公网 80 端口可访问。':'请先启用网站再申请证书。'}}</p>
+            <p>{{s.enabled?'请将全部域名解析至本机。申请时会自动检查并放行内置防火墙的 TCP 80 和 443，云安全组和其他防火墙需单独放行。':'请先启用网站再申请证书。'}}</p>
             <strong>{{d.domain}}</strong>
             <button type="button" matButton="filled" [disabled]="busy()||!!job()||!s.enabled" (click)="certificate(s,'issue')">申请证书</button>
            }

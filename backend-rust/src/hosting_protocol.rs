@@ -3,6 +3,13 @@ use serde::{Deserialize, Serialize};
 // Framing for binary requests: NUL, one JSON line, then an optional raw chunk.
 pub const PART_SIZE: usize = 4 * 1024 * 1024;
 pub const HEADER_MAX: usize = 8192;
+
+pub mod website_firewall {
+    pub const HTTP: &str = "系统防火墙限制或转发了 TCP 80，请检查端口规则和端口转发后重试";
+    pub const HTTPS: &str = "系统防火墙限制或转发了 TCP 443，请检查端口规则和端口转发后重试";
+    pub const FULL: &str = "系统防火墙规则数量已达上限，请合并端口规则后重试";
+    pub const FAILED: &str = "无法更新系统防火墙，请检查防火墙状态和规则后重试";
+}
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Transfer {

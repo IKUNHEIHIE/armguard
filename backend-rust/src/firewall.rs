@@ -1,7 +1,7 @@
 //! System firewall (port rules, ICMP ping block, and NAT port forwarding) backed by nftables.
 //! Uses dedicated tables (`inet armguard_fw` and `ip armguard_nat`) so Docker rules are never disturbed.
 use super::{failure, run, text, Result, BAD};
-use crate::protocol::Admin;
+use crate::protocol::{website_firewall as fw, Admin};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
@@ -226,6 +226,12 @@ fn ensure_boot_unit(active: bool) -> Result<()> {
 }
 
 fn apply_state(state: &FirewallState) -> Result<()> {
+    apply_config(state, false)
+}
+
+// The website worker can change rules in /etc/armguard-v1, but must not
+// rewrite systemd units or forwarding sysctls for an inbound port change.
+fn apply_config(state: &FirewallState, website_only: bool) -> Result<()> {
     if !nft_installed() {
         return Err((409, "系统尚未安装 nftables，请先点击「安装防火墙组件」"));
     }
@@ -235,7 +241,14 @@ fn apply_state(state: &FirewallState) -> Result<()> {
     let next = render_nft_script(state);
     let candidate = file.with_extension("pending");
     write_atomic(&candidate, next.as_bytes(), 0o600)?;
-    let checked = run_privileged(
+    let nft = |unit: &str, args: &[&str]| {
+        if website_only {
+            run(nft_bin(), &args[1..])
+        } else {
+            run_privileged(unit, args)
+        }
+    };
+    let checked = nft(
         "armguard-fw-check",
         &[nft_bin(), "-c", "-f", candidate.to_str().ok_or(BAD)?],
     );
@@ -243,7 +256,7 @@ fn apply_state(state: &FirewallState) -> Result<()> {
         let _ = fs::remove_file(candidate);
         return Err((409, "规则校验失败，已有防火墙配置未改变"));
     }
-    if state
+    if !website_only && state
         .forwards
         .iter()
         .any(|f| !f.dst_ip.is_empty() && f.dst_ip != "127.0.0.1")
@@ -261,13 +274,15 @@ fn apply_state(state: &FirewallState) -> Result<()> {
         }
     }
     let active = |s: &FirewallState| s.enabled || s.block_ping || !s.forwards.is_empty();
-    let load = || run_privileged("armguard-fw-apply", &[nft_bin(), "-f", NFT_FILE]);
+    let load = || nft("armguard-fw-apply", &[nft_bin(), "-f", NFT_FILE]);
     fs::rename(candidate, file).map_err(failure)?;
     let result = (|| {
         if !load() {
             return Err((500, "应用防火墙规则失败"));
         }
-        ensure_boot_unit(active(state))?;
+        if !website_only {
+            ensure_boot_unit(active(state))?;
+        }
         save_state(state)
     })();
     if result.is_err() {
@@ -275,7 +290,9 @@ fn apply_state(state: &FirewallState) -> Result<()> {
         if !load() {
             return Err((500, "恢复防火墙失败，请从服务器控制台检查规则"));
         }
-        ensure_boot_unit(active(&before))?;
+        if !website_only {
+            ensure_boot_unit(active(&before))?;
+        }
     }
     result
 }
@@ -405,6 +422,72 @@ fn covers(spec: &str, port: u16) -> bool {
         })
 }
 
+fn missing_website_ports(state: &FirewallState, tls: bool) -> Result<Vec<u16>> {
+    let mut missing = Vec::new();
+    for (port, conflict) in [(80, fw::HTTP), (443, fw::HTTPS)] {
+        if port == 443 && !tls {
+            continue;
+        }
+        check_conflicts(state, port).map_err(|_| (409, conflict))?;
+        if !state.enabled {
+            continue;
+        }
+        let mut allowed = state.rules.iter().filter(|r| {
+            r.direction == "in" && r.strategy == "allow"
+                && (r.protocol != "udp" || r.ports == "all") && covers(&r.ports, port)
+        });
+        if allowed.clone().any(|r| r.source.split(',').any(|ip| matches!(ip, "all" | "0.0.0.0/0" | "::/0"))) {
+            continue;
+        }
+        if allowed.next().is_some() {
+            return Err((409, conflict));
+        }
+        missing.push(port);
+    }
+    if state.rules.len() + missing.len() > MAX_RULES {
+        return Err((409, fw::FULL));
+    }
+    Ok(missing)
+}
+
+pub(crate) struct WebsitePorts {
+    _lock: fs::File,
+    state: FirewallState,
+}
+
+const WEBSITE_ERROR: (u16, &str) = (500, fw::FAILED);
+
+// Preflight both ports together. Only hold the lock through publication when
+// rules are missing, and never across a network request to the CA.
+pub(crate) fn website_ports(tls: bool) -> Result<Option<WebsitePorts>> {
+    let lock = lock_rules().map_err(|(code, _)| (code, WEBSITE_ERROR.1))?;
+    let mut state = load_state().map_err(|_| WEBSITE_ERROR)?;
+    let ports = missing_website_ports(&state, tls)?;
+    if ports.is_empty() {
+        return Ok(None);
+    }
+    validate_management(&state).map_err(|_| WEBSITE_ERROR)?;
+    for port in ports {
+        state.rules.push(PortRule {
+            id: format!("{}-web-{port}", new_id()),
+            protocol: "tcp".into(),
+            ports: port.to_string(),
+            source: "all".into(),
+            strategy: "allow".into(),
+            direction: "in".into(),
+            remark: if port == 80 { "网站 HTTP 与证书验证（自动放行）" } else { "网站 HTTPS（自动放行）" }.into(),
+            created_at: now_unix(),
+        });
+    }
+    Ok(Some(WebsitePorts { _lock: lock, state }))
+}
+
+impl WebsitePorts {
+    pub(crate) fn apply(self) -> Result<()> {
+        apply_config(&self.state, true).map_err(|_| WEBSITE_ERROR)
+    }
+}
+
 fn check_conflicts(state: &FirewallState, port: u16) -> Result<()> {
     if state
         .forwards
@@ -414,7 +497,7 @@ fn check_conflicts(state: &FirewallState, port: u16) -> Result<()> {
             && state.rules.iter().any(|r| {
                 r.direction == "in"
                     && r.strategy == "deny"
-                    && r.protocol != "udp"
+                    && (r.protocol != "udp" || r.ports == "all")
                     && r.source
                         .split(',')
                         .any(|ip| matches!(ip, "all" | "0.0.0.0/0" | "::/0"))
@@ -804,6 +887,38 @@ fn delete_forward(id: &str) -> Result<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn website_ports_reuse_ranges_without_overriding_restrictions() {
+        let mut state = FirewallState::default();
+        assert!(missing_website_ports(&state, true).unwrap().is_empty());
+        state.enabled = true;
+        assert_eq!(missing_website_ports(&state, false).unwrap(), [80]);
+        assert_eq!(missing_website_ports(&state, true).unwrap(), [80, 443]);
+        let mut rule = PortRule {
+            id: "user".into(), protocol: "tcp/udp".into(), ports: "22,79-81".into(),
+            source: "all".into(), strategy: "allow".into(), direction: "in".into(),
+            remark: String::new(), created_at: 0,
+        };
+        state.rules.push(rule.clone());
+        assert_eq!(missing_website_ports(&state, true).unwrap(), [443]);
+        rule.ports = "443".into();
+        rule.source = "192.0.2.0/24".into();
+        state.rules.push(rule);
+        assert_eq!(missing_website_ports(&state, true), Err((409, fw::HTTPS)));
+        assert!(missing_website_ports(&state, false).unwrap().is_empty());
+        state.rules[1].strategy = "deny".into();
+        assert_eq!(missing_website_ports(&state, true).unwrap(), [443]);
+        state.rules[1].source = "all".into();
+        assert_eq!(missing_website_ports(&state, true), Err((409, fw::HTTPS)));
+        state.rules[1].protocol = "udp".into();
+        assert_eq!(missing_website_ports(&state, true).unwrap(), [443]);
+        state.forwards.push(ForwardRule {
+            id: "forward".into(), protocol: "tcp".into(), src_port: 80,
+            dst_ip: "127.0.0.1".into(), dst_port: 8080, remark: String::new(), created_at: 0,
+        });
+        assert_eq!(missing_website_ports(&state, true), Err((409, fw::HTTP)));
+    }
 
     #[test]
     fn prevents_management_lockout_without_blocking_source_bans() {

@@ -60,6 +60,13 @@ fn response(reply: Reply) -> Api {
     }
     // Only explicit, non-sensitive broker messages are forwarded.
     let status = S::from_u16(reply.code).unwrap_or(S::BAD_GATEWAY);
+    use crate::hosting_protocol::website_firewall as fw;
+    if let Some(reason) = [fw::HTTP, fw::HTTPS, fw::FULL, fw::FAILED]
+        .into_iter()
+        .find(|reason| *reason == reply.message)
+    {
+        return Err(Error(status, reason));
+    }
     let reason = match reply.code {
         422 => "请检查自定义指令和路径规则，不能重复、循环或使用未支持的指令",
         503 => OFFLINE.1,

@@ -453,6 +453,12 @@ fn apply(
         if !validated() {
             return Err(conflict);
         }
+        let ports = match new {
+            Some(site) if site.enabled && !old.is_some_and(|s| s.enabled) => {
+                admin::firewall::website_ports(site.tls)?
+            }
+            _ => None,
+        };
         if let Some(site) = new {
             if let Some(root) = site.root.as_deref() {
                 if old.and_then(|s| s.root.as_deref()) != Some(root) {
@@ -468,6 +474,9 @@ fn apply(
         }
         if !reload() {
             return Err(conflict);
+        }
+        if let Some(change) = ports {
+            change.apply()?;
         }
         Ok(())
     })();
@@ -801,6 +810,9 @@ fn execute(req: Request, archive: &mut Option<fs::File>) -> Result<Value> {
         "issue" => {
             if next.tls || !next.enabled {
                 return Err((409, "请确认网站已启用且尚未绑定证书"));
+            }
+            if let Some(change) = admin::firewall::website_ports(true)? {
+                change.apply()?;
             }
             certbot("issue", domain, &next.aliases)?;
             next.tls = true;

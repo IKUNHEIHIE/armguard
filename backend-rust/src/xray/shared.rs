@@ -188,6 +188,9 @@ pub(super) fn prepare(domain: &str, rev: Option<&str>) -> Result<Value> {
             let i = Instance::load(&unit)?;
             let p = nodes::migrate(&i)?;
             Routes::of(&unit, &p)?.check(&site)?;
+            // Avoid restarting a node when the firewall would reject issuance.
+            // The website worker rechecks under lock before starting Certbot.
+            crate::admin::firewall::website_ports(true)?;
             i.commit(p, false)?;
             return Ok(Value::Null);
         }
