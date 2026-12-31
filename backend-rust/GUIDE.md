@@ -1,16 +1,16 @@
-# ArmGuard 1.2 用户手册
+# ArmGuard 1.3 用户手册
 
 [选择安装方式](#选择安装方式) · [首次登录](#首次登录) · [账户](#账户与登录安全) · [主机安全](#主机安全与系统工具) · [文件](#管理文件) · [Xray](#xray-管理) · [网站](#创建静态网站) · [数据库](#数据库安装与升级) · [备份](#计划任务和备份恢复) · [升级](#升级与回退)
 
 ## 选择安装方式
 
-本手册适用于 1.2。选择[旧版 v1.1.0](https://github.com/IKUNHEIHIE/armguard/releases/tag/v1.1.0) 的用户请按[1.1 手册](https://github.com/IKUNHEIHIE/armguard/blob/v1.1.0/backend-rust/GUIDE.md)建立 SSH 隧道。
+本手册适用于 1.3。选择[旧版 v1.1.0](https://github.com/IKUNHEIHIE/armguard/releases/tag/v1.1.0) 的用户请按[1.1 手册](https://github.com/IKUNHEIHIE/armguard/blob/v1.1.0/backend-rust/GUIDE.md)建立 SSH 隧道。
 
 适用于使用 systemd 的 Debian 13、Ubuntu 24.04 及更新版本。发布包包含 ARM64、AMD64 和 ARMv7，ARMv7 尚未完成真机测试。低配主机可先用核心面板和内置 SQLite。版本验证记录见 [TESTING.md](TESTING.md)。
 
-**一键安装**　在 [Releases](https://github.com/IKUNHEIHIE/armguard/releases) 选择 v1.2.1 正式版，复制页面「一键安装」的整行命令。命令使用临时目录，先核对安装器 SHA-256，再由安装器校验并解压对应版本的 Linux 包。服务器需要 Bash、curl、可信 CA 和 root 或 sudo 权限。若没有目标版本或网络不通，请使用本地包。
+**一键安装**　在 [Releases](https://github.com/IKUNHEIHIE/armguard/releases) 选择 v1.3.0 正式版，复制页面「一键安装」的整行命令。命令使用临时目录，先核对安装器 SHA-256，再由安装器校验并解压对应版本的 Linux 包。服务器需要 Bash、curl、可信 CA 和 root 或 sudo 权限。若没有目标版本或网络不通，请使用本地包。
 
-**使用本地包**　把匹配的安装器和压缩包放在同一目录，先核验安装器的 SHA-256，再执行 `bash armguard-v1.2.1-setup.sh install`。可先用 `check` 预检，已有 1.x 时改用 `upgrade`。安装器拒绝使用校验失败的本地包。离线主机需提前备齐系统依赖。
+**使用本地包**　把匹配的安装器和压缩包放在同一目录，先核验安装器的 SHA-256，再执行 `bash armguard-v1.3.0-setup.sh install`。可先用 `check` 预检，已有 1.x 时改用 `upgrade`。安装器拒绝使用校验失败的本地包。离线主机需提前备齐系统依赖。
 
 **手动解压**　从可信渠道取得完整 Linux 压缩包，独立核对 SHA-256 后再解压，进入解压出的目录。新装和升级只选一种。以下命令在服务器上执行，普通账号会通过 sudo 提权。
 
@@ -267,7 +267,7 @@ sudo docker compose -p ags-demo -f /var/lib/armguard-ops/ags-demo.json ps
 
 ## 升级与回退
 
-**1.3 预发布版**　测试时请先备份，使用指定版本的本地安装包及其 SHA256。面板升级和回退会保留独立安装的 Xray 管理插件。回退后请在「应用商店 → 扩展插件 → Xray 管理」检查插件版本。如需更换插件，请按[离线维护步骤](#xray-管理)单独操作。在线检查插件更新只跟踪正式发布包。
+**1.3 插件兼容性**　从 1.2 升级时，已启用的 Xray 管理插件会自动迁移。面板升级和回退会保留独立安装的 Xray 管理插件。回退后请在「应用商店 → 扩展插件 → Xray 管理」检查插件版本。如需更换插件，请按[离线维护步骤](#xray-管理)单独操作。在线检查插件更新只跟踪正式发布包。
 
 在服务器终端运行 `sudo ag`，选择 7 查看健康检查和修复建议。选择 14 输入本地 Linux 安装包路径或 HTTPS 地址，以及从可信发布页取得的压缩包 SHA256，按提示输入 `UPDATE` 开始升级。选择 15 查看快照，留空退出，回退需再次确认编号。选择 16 归档并卸载核心面板，需先停用依赖服务并输入 `UNINSTALL`。旧版菜单没有这些选项时可使用下面的命令。
 

@@ -1,4 +1,4 @@
-# ArmGuard 1.2 部署与维护
+# ArmGuard 1.3 部署与维护
 
 [安装与登录](GUIDE.md#首次登录) · [安全设置](GUIDE.md#主机安全与系统工具) · [升级与回退](GUIDE.md#升级与回退) · [验证记录](TESTING.md)
 
