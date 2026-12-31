@@ -4,15 +4,15 @@
 
 ## 一键安装
 
-**v1.2.0-beta.1 预发布版 · 全新安装**　复制整个代码块，在服务器的 Bash 终端粘贴执行。需要稳定版请使用 [v1.1.0 安装命令（SSH 隧道访问）](https://github.com/IKUNHEIHIE/armguard/releases/tag/v1.1.0)。
+**[v1.2.0 正式版](https://github.com/IKUNHEIHIE/armguard/releases/tag/v1.2.0) · 全新安装**　复制整个代码块，在服务器的 Bash 终端粘贴执行。
 
 ```bash
 (
   d=$(mktemp -d) && f="$d/setup.sh" &&
   trap 'rm -f "$f"; rmdir "$d"' EXIT &&
   curl -qfsSL --proto '=https' --proto-redir '=https' --max-time 90 \
-    'https://github.com/IKUNHEIHIE/armguard/releases/download/v1.2.0-beta.1/armguard-v1.2.0-beta.1-setup.sh' -o "$f" &&
-  echo "7c59c31e6309fb4932c38a6148d85323d321d4d0a5838b6b1132cebcd54d05f7  $f" | sha256sum -c - &&
+    'https://github.com/IKUNHEIHIE/armguard/releases/download/v1.2.0/armguard-v1.2.0-setup.sh' -o "$f" &&
+  echo "8714ff9fbe378489c0a19b16e493ad53342057591ef9507c379f8e81242618a4  $f" | sha256sum -c - &&
   bash "$f" install
 )
 ```
@@ -21,7 +21,7 @@
 
 管理员首次成功登录后，系统会删除初始密码明文，`sudo armguard info` 仍可查看地址。请及时在「设置 → 账户」修改密码。忘记密码可在服务器执行 `sudo armguard reset-password`。
 
-**已有面板**　先备份数据，再使用 [Beta 版升级命令](https://github.com/IKUNHEIHIE/armguard/releases/tag/v1.2.0-beta.1)。升级保留原访问方式，已有 SSH 隧道不会自动改为公网入口。
+**已有面板**　先备份数据，再使用 [v1.2.0 升级命令](https://github.com/IKUNHEIHIE/armguard/releases/tag/v1.2.0)。升级保留原访问方式，已有 SSH 隧道不会自动改为公网入口。
 
 [用户手册](backend-rust/GUIDE.md) · [全部版本](https://github.com/IKUNHEIHIE/armguard/releases) · [版本记录](CHANGELOG.md) · [开发指南](DEVELOPMENT.md) · [实测数据](backend-rust/TESTING.md)
 
