@@ -4,42 +4,32 @@
 
 ## 一键安装
 
-**稳定版 v1.1.0 · 全新安装**　复制整个代码块，在服务器的 Bash 终端粘贴执行。已有面板请使用[升级命令](https://github.com/IKUNHEIHIE/armguard/releases/tag/v1.1.0)。
+**v1.2.0-beta.1 预发布版 · 全新安装**　复制整个代码块，在服务器的 Bash 终端粘贴执行。需要稳定版请使用 [v1.1.0 安装命令（SSH 隧道访问）](https://github.com/IKUNHEIHIE/armguard/releases/tag/v1.1.0)。
 
 ```bash
 (
   d=$(mktemp -d) && f="$d/setup.sh" &&
   trap 'rm -f "$f"; rmdir "$d"' EXIT &&
   curl -qfsSL --proto '=https' --proto-redir '=https' --max-time 90 \
-    'https://github.com/IKUNHEIHIE/armguard/releases/download/v1.1.0/armguard-v1.1.0-setup.sh' -o "$f" &&
-  echo "e477d0210fc3a72665f234397b0cb92ea801ae4a94fb9a9ed03566a173863952  $f" | sha256sum -c - &&
+    'https://github.com/IKUNHEIHIE/armguard/releases/download/v1.2.0-beta.1/armguard-v1.2.0-beta.1-setup.sh' -o "$f" &&
+  echo "7c59c31e6309fb4932c38a6148d85323d321d4d0a5838b6b1132cebcd54d05f7  $f" | sha256sum -c - &&
   bash "$f" install
 )
 ```
 
-支持使用 systemd 的 Debian 13、Ubuntu 24.04 及更新版本。需要 curl、可信 CA 证书和 root 或 sudo 权限。脚本会校验安装器和安装包的 SHA-256。
+安装完成后，终端会显示**面板地址、用户名和初始密码**。保存完整的 HTTPS 地址和密码，首次访问前[核对证书指纹](backend-rust/GUIDE.md#首次登录)。云服务器需在安全组中为自己的 IP 放行该端口。
 
-**首次登录**　按终端提示建立 SSH 隧道，无需开放公网端口。在服务器私有终端执行 `sudo cat /var/lib/armguard-v1/initial_admin_password` 查看初始密码。在本机打开 [http://127.0.0.1:18089](http://127.0.0.1:18089)，使用 `admin` 登录并修改密码。
+管理员首次成功登录后，系统会删除初始密码明文，`sudo armguard info` 仍可查看地址。请及时在「设置 → 账户」修改密码。忘记密码可在服务器执行 `sudo armguard reset-password`。
 
-[稳定版手册](https://github.com/IKUNHEIHIE/armguard/blob/v1.1.0/backend-rust/GUIDE.md) · [其他版本](https://github.com/IKUNHEIHIE/armguard/releases) · [版本记录](CHANGELOG.md) · [开发指南](DEVELOPMENT.md) · [实测数据](backend-rust/TESTING.md)
+**已有面板**　先备份数据，再使用 [Beta 版升级命令](https://github.com/IKUNHEIHIE/armguard/releases/tag/v1.2.0-beta.1)。升级保留原访问方式，已有 SSH 隧道不会自动改为公网入口。
+
+[用户手册](backend-rust/GUIDE.md) · [全部版本](https://github.com/IKUNHEIHIE/armguard/releases) · [版本记录](CHANGELOG.md) · [开发指南](DEVELOPMENT.md) · [实测数据](backend-rust/TESTING.md)
+
+## 系统要求
+
+支持使用 systemd 的 Debian 13、Ubuntu 24.04 及更新版本。安装需要 curl、可信 CA 证书和 root 或 sudo 权限，脚本会校验安装器和安装包的 SHA-256。提供 ARM64、AMD64 和 ARMv7 构建，ARMv7 尚未完成真机验证。面板本身无需 Node.js 或 Docker。
 
 ![ArmGuard 主机概览与首次使用引导（演示数据）](docs/screenshots/overview.png)
-
-## 选择版本
-
-| 使用场景 | 入口 |
-| --- | --- |
-| 日常使用 | [稳定版 v1.1.0](https://github.com/IKUNHEIHIE/armguard/releases/tag/v1.1.0) · [对应手册](https://github.com/IKUNHEIHIE/armguard/blob/v1.1.0/backend-rust/GUIDE.md) |
-| 试用 1.2 | 在 [Releases](https://github.com/IKUNHEIHIE/armguard/releases) 选择带 Pre-release 标记的版本，先在测试机验证 |
-| 参与开发 | 主分支为 **1.2.0-beta.1** 开发代码。下面的界面与功能以此版本为准，安装包以发布页为准 |
-
-下方截图使用演示数据，展示 1.2 开发版。已发布版本的功能以对应标签为准。
-
-提供 ARM64、AMD64 和 ARMv7 构建，ARMv7 尚未完成真机验证。运行面板无需 Node.js 或 Docker。
-
-**试用 1.2**　复制目标版本发布页的「一键安装」命令。新装后按安装器输出的完整 HTTPS 地址访问，保留末尾入口路径。在云安全组中为自己的来源地址放行对应 TCP 端口，首次访问前[核对证书指纹](backend-rust/GUIDE.md#首次登录)。使用 `admin` 登录后修改初始密码。管理员可以修改宿主机系统文件，请妥善保管账号和备份。
-
-**升级已有面板**　先备份网站、数据库及容器卷，再使用目标版本发布页的升级命令。升级后保留原访问方式。详见 [1.2 用户手册](backend-rust/GUIDE.md#升级与回退)。
 
 ## 1.2 能做什么
 
