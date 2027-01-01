@@ -1,3 +1,21 @@
+# 1.4.1 发布验证
+
+[面板发布前验证](https://github.com/IKUNHEIHIE/MintPanel/actions/runs/53106633419) · [面板正式构建](https://github.com/IKUNHEIHIE/MintPanel/actions/runs/53107582695) · [插件发布前验证](https://github.com/IKUNHEIHIE/MintPanel/actions/runs/53108144772) · [插件正式构建](https://github.com/IKUNHEIHIE/MintPanel/actions/runs/53108793103)
+
+## 面板与独立插件
+
+- 面板提交 `d3268fa`。Ubuntu ARM64 和 AMD64 临时主机通过安装、首次登录、文件传输、插件维护、失败恢复与同版升级。AMD64 另从 1.0.0、1.3.0、1.4.0 分别升级。1.4.0 在升级前安装管理插件，失败回退及正常升级后均核对插件文件和启用标记。
+- 下载面板正式版全部 4 个文件，核对 GitHub 摘要、安装器内置地址和摘要、压缩包内 52 项校验清单及离线文档链接。面板版本 1.4.1，内置离线插件版本 1.4.0。首页安装命令实测下载和校验后仅调用帮助，升级命令用模拟调用核对地址、摘要和预检失败分支。
+- 管理插件提交 `01966d9`。独立工作流在 ARM64、AMD64 下载已发布的 1.4.0 插件，核对错误摘要不能替换旧文件，再更新至 1.4.1。ARMv7 仅交叉构建并检查产物。
+- 下载 [插件正式版](https://github.com/IKUNHEIHIE/MintPanel/releases/tag/xray-v1.4.1) 3 份二进制和对应的 3 份 SHA-256，核对 GitHub 摘要、文件清单和 ELF 架构。仓库最新正式版仍指向[面板 1.4.1](https://github.com/IKUNHEIHIE/MintPanel/releases/tag/v1.4.1)。
+- 在独立网络的 Ubuntu 24.04 AMD64 测试容器中，使用正式包的管理程序和安装脚本访问 GitHub。发布前检查无更新，发布后能发现插件 1.4.1。错误摘要返回 409 且旧插件未变，正确请求下载并更新，文件与公开资产一致。再次检查面板和插件均无更新。管理程序、面板版本文件和离线插件的 SHA-256 均未变。测试通过管理程序接口执行，未在容器中运行整套面板服务。
+
+## REALITY 推荐
+
+- 本地 Rust 1.85.1 的插件测试共 22 项通过。Chromium 在模拟接口下检查新旧插件响应、推荐端口、手填保护、刷新和 390 像素宽度的布局。
+- 在隔离网络内使用临时证书和测试 HTTP/2 站点，模拟 systemd 服务信息和 Nginx 监听。插件实际完成 TLS 1.3 握手，排除返回 302 的别名。当 443 被托管网站占用时，自动模式建议独立端口。重复请求命中缓存，主动检测重新建立连接，未获准变更端口的请求未给出同名推荐。
+- 在独立 Ubuntu 24.04 AMD64 容器中验证公网出口和地区识别。遇到握手超过 2 秒的线路后将单次超时调整至 4 秒并复测通过。出口查询不可用时，隔离测试仍可推荐符合条件的本机站点。没有合适候选时返回空列表。本轮未连接实际业务节点或客户端，也未改动公网服务器。
+
 # 1.4.0 发布验证
 
 [正式发布](https://github.com/IKUNHEIHIE/MintPanel/releases/tag/v1.4.0) · [发布前验证](https://github.com/IKUNHEIHIE/MintPanel/actions/runs/52990584614) · [标签构建](https://github.com/IKUNHEIHIE/MintPanel/actions/runs/52991965787) · 提交 `56dba3b`

@@ -4,7 +4,7 @@
 
 MintPanel 为个人开发者和自托管用户设计。Rust 后端内嵌 Angular Material 界面，装好就能管理文件、查看监控、打开终端。需要建站或运行应用时，再按需安装 Nginx、数据库和 Docker。
 
-**[v1.4.0 正式版](https://github.com/IKUNHEIHIE/MintPanel/releases/tag/v1.4.0)**　ArmGuard 已更名为 MintPanel。已安装 1.x 的用户可直接[一键升级](#一键升级)，无需重装。
+**[v1.4.1 正式版](https://github.com/IKUNHEIHIE/MintPanel/releases/tag/v1.4.1)**　ArmGuard 已更名为 MintPanel。已安装 1.x 的用户可直接[一键升级](#一键升级)，无需重装。
 
 ## 一键安装
 
@@ -15,8 +15,8 @@ MintPanel 为个人开发者和自托管用户设计。Rust 后端内嵌 Angular
   d=$(mktemp -d) && f="$d/setup.sh" &&
   trap 'rm -f "$f"; rmdir "$d"' EXIT &&
   curl -qfsSL --proto '=https' --proto-redir '=https' --max-time 90 \
-    'https://github.com/IKUNHEIHIE/MintPanel/releases/download/v1.4.0/armguard-v1.4.0-setup.sh' -o "$f" &&
-  echo "e76358359150251b3024e9a8254ff6f31fa769e22085e8d792ffd10e1831ca03  $f" | sha256sum -c - &&
+    'https://github.com/IKUNHEIHIE/MintPanel/releases/download/v1.4.1/armguard-v1.4.1-setup.sh' -o "$f" &&
+  echo "2adb811785f5796e4f4d2ba14241419febe6ceb7d23a2279c1b30351cb705b42  $f" | sha256sum -c - &&
   bash "$f" install
 )
 ```
@@ -31,14 +31,16 @@ MintPanel 为个人开发者和自托管用户设计。Rust 后端内嵌 Angular
 
 ```bash
 (
-  url='https://github.com/IKUNHEIHIE/MintPanel/releases/download/v1.4.0/armguard-v1.4.0-linux.tar.gz' &&
-  sha='1fb5b0a22bb860de0c6daad2dd71e345c4fdfee47a183d2eaa37afd99903df12' &&
+  url='https://github.com/IKUNHEIHIE/MintPanel/releases/download/v1.4.1/armguard-v1.4.1-linux.tar.gz' &&
+  sha='3714d5885770a59b47ada44a243a0332f9c49e2dc3ea25aae6ac509cb1c7acfd' &&
   sudo armguard check-update "$url" "$sha" &&
   sudo armguard update "$url" "$sha"
 )
 ```
 
 升级保留账号、访问方式、证书和数据目录。执行 `mintpanel --version` 确认版本，再运行 `sudo mintpanel doctor` 检查服务。原有 `armguard`、`ag` 命令和安装包文件名前缀继续保留。[升级与回退指南](backend-rust/GUIDE.md#升级与回退)
+
+**Xray 管理插件**　面板 1.4.1 内置离线插件 1.4.0。要使用 REALITY 智能目标推荐，请在「应用商店 → Xray 管理 → 管理插件 → 检查插件更新」安装[插件 1.4.1](https://github.com/IKUNHEIHIE/MintPanel/releases/tag/xray-v1.4.1)。以后可单独更新管理插件，保留面板、Xray-core 和现有节点。
 
 **常用命令**　`sudo mintpanel` 打开管理菜单，`sudo mintpanel info` 查看入口，`sudo mintpanel reset-password` 重置管理员密码。
 

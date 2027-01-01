@@ -1,14 +1,20 @@
 # MintPanel 开发接手指南
 
-当前正式版本为 [1.4.0](https://github.com/IKUNHEIHIE/MintPanel/releases/tag/v1.4.0)。稳定版、预发布版和源码有不同的安装行为，按目标标签阅读对应手册。[维护约定](AGENTS.md) · [变更记录](CHANGELOG.md) · [审查记录](docs/REVIEW-1.2.md) · [实测数据](backend-rust/TESTING.md)
+当前正式版为 [MintPanel 1.4.1](https://github.com/IKUNHEIHIE/MintPanel/releases/tag/v1.4.1) 和 [Xray 管理插件 1.4.1](https://github.com/IKUNHEIHIE/MintPanel/releases/tag/xray-v1.4.1)。稳定版、预发布版和源码有不同的安装行为，按目标标签阅读对应手册。[维护约定](AGENTS.md) · [变更记录](CHANGELOG.md) · [审查记录](docs/REVIEW-1.2.md) · [实测数据](backend-rust/TESTING.md)
 
-接手时先查看[开发路线图](ROADMAP.md)和[1.4.0 发布验证](backend-rust/TESTING.md#140-发布验证)。共享 443、证书续期和 GitHub 插件更新的隔离环境验证见 [1.3.0 记录](backend-rust/TESTING.md#130-发布验证)。低配 ARM64 真机的 24 小时观测由维护者独立进行，核对报告时查看 `complete`、`failures` 和 `process_changes`。
+接手时先查看[开发路线图](ROADMAP.md)和[1.4.1 发布验证](backend-rust/TESTING.md#141-发布验证)。共享 443、证书续期和 GitHub 插件更新的隔离环境验证见 [1.3.0 记录](backend-rust/TESTING.md#130-发布验证)。低配 ARM64 真机的 24 小时观测由维护者独立进行，核对报告时查看 `complete`、`failures` 和 `process_changes`。
 
 ## 1.4.1 独立插件发布
 
 - 面板版本与插件版本独立。后者由 `backend-rust/src/xray/VERSION` 提供。面板打包时把对应版本写入 `deploy/xray-version` 并校验离线副本。升级面板不覆盖用户已安装的插件。插件协议仍为 1，界面随面板发布，新增响应字段须兼容旧客户端。
 - 只改插件时更新插件版本和同目录的 RELEASE.md，走 [.github/workflows/xray.yml](.github/workflows/xray.yml)。手动运行只构建、测试和上传工作流产物。获得明确授权后推送与插件版本一致的独立标签（如 xray-v1.4.1）。正式版本号必须递增，预发布不进入更新通道。不要将插件设为仓库 Latest。
 - 更新检查按需读取 GitHub 的公开发布列表，最多 4 页，每页 12 条，仅识别稳定的 xray-v1.*。安装前服务端重新检查版本和同名 SHA-256，固定仓库、包名和架构。单独更新不得重启面板或 Xray-core。旧面板的手动安装仍支持本地文件与 SHA-256。
+
+### 推荐功能回归
+
+`backend-rust/src/xray/targets.rs` 处理目标来源、共享 443 冲突、出口识别和缓存。保留旧响应的 `names`、`results[].name` 和 `results[].ms`。管理界面按需使用新增字段 `source`、`network`、`cached` 和 `alternatePort`。只有全新节点的自动端口模式会发送 `suggestPort` 请求端口建议。不要改变已保存的节点或启动后台巡检。
+
+运行 `cargo test --manifest-path backend-rust/Cargo.toml --locked --bin armguard-xray`。用生产前端构建和 Playwright Core 执行 `node backend-rust/tests/xray-targets.cjs`，检查旧版响应、手填保护和手机布局。发布后核对仓库 Latest 指向面板，检查旧插件能发现独立更新，更新后再次检查两个组件的版本。
 
 ## 1.4 品牌兼容
 

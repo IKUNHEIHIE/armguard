@@ -1,10 +1,10 @@
 # MintPanel 开发路线图
 
-当前稳定版为 **[v1.4.0](https://github.com/IKUNHEIHIE/MintPanel/releases/tag/v1.4.0)**。低配 ARM64 真机的 24 小时观测由维护者独立进行。已发布的变化见[变更记录](CHANGELOG.md)。
+当前稳定版为 **[MintPanel v1.4.1](https://github.com/IKUNHEIHIE/MintPanel/releases/tag/v1.4.1)**，独立插件为 **[Xray 管理插件 v1.4.1](https://github.com/IKUNHEIHIE/MintPanel/releases/tag/xray-v1.4.1)**。低配 ARM64 真机的 24 小时观测由维护者独立进行。已发布的变化见[变更记录](CHANGELOG.md)。
 
 ## v1.4.1 · 插件独立更新
 
-- Xray 管理插件使用独立版本、构建和发布流程，保留离线安装。首先用 REALITY 推荐验证独立更新。
+- Xray 管理插件使用独立版本、构建和发布流程，保留离线安装。REALITY 推荐为首个独立更新，见[发布验证](backend-rust/TESTING.md#141-发布验证)。
 - 后续逐步拆出插件前端资源，优先考虑版本兼容、按需加载、完整性校验和回退。当前 Angular 界面继续由面板提供。
 
 ## v1.4.0 · 品牌升级
