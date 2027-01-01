@@ -18,6 +18,9 @@ const paths = {
   info:'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0ZM12 11v5m0-9v.1',
   check:'m4 12 5 5L20 6',
   close:'M6 6l12 12M6 18 18 6',
+  pause:'M8 5v14M16 5v14',
+  play:'M6 4l14 8L6 20z',
+  spark:'m12 3 2.5 6.5L21 12l-6.5 2.5L12 21l-2.5-6.5L3 12l6.5-2.5zM19 2v5m-2.5-2.5h5',
   device:'M3 15V5h13v3M2 18h8M13 11h8v10h-8z'
 } as const
 

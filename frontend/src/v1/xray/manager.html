@@ -65,49 +65,57 @@
     </div>
    }
    @if(tab===0){
-    <section class="surface node-panel">
+    <section class="node-panel" [class.surface]="!i.nodes.length">
      @if(i.nodes.length){
       <div class="node-bar">
        <h2>{{i.managed?'节点列表':'节点预览'}} <span class="count">{{i.nodes.length}}</span></h2>
        <div class="search-group">
-        <label class="search"><xr-icon name="search"/><input type="search" aria-label="搜索节点" placeholder="搜索节点" title="按名称、协议、地址或端口搜索" [(ngModel)]="query"></label>
+        <label class="search"><xr-icon name="search"/><input type="search" aria-label="搜索节点" placeholder="搜索节点" title="按名称、协议、传输方式、地址或端口搜索" [(ngModel)]="query"></label>
         <select [(ngModel)]="filter" aria-label="筛选节点状态"><option value="all">全部状态</option><option value="on">已启用</option><option value="off">已停用</option></select>
        </div>
        @if(i.managed){<button matButton="filled" class="new" [disabled]="busy()" (click)="edit()"><xr-icon name="add"/>新建节点</button>}
       </div>
-      <div class="node-grid" [class.readonly]="!i.managed">
-       <div class="node-row columns" aria-hidden="true"><span>节点 / 协议</span><span>连接地址</span><span>本机状态</span>@if(i.managed){<span>操作</span>}</div>
+      <div class="node-grid">
        @for(n of rows;track n.id){
-        <section class="node-row" [attr.aria-label]="n.name">
-         <div class="node-name row">
-          <span class="badge" [class.reality]="n.security==='reality'" [class.tls]="n.security==='tls'"><xr-icon [name]="n.security==='tls'?'tls':n.security==='reality'?'reality':'nodes'"/></span>
-          <div><strong>{{n.name}}</strong><small>{{protocolName(n.protocol||'自定义')}}@if(n.security&&n.security!=='none'){ · {{n.security.toUpperCase()}}}@if(n.network&&n.network!=='raw'&&n.network!=='tcp'){ · {{networkName(n.network)}}}</small></div>
-         </div>
-         <div class="endpoint"><bdi>{{endpointText(n)}}</bdi>
-          <small>@if(n.shared){共享 443 · 本机 {{n.port}}}@else{监听 {{n.port}}}@if(n.expiry){ · 证书到期 {{date(n.expiry,true)}}}</small>
-         </div>
-         <div class="condition">
+        @let hasDevices=['vless','vmess','socks'].includes(n.protocol)&&n.devices.length>0;
+        <section class="node-card surface" [attr.aria-label]="n.name" [class.is-off]="n.disabled">
+         <div class="card-head">
+          <span class="badge" [attr.data-tone]="n.protocol==='vmess'?'vmess':n.security||'none'"><xr-icon [name]="n.protocol==='socks'?'device':n.security==='reality'?'reality':n.protocol==='vmess'?'nodes':'tls'"/></span>
+          <div class="node-name">
+           <h3>{{n.name}}</h3>
+           <small>{{protocolName(n.protocol||'自定义')}}@if(n.security&&n.security!=='none'){ · {{n.security.toUpperCase()}}}@if(n.network){ · {{networkName(n.network)}}}</small>
+          </div>
           <span class="status" [class.quiet]="n.disabled||!i.active||n.bound===null" [class.warn]="!n.disabled&&i.active&&n.bound===false">{{n.disabled?'已停用':!i.active?'服务停止':n.bound===true?'监听正常':n.bound===false?'未监听':'已启用'}}</span>
-         </div>
-         @if(i.managed){
-          <div class="node-tools row">
-           @if(['vless','vmess','socks'].includes(n.protocol)&&n.devices.length){
-            <button matButton="text" class="copy" [disabled]="busy()||n.disabled" (click)="shareNode(n)"><xr-icon name="link"/>复制链接</button>
-            <button matButton="text" class="square" aria-label="二维码" title="二维码" [disabled]="busy()||n.disabled" (click)="shareNode(n,true)"><xr-icon name="qr"/></button>
-           }
-           <button matButton="text" class="square" title="编辑节点" aria-label="编辑" [disabled]="busy()" (click)="edit(n)"><xr-icon name="edit"/></button>
+          @if(i.managed){
            <button matButton="text" class="square" title="更多操作" [disabled]="busy()" [matMenuTriggerFor]="moreMenu" [attr.aria-label]="n.name+' 更多操作'"><xr-icon name="more"/></button>
            <mat-menu #moreMenu="matMenu">
-            @if(['vless','vmess','socks'].includes(n.protocol)&&n.devices.length){
+            @if(hasDevices){
              <button mat-menu-item (click)="devicePanel(n)">设备管理 · {{n.devices.length}}</button>
              <button mat-menu-item (click)="edit(n,true)">克隆节点</button>
              @if(n.protocol!=='socks' && n.port===443 && !n.disabled && i.active && i.sharedReady && n.portMode!=='direct'){
               <button mat-menu-item (click)="run('share443',{},'已切换为共享 443','由 Nginx 按 SNI 分流，节点连接地址不变。切换时 Xray 会短暂重启。')">与网站共享 443</button>
              }
             }
-            <button mat-menu-item (click)="run('toggle',{id:n.id},'节点状态已更新','更改「'+n.name+'」的状态将重载当前服务，其他节点可能短暂断线。')">{{n.disabled?'启用节点':'停用节点'}}</button>
             <button mat-menu-item class="danger" (click)="run('delete',{id:n.id},'已删除节点','删除「'+n.name+'」及其设备凭据？当前服务可能短暂断线。')">删除节点</button>
            </mat-menu>
+          }
+         </div>
+         <div class="card-body">
+          <div class="endpoint"><xr-icon name="link"/><bdi>{{endpointText(n)}}</bdi></div>
+          <div class="node-meta">
+           <span>@if(n.shared){共享 443 · 本机 {{n.port}}}@else{监听 {{n.port}}}</span>
+           @if(hasDevices){<span>{{n.devices.length}} 台设备</span>}
+           @if(n.expiry){<span>证书到期 {{date(n.expiry,true)}}</span>}
+          </div>
+         </div>
+         @if(i.managed){
+          <div class="node-tools">
+           @if(hasDevices){
+            <button matButton="text" class="copy" [disabled]="busy()||n.disabled" (click)="shareNode(n)"><xr-icon name="link"/>复制链接</button>
+            <button matButton="text" class="icon-action" title="二维码" aria-label="二维码" [disabled]="busy()||n.disabled" (click)="shareNode(n,true)"><xr-icon name="qr"/><span>二维码</span></button>
+           }
+           <button matButton="text" class="icon-action" title="编辑节点" aria-label="编辑" [disabled]="busy()" (click)="edit(n)"><xr-icon name="edit"/><span>编辑</span></button>
+           <button matButton="text" class="node-toggle" [class.resume]="n.disabled" [disabled]="busy()" (click)="run('toggle',{id:n.id},'节点状态已更新','更改「'+n.name+'」的状态将重载当前服务，其他节点可能短暂断线。')"><xr-icon [name]="n.disabled?'play':'pause'"/>{{n.disabled?'启用':'停用'}}</button>
           </div>
          }
         </section>
@@ -126,7 +134,7 @@
         <circle cx="29" cy="57" r="10" fill="#19a979"/><circle cx="80" cy="68" r="10" fill="#f9ab00"/><circle cx="128" cy="57" r="10" fill="#9466ed"/>
        </svg>
        <h2>{{i.managed?'创建第一个节点':'此服务暂无节点'}}</h2>
-       <p>{{i.managed?'选择 VLESS、VMess 或 SOCKS5，保存后自动启动服务。':'接管后即可在这里创建节点。'}}</p>
+       <p>{{i.managed?'选择常用预设快速创建，或自定义协议和传输方式。':'接管后即可在这里创建节点。'}}</p>
        @if(i.managed){<button matButton="filled" [disabled]="busy()" (click)="edit()"><xr-icon name="add"/>新建节点</button>}
       </div>
      }
@@ -211,7 +219,25 @@
    </h2>
    @if(mode==='edit'){
     <fieldset [disabled]="busy()">
-     @if(!onlyRaw&&!custom){
+     @if(!selected){
+      <div class="creator" role="group" aria-label="创建方式">
+       <button matButton="text" [attr.aria-pressed]="quick" (click)="setCreator(true)"><xr-icon name="spark"/>快速创建</button>
+       <button matButton="text" [attr.aria-pressed]="!quick" (click)="setCreator(false)"><xr-icon name="tune"/>自定义创建</button>
+      </div>
+     }
+     @if(quick){
+      <div class="quick-options" role="group" aria-label="常用预设">
+       @for(p of presets;track p;let first=$first){
+        <button class="preset" [attr.aria-pressed]="chosen===p" (click)="choosePreset(p)">
+         <span class="badge" [attr.data-tone]="p.protocol==='vmess'?'vmess':p.security"><xr-icon [name]="p.icon"/></span>
+         <span><strong>{{p.title}}</strong><small>{{p.detail}}@if(first){ · 推荐}</small></span>
+         @if(chosen===p){<xr-icon class="picked" name="check"/>}
+        </button>
+       }
+      </div>
+      @if(!chosen){<p>选择预设会替换自定义参数。切回自定义创建可继续刚才的编辑。</p>}
+      @else if(chosen.network==='ws'){<small class="compat">适合兼容旧客户端。新版 Xray 已将{{chosen.protocol==='vmess'?' VMess 和':''}} WebSocket 标为弃用。</small>}
+     }@else if(!onlyRaw&&!custom){
       <section class="presets">
        @if(!selected){
         <strong>节点协议</strong>
@@ -259,7 +285,8 @@
        @if(draft.protocol==='vmess'){<small>适合需要 VMess 的旧客户端。新版 Xray 已将 VMess 标为弃用，建议新设备优先使用 VLESS。</small>}
       </section>
      }
-     @let compact=!selected&&!custom&&draft.protocol!=='socks';
+     @if(!quick||chosen){
+     @let compact=quick||(!selected&&!custom&&draft.protocol!=='socks');
      <div class="group">
       @if(compact){
        <button class="connection" [attr.aria-expanded]="connectionOpen" (click)="connectionOpen=!connectionOpen">
@@ -277,7 +304,7 @@
         </select></label>
         }
        </div>
-       @if(draft.protocol==='socks'&&!custom){
+       @if(draft.protocol==='socks'&&!custom&&!quick){
         <mat-checkbox [ngModel]="draft.allowRemote" (ngModelChange)="remoteSocks($event)">允许远程连接</mat-checkbox>
         @if(draft.allowRemote){<p class="warning">SOCKS5 的账号、密码和数据均未加密。请仅用于可信网络，并在防火墙限制来源。</p>}
         @else{<small>仅监听 {{draft.listen}}，适合本机程序使用。远程使用时建议通过 SSH 隧道连接。</small>}
@@ -302,7 +329,9 @@
       <textarea aria-label="高级入站 JSON" class="code" rows="12" spellcheck="false" autocomplete="off" [(ngModel)]="raw" placeholder='{"tag":"in-1","protocol":"vless","port":443,...}'></textarea>
      }@else{
       <div class="group">
-      @if(draft.protocol==='socks'){
+      @if(draft.protocol==='socks'&&quick){
+       <p>仅监听本机，自动生成用户名和密码。创建后点「复制链接」获取连接信息。</p>
+      }@else if(draft.protocol==='socks'){
        <div class="grid">
         <label>用户名<input [(ngModel)]="draft.username" autocomplete="off" maxlength="255" [readOnly]="draft.clone" placeholder="留空自动生成"></label>
         <label>密码<input type="password" [(ngModel)]="draft.password" autocomplete="new-password" maxlength="255" [readOnly]="draft.clone" [placeholder]="creating?'留空自动生成':'留空保留原密码'"></label>
@@ -315,34 +344,37 @@
        </div>
        @if(probing()){<small>正在检查候选站点，可先填写连接信息。</small>}
        @else if(matches.length){
-        @if(networkHint){<small>{{networkHint}}</small>}
+        @if(networkHint&&!quick){<small>{{networkHint}}</small>}
         @if(recommendation){<small>{{recommendation}}</small>}
         <div class="targets row">@for(t of matches;track t.name;let first=$first){
          <button matButton="text" [attr.aria-pressed]="draft.dest===t.name" (click)="target(t.name)">
           @if(draft.dest===t.name){<xr-icon name="check"/>}{{first?'推荐 · ':''}}{{t.name}} · {{t.ms}} ms{{t.source?' · '+t.source:''}}
          </button>
         }</div>
-        <small>已验证证书、TLS 1.3 和 HTTP/2。点击候选可同时设置目标和 SNI。</small>
+        @if(!quick){<small>已验证证书、TLS 1.3 和 HTTP/2。点击候选可同时设置目标和 SNI。</small>}
        }@else{
-        @if(networkHint){<small>{{networkHint}}</small>}
+        @if(networkHint&&!quick){<small>{{networkHint}}</small>}
         <small>{{draft.dest?'可保留当前目标或重新检测。':'暂无合适目标。请填写自有或获准使用的 HTTPS 域名，或切换到 TLS。'}}</small>
        }
-       <details><summary>自动选择候选域名</summary>
+       @if(!quick){<details><summary>自动选择候选域名</summary>
         <p>每行一个，最多四个。推荐会复用已有目标和托管网站。未通过验证的连接可能转发到目标站点。</p>
         <textarea [disabled]="busy()" rows="3" aria-label="候选域名" [(ngModel)]="candidates"></textarea>
         <button matButton="outlined" [disabled]="busy()||probing()" (click)="probe(true)">保存并检测</button>
-       </details>
+       </details>}
       }@else{
        <div class="input-action"><label>证书域名或 IP<input placeholder="例如 node.example.com" [ngModel]="draft.sni" (ngModelChange)="tlsNameChanged($event)"></label>
         <button matButton="outlined" [disabled]="!draft.sni" (click)="certAction('certs')">匹配证书</button></div>
+       @let matched=certMode==='existing'&&certs.length>0;
+       <div [class.quick-cert]="quick&&matched">
        <label>证书来源<select [(ngModel)]="certMode">
         <option value="existing">已有证书</option><option value="issue">申请证书</option><option value="self">生成自签证书</option><option value="import">导入 PEM</option>
        </select></label>
+       @if(matched){<label>选择证书<select aria-label="选择证书" [(ngModel)]="draft.cert">@for(c of certs;track c.id){<option [value]="c.id">{{c.id}} · {{date(c.expires,quick)}}</option>}</select></label>}
+       </div>
        @if(certMode==='existing'){
-        @if(certs.length){<select aria-label="选择证书" [(ngModel)]="draft.cert">@for(c of certs;track c.id){<option [value]="c.id">{{c.id}} · {{date(c.expires)}}</option>}</select>}
-        @else{<p>{{selected?.security==='tls'&&!selected?.cert?'将保留原有证书，也可匹配其他证书。':'请匹配有效证书，或选择其他证书来源。'}}</p>}
+        @if(!matched){<p>{{selected?.security==='tls'&&!selected?.cert?'将保留原有证书，也可匹配其他证书。':'请匹配有效证书，或选择其他证书来源。'}}</p>}
         @if(selectedCert;as c){
-         @if(c.fingerprint){<small>SHA-256 · {{c.fingerprint}}</small>}
+         @if(c.fingerprint&&(!quick||c.pem)){<small>SHA-256 · {{c.fingerprint}}</small>}
          @if(c.pem){<p>{{draft.protocol==='vmess'?'VMess 链接不包含自签证书，请先在客户端信任公开证书。':'分享链接包含证书指纹，客户端不支持时请手动信任公开证书。'}}请保持证书校验开启。</p><details><summary>查看公开证书</summary><textarea readonly rows="5" [value]="c.pem"></textarea></details>}
         }
        }@else{
@@ -359,7 +391,7 @@
       }
       </div>
      }
-     <details class="advanced"><summary>高级参数</summary>
+     @if(!quick){<details class="advanced"><summary>高级参数</summary>
       @if(!sharing&&!localSocks){<label>公网映射端口<input type="number" min="1" max="65535" [(ngModel)]="draft.publicPort" placeholder="默认同监听端口"></label>}
       @if(!custom){
        <div class="grid">
@@ -387,7 +419,8 @@
       }
 
       @if(!onlyRaw){<mat-checkbox [disabled]="busy()" [(ngModel)]="custom">直接编辑入站 JSON</mat-checkbox>}
-     </details>
+     </details>}
+     }
     </fieldset>
    }@else if(mode==='devices'&&selected){
     <p>{{selected.name}} · {{picking?'每台设备使用独立链接，请选择要分享的设备。':'每台设备使用独立凭据，可单独重置或撤销。'}}</p>
@@ -420,7 +453,7 @@
    <footer class="controls">
     <ag-feedback [busy]="busy()" [error]="error()" [notice]="notice()" label="正在处理"/>
     <button matButton="text" [disabled]="busy()" (click)="close()">{{mode==='edit'?'取消':'关闭'}}</button>
-    @if(mode==='edit'){<button matButton="filled" [disabled]="busy()" (click)="save()">{{draft.clone?'克隆并启动':creating?'创建并启动':'保存配置'}}</button>}
+    @if(mode==='edit'){<button matButton="filled" [disabled]="busy()||(quick&&!chosen)" (click)="save()">{{draft.clone?'克隆并启动':creating?'创建并启动':'保存配置'}}</button>}
     @if(mode==='share'&&selected){
      @if(link){<button matButton="filled" (click)="copyVisible()">复制链接</button>}
      @else{<button matButton="filled" [disabled]="!address.trim()||busy()" (click)="share(selected,client,picking==='qr',true)">{{picking==='qr'?'生成二维码':'复制链接'}}</button>}

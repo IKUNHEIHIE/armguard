@@ -16,6 +16,25 @@ interface Service {reason?:string;unit:string;active:boolean;managed:boolean;sup
 interface Inventory extends PluginStatus {instances:Service[];arch:string;external:boolean;more:boolean}
 type Network='tcp'|'xhttp'|'ws'
 type Protocol='vless'|'vmess'|'socks'
+interface Preset {
+ protocol:Protocol
+ security:'reality'|'tls'|'none'
+ network:Network
+ title:string
+ detail:string
+ icon:'reality'|'tls'|'device'|'nodes'
+}
+const PRESETS:readonly Preset[]=[
+ {protocol:'vless',security:'reality',network:'tcp',title:'VLESS + REALITY',detail:'TCP · Vision',icon:'reality'},
+ {protocol:'vless',security:'reality',network:'xhttp',title:'VLESS + REALITY',detail:'XHTTP',icon:'reality'},
+ {protocol:'vless',security:'tls',network:'xhttp',title:'VLESS + TLS',detail:'XHTTP',icon:'tls'},
+ {protocol:'vless',security:'tls',network:'ws',title:'VLESS + TLS',detail:'WebSocket',icon:'tls'},
+ {protocol:'vmess',security:'tls',network:'ws',title:'VMess + TLS',detail:'WebSocket',icon:'nodes'},
+ {protocol:'socks',security:'none',network:'tcp',title:'SOCKS5',detail:'仅本机 · 密码认证',icon:'device'}
+]
+function networkDefaults(network:Network,protocol:Protocol){
+ return {network,path:network==='tcp'?'':'/'+network,httpHost:'',mode:'auto',vision:protocol==='vless'&&network==='tcp'}
+}
 interface Row {bound:boolean|null;id:string;name:string;port:number;publicPort?:number;host?:string;network:string;security:string;protocol:string;disabled:boolean;devices:string[];cert?:string;expiry?:string;shared?:boolean;portMode?:string}
 interface Instance extends Service {
   address?:string;checked:boolean;sharedReady?:boolean;
@@ -33,9 +52,9 @@ interface Probe {
 interface Event {time:number;message:string;level:string}
 type Payload=Record<string,unknown>
 function empty(){
- return {network:'tcp' as Network,path:'',httpHost:'',mode:'auto',protocol:'vless' as Protocol,fingerprint:'chrome',username:'',password:'',allowRemote:false,
+ return {...networkDefaults('tcp','vless'),protocol:'vless' as Protocol,fingerprint:'chrome',username:'',password:'',allowRemote:false,
   id:'',name:'',host:'',portMode:'auto',port:443 as number|null,publicPort:null as number|null,security:'reality',sni:'',
-  listen:'0.0.0.0',dest:'',destPort:443,vision:true,uuid:'',sid:'',rotate:false,clone:false,cert:'',alpn:''}
+  listen:'0.0.0.0',dest:'',destPort:443,uuid:'',sid:'',rotate:false,clone:false,cert:'',alpn:''}
 }
 
 @Component({
@@ -72,6 +91,9 @@ export class XrayManager implements OnInit {
    return [d.name,host&&[host,d.publicPort||d.port].filter(Boolean).join(':'),this.sharing?'共享 443':''].filter(Boolean).join(' · ')||'连接设置'
  }
  private suggestedTlsPort:number|null=null
+ readonly presets=PRESETS
+ quick=false
+ chosen?:Preset
  private secureHost=''
  private securePort:number|null=null
  private secureMode='auto'
@@ -115,7 +137,7 @@ export class XrayManager implements OnInit {
  get rows(){
    const nodes=this.current()?.nodes??[],term=this.query.trim().toLowerCase()
    return nodes.filter(n=>(this.filter==='all'||(this.filter==='off')===n.disabled)&&
-     (!term||[n.name,this.protocolName(n.protocol||""),n.host,n.security,n.port,n.publicPort].some(v=>String(v??'').toLowerCase().includes(term))))
+     (!term||[n.name,this.protocolName(n.protocol||""),n.host,n.security,n.port,n.publicPort,n.network,this.networkName(n.network||"")].some(v=>String(v??'').toLowerCase().includes(term))))
  }
  clearFilters(){this.query='';this.filter='all'}
  endpointText(n:Row){
@@ -272,6 +294,8 @@ export class XrayManager implements OnInit {
    this.selected=row;this.targets=[];this.certs=[];this.custom=false;this.onlyRaw=false;this.raw=''
    this.certMode='existing';this.agree=false;this.candidates='';this.certbot=this.webroot=false
    this.creating=!row||clone
+   this.quick=!row
+   this.chosen=row?undefined:PRESETS[0]
    const d=this.draft={...empty(),port:i.sharedReady?443:i.port,host:this.endpoint,name:'节点 '+(i.nodes.length+1)}
    this.connectionOpen=!d.host||!d.port
    this.suggestedTlsPort=null
@@ -367,15 +391,57 @@ export class XrayManager implements OnInit {
    this.draft.dest=this.draft.sni=name;this.draft.destPort=443
  }
  manualTarget(name:string){this.autoTarget='';this.draft.sni=name}
+ setCreator(quick:boolean){
+   if(this.selected||this.busy()||quick===this.quick)return
+   this.quick=quick
+   this.error.set('');this.notice.set('')
+   // Keep the custom draft intact until the user explicitly picks a replacement.
+   if(quick){this.stopProbe();this.chosen=undefined}
+   else if(!this.custom&&this.draft.security==='reality'&&!this.draft.dest&&!this.probing())this.scheduleProbe()
+ }
+ choosePreset(p:Preset){
+   if(!this.quick||this.selected||this.busy()||p===this.chosen)return
+   const prev=this.draft
+   const wasLocal=prev.protocol==='socks'
+   const sameTls=prev.security==='tls'&&p.security==='tls'&&!this.custom
+   const host=wasLocal?this.secureHost:prev.host
+   const autoPort=this.suggestedTlsPort!==null&&prev.port===this.suggestedTlsPort
+   const port=wasLocal?this.securePort:autoPort?this.original.port:prev.port
+   const portMode=wasLocal?this.secureMode:prev.portMode
+   this.stopProbe()
+   this.chosen=p;this.custom=false;this.raw=''
+   this.error.set('');this.notice.set('')
+   this.suggestedTlsPort=null
+   const d=this.draft={...empty(),...networkDefaults(p.network,p.protocol),protocol:p.protocol,security:p.security,
+     name:prev.name,host,port,portMode,dest:prev.dest}
+   if(!sameTls){
+     this.certs=[];this.certMode='existing';this.agree=this.certbot=this.webroot=false
+     this.privateKey=this.pem=''
+   }
+   if(p.protocol==='socks'){
+     this.secureHost=host;this.securePort=port;this.secureMode=portMode
+     d.listen=d.host='127.0.0.1';d.portMode='direct';d.port=this.current()?.socksPort??null
+   }else if(p.security==='tls'){
+     d.sni=sameTls?prev.sni:this.preferredTlsName
+     d.alpn=this.tlsAlpn
+     this.suggestTlsPort()
+     if(sameTls)d.cert=prev.cert
+     else if(d.sni)void this.certAction('certs')
+   }else{
+     d.sni=d.dest
+     if(!d.dest)this.scheduleProbe()
+   }
+   this.connectionOpen=!d.host||!d.name.trim()||!d.port
+ }
  setNetwork(next:Network){
    const d=this.draft
    if(this.busy()||d.protocol==='socks'||d.network===next)return
-   d.network=next
-   d.vision=d.protocol==='vless'&&next==='tcp'&&(this.original.network!=='tcp'||this.original.vision)
    const restore=next===this.original.network
-   d.path=restore?this.original.path:next==='tcp'?'':'/'+next
-   d.httpHost=restore?this.original.httpHost:''
-   d.mode=restore?this.original.mode:'auto'
+   Object.assign(d,networkDefaults(next,d.protocol))
+   if(restore){
+     d.path=this.original.path;d.httpHost=this.original.httpHost;d.mode=this.original.mode
+     if(d.protocol===this.original.protocol)d.vision=this.original.vision
+   }
    if(next==='ws'&&d.security==='reality')this.setSecurity('tls')
    else if(d.security==='tls'){
      d.alpn=restore&&this.original.security==='tls'?this.original.alpn:this.tlsAlpn
@@ -456,6 +522,7 @@ export class XrayManager implements OnInit {
    this.suggestTlsPort()
  }
  async save(){
+  if(this.quick&&!this.chosen)return
   const d=this.draft
   if(!d.name.trim()||!d.host.trim()){this.connectionOpen=true;this.error.set('请填写节点名称和客户端连接地址');return}
   if((!this.custom||d.clone)&&(!d.port||!Number.isInteger(d.port)||d.port<1||d.port>65535)){
