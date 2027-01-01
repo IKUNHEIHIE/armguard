@@ -1,3 +1,11 @@
+# Xray 管理插件 1.5.1 发布验证
+
+[正式构建](https://github.com/IKUNHEIHIE/MintPanel/actions/runs/53130194942) · [插件下载](https://github.com/IKUNHEIHIE/MintPanel/releases/tag/xray-v1.5.1)
+
+- 标签 `xray-v1.5.1` 对应提交 `951ce97`。AMD64 和 ARM64 原生构建各通过 29 项测试，验证从 1.4.1 升级、拒绝错误校验值、内嵌页面和回退。ARMv7 仅交叉构建与静态核对。
+- 匿名查询 GitHub 发布列表，确认稳定插件版本可被现有面板的筛选规则识别。公开下载三个架构的插件和校验文件，核对 SHA-256、可执行文件架构与内嵌页面；面板的最新正式版仍为 1.4.2。
+- 未在用户服务器部署或通过真实面板点击在线更新。开发阶段的浏览器及 Xray 集成测试范围见下方记录。
+
 # 快速创建与节点卡片验证
 
 Xray 管理插件 1.5.1-alpha.2 开发版，宿主 MintPanel 1.4.2。Windows AMD64，Chrome 无头浏览器，模拟面板与插件接口。
