@@ -1,3 +1,12 @@
+# 插件协议预设验证
+
+Xray 管理插件 1.5.0-alpha.1 开发版，宿主页面为 MintPanel 1.4.2。
+
+- Ubuntu 24.04 AMD64（WSL）使用 Rust 1.85.1 运行 26 项插件测试。核对进程协议、页面 API 1、内嵌页面解压与摘要。项目版本与脚本一致性检查通过。
+- 在独立网络和挂载命名空间中使用官方 Xray-core 26.12.31。临时测试程序调用插件的节点构建和链接生成逻辑，使用临时自签证书、模拟域名与本地 TLS 回落站点。四个入站同时通过内核校验。根据链接参数配置客户端，VLESS + REALITY、VLESS + TLS、VMess + TLS、SOCKS5 均完成本地 HTTP 请求。SOCKS5 拒绝错误密码。内核会提示 VMess 已弃用。
+- Chrome 使用模拟管理接口运行 xray-targets.cjs 和 daily.cjs。覆盖四种预设、手动更换目标、TLS 证书复用、IP 与域名端口切换、手机宽度、独立页面校验与回退。
+- 本轮没有在 ARM64 或公网主机上部署，没有实测 Nginx 分流、证书签发与续期、第三方客户端扫码导入和独立插件在线发布。
+
 # 1.4.2 发布验证
 
 [面板发布前验证](https://github.com/IKUNHEIHIE/MintPanel/actions/runs/53113456199) · [面板正式构建](https://github.com/IKUNHEIHIE/MintPanel/actions/runs/53114518448) · [插件发布前验证](https://github.com/IKUNHEIHIE/MintPanel/actions/runs/53112383999) · [插件正式构建](https://github.com/IKUNHEIHIE/MintPanel/actions/runs/53115571527)

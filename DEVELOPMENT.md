@@ -4,6 +4,10 @@
 
 接手时先查看[开发路线图](ROADMAP.md)和[1.4.2 发布验证](backend-rust/TESTING.md#142-发布验证)。共享 443、证书续期和 GitHub 插件更新的隔离环境验证见 [1.3.0 记录](backend-rust/TESTING.md#130-发布验证)。低配 ARM64 真机的 24 小时观测由维护者独立进行，核对报告时查看 `complete`、`failures` 和 `process_changes`。
 
+## Xray 管理插件 1.5.0-alpha.1 开发分支
+
+节点表单和请求字段在 `frontend/src/v1/xray/manager.ts`，配置、设备凭据和链接格式在 `backend-rust/src/xray/nodes/profiles.rs`。新建节点仅提交当前组合需要的字段。旧表单省略 protocol 时按 VLESS 处理，原始 JSON 仍可编辑。管理程序需兼容两类账号数组，读取 users 或原有的 clients、accounts。请同时验证[协议预设](backend-rust/TESTING.md#插件协议预设验证)和下方独立页面流程。
+
 ## 1.4.2 插件页面协议 1
 
 首次启用独立页面需要升级一次面板。之后只要沿用页面协议和管理接口，单改 Xray 界面只发布管理插件。面板里没有节点编辑器，也不直接导入插件的 Angular 运行时。

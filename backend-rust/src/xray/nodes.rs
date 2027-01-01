@@ -1,5 +1,7 @@
 use super::*;
+mod profiles;
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD as B64, Engine};
+use profiles::{account_key, accounts, identity};
 use rand_core::{OsRng, RngCore};
 use std::net::{IpAddr, TcpListener};
 const FORMAT: Failure = (422, "此入站或传输包含无法完整导出的参数，请查看高级配置");
@@ -145,22 +147,27 @@ fn reserved_ports() -> Vec<u16> {
     }
     ports
 }
-pub fn free_port(p: &Plan) -> Option<u16> {
+pub fn free_ports(p: &Plan, skip_443: bool) -> (Option<u16>, Option<u16>) {
     let reserved = reserved_ports();
     let rows = all(p);
-    [443, 8443, 9443, 2083, 2053, 4443, 8444, 9444]
+    let free = |&n: &u16| {
+        !reserved.contains(&n) && !rows.iter().any(|i| port(&i.v["port"]) == n) && available(n)
+    };
+    let secure = [443, 8443, 9443, 2083, 2053, 4443, 8444, 9444]
         .into_iter()
         .chain(10443..10475)
-        .find(|&n| {
-            !reserved.contains(&n) && !rows.iter().any(|i| port(&i.v["port"]) == n) && available(n)
-        })
+        .find(|n| (!skip_443 || *n != 443) && free(n));
+    (secure, (1080..1100).find(free))
 }
 pub fn listening(p: &Plan, pid: &str) -> bool {
     let sockets = output("/usr/bin/ss", &["-H", "-lntp"]);
     all(p)
         .iter()
         .filter(|n| {
-            !n.disabled && n.v["protocol"] == "vless" && tcp(&n.v) && port(&n.v["port"]) != 0
+            !n.disabled
+                && matches!(s(&n.v["protocol"]), "vless" | "vmess" | "socks")
+                && tcp(&n.v)
+                && port(&n.v["port"]) != 0
         })
         .all(|n| bound_to(&sockets, pid, port(&n.v["port"])))
 }
@@ -188,11 +195,11 @@ pub fn summary(i: &Instance) -> Result<Vec<Value>> {
     for n in all(&i.plan) {
         let v = &n.v;
         let meta = n.info(&i.plan);
-        let clients: Vec<_> = arr(&v["settings"]["clients"])
+        let clients: Vec<_> = accounts(v)
             .iter()
             .enumerate()
             .map(|(j, c)| {
-                let label = s(&meta["devices"][s(&c["id"])]);
+                let label = s(&meta["devices"][identity(v, c)]);
                 if label.is_empty() {
                     format!("设备 {}", j + 1)
                 } else {
@@ -274,7 +281,12 @@ fn link(n: &Node, p: &Plan, d: &Value) -> Result<String> {
     if !hostname(host) || dst == 0 {
         return Err((400, "请填写客户端可连接的域名或 IP 和端口"));
     }
-    let c = &v["settings"]["clients"][d["device"].as_u64().unwrap_or(0) as usize];
+    let c = accounts(v)
+        .get(d["device"].as_u64().unwrap_or(0) as usize)
+        .ok_or(FORMAT)?;
+    if v["protocol"] == "socks" || v["protocol"] == "vmess" {
+        return profiles::share(n, p, c, host, dst);
+    }
     if !tcp(v)
         || v["protocol"] != "vless"
         || v["settings"]["decryption"] != "none"
@@ -311,7 +323,7 @@ fn link(n: &Node, p: &Plan, d: &Value) -> Result<String> {
             }
             args.extend([
                 ("sni", s(&r["serverNames"][0]).into()),
-                ("fp", "chrome".into()),
+                ("fp", profiles::fingerprint(meta)?.into()),
                 ("pbk", public(s(&r["privateKey"]))?),
                 ("sid", s(&r["shortIds"][0]).into()),
             ]);
@@ -323,6 +335,9 @@ fn link(n: &Node, p: &Plan, d: &Value) -> Result<String> {
                 .find(|n| !n.is_empty())
                 .ok_or(FORMAT)?;
             args.push(("sni", name.to_owned()));
+            if !s(&meta["fingerprint"]).is_empty() {
+                args.push(("fp", profiles::fingerprint(meta)?.into()));
+            }
             if s(&meta["cert"]).starts_with("self/") {
                 let path = s(&t["certificates"][0]["certificateFile"]);
                 let pin = certs::pinned(path).ok_or(FORMAT)?;
@@ -373,6 +388,7 @@ pub fn read(i: &Instance, action: &str, d: &Value) -> Result<Value> {
         return Ok(json!({"link":link(&n,&i.plan,d)?}));
     }
     let mut inbound = n.v.clone();
+    profiles::mask(&mut inbound);
     for field in ["privateKey", "mldsa65Seed"] {
         if inbound["streamSettings"]["realitySettings"][field].is_string() {
             inbound["streamSettings"]["realitySettings"][field] = json!(MASK)
@@ -417,6 +433,7 @@ fn build(i: &Instance, d: &Value, n: &mut Node, meta: &mut Value, clone: bool) -
     let custom = d["inbound"].is_object();
     if custom {
         v = d["inbound"].clone();
+        profiles::restore(&mut v, old)?;
         if v["streamSettings"]["security"] != "tls"
             || v["streamSettings"]["tlsSettings"]["certificates"]
                 != old["streamSettings"]["tlsSettings"]["certificates"]
@@ -445,42 +462,23 @@ fn build(i: &Instance, d: &Value, n: &mut Node, meta: &mut Value, clone: bool) -
             meta["sni"] = d["sni"].clone();
         }
     } else {
-        if v.is_null() {
-            v = json!({"tag":format!("ag-{}",revision()?),"protocol":"vless","settings":{"decryption":"none","clients":[{}]},"streamSettings":{"network":"tcp"}});
+        profiles::configure(&mut v, d, meta, clone)?;
+        if !clone {
+            if let Some(first) = accounts(old).first() {
+                let before = identity(old, first);
+                let after = identity(&v, &accounts(&v)[0]);
+                if before != after {
+                    if let Some(label) = meta["devices"]
+                        .as_object_mut()
+                        .and_then(|m| m.remove(before))
+                    {
+                        meta["devices"][after] = label;
+                    }
+                }
+            }
         }
-        if v["protocol"] != "vless"
-            || !matches!(s(&v["streamSettings"]["network"]), "" | "tcp" | "raw")
-            || arr(&v["settings"]["clients"]).is_empty()
-        {
-            return Err(FORMAT);
-        }
-        if !v["streamSettings"].is_object() {
-            return Err(FORMAT);
-        }
-        let listen = s(&d["listen"]);
-        if listen.parse::<IpAddr>().is_err() {
-            return Err((400, "监听地址需要是 IPv4 或 IPv6 地址"));
-        }
-        v["listen"] = json!(listen);
-        v["port"] = json!(port(&d["port"]));
-        let client = &mut v["settings"]["clients"][0];
-        if !client.is_object() {
-            return Err(FORMAT);
-        }
-        let id = s(&d["uuid"]);
-        if !id.is_empty() && !valid_uuid(id) && id != s(&client["id"]) {
-            return Err((400, "请填写有效 UUID 或留空自动生成"));
-        }
-        client["id"] = if id.is_empty() {
-            json!(revision()?)
-        } else {
-            json!(id)
-        };
-        client["flow"] = json!(if d["vision"] == true {
-            "xtls-rprx-vision"
-        } else {
-            ""
-        });
+    }
+    if !custom && v["protocol"] != "socks" {
         let st = &mut v["streamSettings"];
         if !st.is_object() {
             return Err(INVALID);
@@ -504,9 +502,18 @@ fn build(i: &Instance, d: &Value, n: &mut Node, meta: &mut Value, clone: bool) -
                 }
                 let previous = &old["streamSettings"]["realitySettings"];
                 let target = format!("{dest}:{target_port}");
-                let old_port = if meta["shared"] == true { 443 } else { port(&old["port"]) };
-                let new_port = if d["portMode"] == "shared" { 443 } else { port(&d["port"]) };
-                if clone || old_port != new_port
+                let old_port = if meta["shared"] == true {
+                    443
+                } else {
+                    port(&old["port"])
+                };
+                let new_port = if d["portMode"] == "shared" {
+                    443
+                } else {
+                    port(&d["port"])
+                };
+                if clone
+                    || old_port != new_port
                     || (previous["target"] != target && previous["dest"] != target)
                 {
                     targets::check_target(i, dest, target_port, new_port)?;
@@ -590,14 +597,7 @@ fn build(i: &Instance, d: &Value, n: &mut Node, meta: &mut Value, clone: bool) -
     if clone {
         v["tag"] = json!(format!("ag-{}", revision()?));
         v["port"] = json!(port(&d["port"]));
-        if let Some(clients) = v["settings"]["clients"].as_array_mut() {
-            for c in clients {
-                if !c.is_object() {
-                    return Err(INVALID);
-                }
-                c["id"] = json!(revision()?);
-            }
-        }
+        profiles::rotate_accounts(&mut v)?;
         if v["streamSettings"]["security"] == "reality" {
             let r = &mut v["streamSettings"]["realitySettings"];
             if !r.is_object() {
@@ -615,10 +615,13 @@ fn build(i: &Instance, d: &Value, n: &mut Node, meta: &mut Value, clone: bool) -
     Ok(())
 }
 fn device(n: &mut Node, d: &Value, meta: &mut Value) -> Result<()> {
-    if n.v["protocol"] != "vless" {
+    let field = account_key(&n.v);
+    let socks = n.v["protocol"] == "socks";
+    let vless = n.v["protocol"] == "vless";
+    if !vless && n.v["protocol"] != "vmess" && !(socks && n.v["settings"]["auth"] == "password") {
         return Err(FORMAT);
     }
-    let clients = n.v["settings"]["clients"].as_array_mut().ok_or(FORMAT)?;
+    let clients = n.v["settings"][field].as_array_mut().ok_or(FORMAT)?;
     let k = d["device"].as_u64().unwrap_or(u64::MAX) as usize;
     let id = revision()?;
     match s(&d["operation"]) {
@@ -627,12 +630,27 @@ fn device(n: &mut Node, d: &Value, meta: &mut Value) -> Result<()> {
             if label.is_empty() || label.len() > 100 || clients.len() >= 128 {
                 return Err(INVALID);
             }
-            let flow = s(&clients.first().ok_or(FORMAT)?["flow"]);
-            clients.push(json!({"id":id,"flow":flow}));
+            let first = clients.first().ok_or(FORMAT)?;
+            let mut account = if socks {
+                json!({"user":id,"pass":profiles::password()})
+            } else {
+                json!({"id":id})
+            };
+            if vless {
+                account["flow"] = json!(s(&first["flow"]));
+            }
+            clients.push(account);
             meta["devices"][&id] = json!(label);
         }
         "reset" | "remove" if k < clients.len() => {
-            let old = s(&clients[k]["id"]).to_owned();
+            if !clients[k].is_object() {
+                return Err(FORMAT);
+            }
+            if socks && d["operation"] == "reset" {
+                clients[k]["pass"] = json!(profiles::password());
+                return Ok(());
+            }
+            let old = s(&clients[k][if socks { "user" } else { "id" }]).to_owned();
             let label = meta["devices"].as_object_mut().and_then(|m| m.remove(&old));
             if d["operation"] == "reset" {
                 clients[k]["id"] = json!(id);
@@ -810,6 +828,11 @@ pub fn edit(i: &mut Instance, action: &str, d: &Value) -> Result<Value> {
         let mode = s(&d["portMode"]);
         if !matches!(mode, "" | "auto" | "shared" | "direct") {
             return Err(INVALID);
+        }
+        if n.v["protocol"] == "socks"
+            && (mode == "shared" || mode != "direct" && port(&n.v["port"]) == 443)
+        {
+            return Err((400, "SOCKS5 请使用独立端口"));
         }
         let was = meta["shared"] == true;
         let requested = port(&n.v["port"]);

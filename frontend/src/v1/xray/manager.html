@@ -81,7 +81,7 @@
         <section class="node-row" [attr.aria-label]="n.name">
          <div class="node-name row">
           <span class="badge" [class.reality]="n.security==='reality'" [class.tls]="n.security==='tls'"><xr-icon [name]="n.security==='tls'?'tls':n.security==='reality'?'reality':'nodes'"/></span>
-          <div><strong>{{n.name}}</strong><small>{{(n.protocol||'自定义').toUpperCase()}}@if(n.security&&n.security!=='none'){ · {{n.security.toUpperCase()}}}@if(n.network&&n.network!=='raw'&&n.network!=='tcp'){ · {{n.network.toUpperCase()}}}</small></div>
+          <div><strong>{{n.name}}</strong><small>{{protocolName(n.protocol||'自定义')}}@if(n.security&&n.security!=='none'){ · {{n.security.toUpperCase()}}}@if(n.network&&n.network!=='raw'&&n.network!=='tcp'){ · {{n.network.toUpperCase()}}}</small></div>
          </div>
          <div class="endpoint"><bdi>{{endpointText(n)}}</bdi>
           <small>@if(n.shared){共享 443 · 本机 {{n.port}}}@else{监听 {{n.port}}}@if(n.expiry){ · 证书到期 {{date(n.expiry,true)}}}</small>
@@ -91,17 +91,17 @@
          </div>
          @if(i.managed){
           <div class="node-tools row">
-           @if(n.protocol==='vless'){
+           @if(['vless','vmess','socks'].includes(n.protocol)&&n.devices.length){
             <button matButton="text" class="copy" [disabled]="busy()||n.disabled" (click)="shareNode(n)"><xr-icon name="link"/>复制链接</button>
             <button matButton="text" class="square" aria-label="二维码" title="二维码" [disabled]="busy()||n.disabled" (click)="shareNode(n,true)"><xr-icon name="qr"/></button>
            }
            <button matButton="text" class="square" title="编辑节点" aria-label="编辑" [disabled]="busy()" (click)="edit(n)"><xr-icon name="edit"/></button>
            <button matButton="text" class="square" title="更多操作" [disabled]="busy()" [matMenuTriggerFor]="moreMenu" [attr.aria-label]="n.name+' 更多操作'"><xr-icon name="more"/></button>
            <mat-menu #moreMenu="matMenu">
-            @if(n.protocol==='vless'){
+            @if(['vless','vmess','socks'].includes(n.protocol)&&n.devices.length){
              <button mat-menu-item (click)="devicePanel(n)">设备管理 · {{n.devices.length}}</button>
              <button mat-menu-item (click)="edit(n,true)">克隆节点</button>
-             @if(n.port===443 && !n.disabled && i.active && i.sharedReady && n.portMode!=='direct'){
+             @if(n.protocol!=='socks' && n.port===443 && !n.disabled && i.active && i.sharedReady && n.portMode!=='direct'){
               <button mat-menu-item (click)="run('share443',{},'已切换为共享 443','由 Nginx 按 SNI 分流，节点连接地址不变。切换时 Xray 会短暂重启。')">与网站共享 443</button>
              }
             }
@@ -126,7 +126,7 @@
         <circle cx="29" cy="57" r="10" fill="#19a979"/><circle cx="80" cy="68" r="10" fill="#f9ab00"/><circle cx="128" cy="57" r="10" fill="#9466ed"/>
        </svg>
        <h2>{{i.managed?'创建第一个节点':'此服务暂无节点'}}</h2>
-       <p>{{i.managed?'选择 REALITY 或 TLS，保存后自动启动服务。':'接管后即可在这里创建节点。'}}</p>
+       <p>{{i.managed?'选择 VLESS、VMess 或 SOCKS5，保存后自动启动服务。':'接管后即可在这里创建节点。'}}</p>
        @if(i.managed){<button matButton="filled" [disabled]="busy()" (click)="edit()"><xr-icon name="add"/>新建节点</button>}
       </div>
      }
@@ -210,32 +210,73 @@
     <button matButton="text" class="square" aria-label="关闭对话框" [disabled]="busy()" (click)="close()"><xr-icon name="close"/></button>
    </h2>
    @if(mode==='edit'){
-    <fieldset [disabled]="busy()&&!probing">
-     @if(!onlyRaw){
-      <div class="templates" aria-label="协议模板">
-       <button [disabled]="busy()" [attr.aria-pressed]="!custom&&draft.security==='reality'" (click)="custom=false;protocol('reality')">
-        <xr-icon name="reality"/><span>VLESS + REALITY<small>使用目标站点，无需证书</small></span>
-       </button>
-       <button [disabled]="busy()" [attr.aria-pressed]="!custom&&draft.security==='tls'" (click)="custom=false;protocol('tls')">
-        <xr-icon name="tls"/><span>VLESS + TLS<small>使用域名与证书</small></span>
-       </button>
-      </div>
+    <fieldset [disabled]="busy()">
+     @if(!onlyRaw&&!custom){
+      <section class="presets">
+       @if(!selected){
+        <strong>节点协议</strong>
+        <div class="templates" role="group" aria-label="节点协议">
+         @for(p of protocols;track p.id){
+          <button matButton="outlined" [attr.aria-pressed]="draft.protocol===p.id" (click)="setProtocol(p.id)">{{p.label}}</button>
+         }
+        </div>
+       }@else{<strong>{{protocolName(draft.protocol)}} · {{draft.clone?'克隆时生成新的设备凭据':'保留现有设备'}}</strong>}
+       @if(draft.protocol==='vless'){
+        <div class="security-picker" role="group" aria-label="安全方式">
+         <button [attr.aria-pressed]="draft.security==='reality'" (click)="setSecurity('reality')">
+          <xr-icon name="reality"/><span>REALITY<small>使用回落域名</small></span>
+         </button>
+         <button [attr.aria-pressed]="draft.security==='tls'" (click)="setSecurity('tls')">
+          <xr-icon name="tls"/><span>TLS<small>使用域名与证书</small></span>
+         </button>
+        </div>
+       }
+       <div class="preset-summary">
+        @if(draft.protocol==='socks'){
+         <xr-icon name="device"/>账号密码认证 · TCP · 默认仅本机
+        }@else{
+         <xr-icon name="check"/>{{draft.protocol==='vmess'?'TLS · AEAD · 自动加密':draft.vision?'Vision':'无流控'}} · TCP · <span class="fingerprint">{{draft.fingerprint}}</span> 指纹
+        }
+       </div>
+       @if(draft.protocol==='vmess'){<small>适合需要 VMess 的旧客户端。新版 Xray 已将 VMess 标为弃用，建议新设备优先使用 VLESS。</small>}
+      </section>
      }
+     @let compact=!selected&&!custom&&draft.protocol!=='socks';
      <div class="group">
-      <div class="pair">
-       <label>节点名称<input [(ngModel)]="draft.name" maxlength="64" placeholder="例如，个人电脑"></label>
-       <label>端口模式<select [ngModel]="draft.portMode" (ngModelChange)="selectMode($event)">
-         <option value="auto">自动</option><option value="shared">与网站共享 443</option><option value="direct">独立端口</option>
-       </select></label>
-      </div>
-      @if(draft.portMode!=='shared'&&(!custom||draft.clone)){<label>端口<input type="number" [(ngModel)]="draft.port" min="1" max="65535" placeholder="1 – 65535"></label>}
-      @if(sharing){
+      @if(compact){
+       <button class="connection" [attr.aria-expanded]="connectionOpen" (click)="connectionOpen=!connectionOpen">
+        <xr-icon name="tune"/><bdi>{{connectionText}}</bdi><span>{{connectionOpen?'收起':'修改连接'}}</span>
+       </button>
+      }
+      @if(!compact||connectionOpen){
+       <div class="pair">
+        <label>节点名称<input [(ngModel)]="draft.name" maxlength="64" placeholder="例如，个人电脑"></label>
+        @if(draft.protocol==='socks'&&!custom){
+         <label>独立端口<input type="number" [(ngModel)]="draft.port" min="1" max="65535" placeholder="请指定空闲端口"></label>
+        }@else{
+        <label>端口模式<select [ngModel]="draft.portMode" (ngModelChange)="selectMode($event)">
+          <option value="auto">自动</option><option value="shared">与网站共享 443</option><option value="direct">独立端口</option>
+        </select></label>
+        }
+       </div>
+       @if(draft.protocol==='socks'&&!custom){
+        <mat-checkbox [ngModel]="draft.allowRemote" (ngModelChange)="remoteSocks($event)">允许远程连接</mat-checkbox>
+        @if(draft.allowRemote){<p class="warning">SOCKS5 的账号、密码和数据均未加密。请仅用于可信网络，并在防火墙限制来源。</p>}
+        @else{<small>仅监听 {{draft.listen}}，适合本机程序使用。远程使用时建议通过 SSH 隧道连接。</small>}
+       }
+       @if(draft.portMode!=='shared'&&(!custom||draft.clone)&&(draft.protocol!=='socks'||custom)){<label>端口<input type="number" [(ngModel)]="draft.port" min="1" max="65535" placeholder="1 – 65535"></label>}
+       @if(!localSocks){
+       <label>客户端连接地址<input [(ngModel)]="draft.host" placeholder="服务器公网域名或 IP"></label>
+       <small>请填写客户端能直连的地址，避免使用经过 CDN 的域名。</small>
+       }
+      }
+      @if(usingTlsPort&&!custom){
+       <small>IP 证书无法按域名共享 443，已建议独立端口 {{draft.port}}。请确认防火墙和安全组已放行。</small>
+      }@else if(sharing){
        <small>{{current()?.sharedReady?'Nginx 按 SNI 分流，客户端使用 443。请使用与网站和其他节点不同的域名。':'请先在应用商店安装并启动 Nginx。'}}</small>
-      }@else if(draft.portMode==='auto'&&!custom&&draft.port===443){
+      }@else if((!compact||connectionOpen)&&draft.portMode==='auto'&&!custom&&draft.port===443){
        <small>当前直接监听 443。以后为网站启用 HTTPS 时可自动切换为共享。</small>
       }
-      <label>客户端连接地址<input [(ngModel)]="draft.host" placeholder="服务器公网域名或 IP"></label>
-      <small>请填写客户端能直连的地址，避免使用经过 CDN 的域名。</small>
      </div>
      @if(custom){
       <label>分享链接中的 TLS 服务器名称<input [(ngModel)]="draft.sni" placeholder="留空时使用入站服务器名或连接地址"></label>
@@ -243,12 +284,18 @@
       <textarea aria-label="高级入站 JSON" class="code" rows="12" spellcheck="false" autocomplete="off" [(ngModel)]="raw" placeholder='{"tag":"in-1","protocol":"vless","port":443,...}'></textarea>
      }@else{
       <div class="group">
-      @if(draft.security==='reality'){
-       <div class="input-action">
-        <label>目标域名<input [(ngModel)]="draft.dest" (ngModelChange)="manualTarget($event)" placeholder="授权的 HTTPS 站点"></label>
-        <button matButton="outlined" [disabled]="busy()" (click)="probe()">{{probing?'检测中…':'重新检测'}}</button>
+      @if(draft.protocol==='socks'){
+       <div class="grid">
+        <label>用户名<input [(ngModel)]="draft.username" autocomplete="off" maxlength="255" [readOnly]="draft.clone" placeholder="留空自动生成"></label>
+        <label>密码<input type="password" [(ngModel)]="draft.password" autocomplete="new-password" maxlength="255" [readOnly]="draft.clone" [placeholder]="creating?'留空自动生成':'留空保留原密码'"></label>
        </div>
-       @if(probing){<small>正在检查候选站点，可先填写连接信息。</small>}
+       <small>保存后可点「复制链接」获取包含账号和密码的 SOCKS5 地址。</small>
+      }@else if(draft.security==='reality'){
+       <div class="input-action">
+        <label>回落目标域名<input [(ngModel)]="draft.dest" (ngModelChange)="manualTarget($event)" placeholder="授权的 HTTPS 站点"></label>
+        <button matButton="outlined" [disabled]="busy()||probing()" (click)="probe()">{{probing()?'检测中…':'重新检测'}}</button>
+       </div>
+       @if(probing()){<small>正在检查候选站点，可先填写连接信息。</small>}
        @else if(matches.length){
         @if(networkHint){<small>{{networkHint}}</small>}
         @if(recommendation){<small>{{recommendation}}</small>}
@@ -265,10 +312,10 @@
        <details><summary>自动选择候选域名</summary>
         <p>每行一个，最多四个。推荐会复用已有目标和托管网站。未通过验证的连接可能转发到目标站点。</p>
         <textarea [disabled]="busy()" rows="3" aria-label="候选域名" [(ngModel)]="candidates"></textarea>
-        <button matButton="outlined" [disabled]="busy()" (click)="probe(true)">保存并检测</button>
+        <button matButton="outlined" [disabled]="busy()||probing()" (click)="probe(true)">保存并检测</button>
        </details>
       }@else{
-       <div class="input-action"><label>证书域名或 IP<input [(ngModel)]="draft.sni" (ngModelChange)="draft.cert='';certs=[];webroot=false"></label>
+       <div class="input-action"><label>证书域名或 IP<input placeholder="例如 node.example.com" [ngModel]="draft.sni" (ngModelChange)="tlsNameChanged($event)"></label>
         <button matButton="outlined" [disabled]="!draft.sni" (click)="certAction('certs')">匹配证书</button></div>
        <label>证书来源<select [(ngModel)]="certMode">
         <option value="existing">已有证书</option><option value="issue">申请证书</option><option value="self">生成自签证书</option><option value="import">导入 PEM</option>
@@ -277,8 +324,8 @@
         @if(certs.length){<select aria-label="选择证书" [(ngModel)]="draft.cert">@for(c of certs;track c.id){<option [value]="c.id">{{c.id}} · {{date(c.expires)}}</option>}</select>}
         @else{<p>{{selected?.security==='tls'&&!selected?.cert?'将保留原有证书，也可匹配其他证书。':'请匹配有效证书，或选择其他证书来源。'}}</p>}
         @if(selectedCert;as c){
-         <small>SHA-256 · {{c.fingerprint}}</small>
-         @if(c.pem){<p>分享链接包含证书指纹。客户端若不支持指纹校验，请手动信任公开证书，保持证书验证开启。</p><details><summary>查看公开证书</summary><textarea readonly rows="5" [value]="c.pem"></textarea></details>}
+         @if(c.fingerprint){<small>SHA-256 · {{c.fingerprint}}</small>}
+         @if(c.pem){<p>{{draft.protocol==='vmess'?'VMess 链接不包含自签证书，请先在客户端信任公开证书。':'分享链接包含证书指纹，客户端不支持时请手动信任公开证书。'}}请保持证书校验开启。</p><details><summary>查看公开证书</summary><textarea readonly rows="5" [value]="c.pem"></textarea></details>}
         }
        }@else{
         @if(certMode==='issue'){
@@ -295,10 +342,14 @@
       </div>
      }
      <details class="advanced"><summary>高级参数</summary>
-      @if(!sharing){<label>公网映射端口<input type="number" min="1" max="65535" [(ngModel)]="draft.publicPort" placeholder="默认同监听端口"></label>}
+      @if(!sharing&&!localSocks){<label>公网映射端口<input type="number" min="1" max="65535" [(ngModel)]="draft.publicPort" placeholder="默认同监听端口"></label>}
       @if(!custom){
        <div class="grid">
-        @if(!sharing){<label>监听地址<input [(ngModel)]="draft.listen"></label>}
+        @if(!sharing&&!localSocks){<label>监听地址<input [(ngModel)]="draft.listen"></label>}
+        @if(draft.protocol!=='socks'){
+        <label>客户端指纹<select [(ngModel)]="draft.fingerprint">
+         <option value="chrome">Chrome</option><option value="firefox">Firefox</option><option value="safari">Safari</option><option value="edge">Edge</option>
+        </select></label>
         <label>首个设备 UUID<input [(ngModel)]="draft.uuid" placeholder="留空自动生成" [readOnly]="draft.clone"></label>
         @if(draft.security==='reality'){
          <label>目标端口<input type="number" [(ngModel)]="draft.destPort"></label>
@@ -306,8 +357,9 @@
          <label>Short ID<input [(ngModel)]="draft.sid" placeholder="留空自动生成" [readOnly]="draft.clone"></label>
          @if(!creating){<mat-checkbox [(ngModel)]="draft.rotate">重置密钥，旧链接将失效</mat-checkbox>}
         }@else{<label>ALPN<input [(ngModel)]="draft.alpn" placeholder="h2,http/1.1"></label>}
+        }
        </div>
-       <mat-checkbox [(ngModel)]="draft.vision">启用 Vision</mat-checkbox>
+       @if(draft.protocol==='vless'){<mat-checkbox [(ngModel)]="draft.vision">启用 Vision</mat-checkbox>}
       }
 
       @if(!onlyRaw){<mat-checkbox [disabled]="busy()" [(ngModel)]="custom">直接编辑入站 JSON</mat-checkbox>}
@@ -331,6 +383,7 @@
     @if(!picking){<div class="input-action"><label>设备名称<input [(ngModel)]="deviceName" placeholder="例如，手机"></label><button matButton="outlined" [disabled]="busy()||!deviceName.trim()" (click)="device('add')">添加设备</button></div>}
    }@else if(mode==='share'&&selected){
     <strong>{{selected.name}} · {{selected.devices[client]}}</strong>
+    @if(selected.protocol==='vmess'&&selected.cert?.startsWith('self/')){<p>请先在客户端信任自签证书。</p>}
     @if(link){
      @if(qr){<img [src]="qr" alt="节点二维码" width="280" height="280">}
      <p>链接与二维码包含访问凭据，请妥善保管。</p>

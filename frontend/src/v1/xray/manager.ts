@@ -14,10 +14,11 @@ import {XrayIcon} from './icon'
 
 interface Service {reason?:string;unit:string;active:boolean;managed:boolean;supported:boolean;version:string;count:number;shared?:boolean}
 interface Inventory extends PluginStatus {instances:Service[];arch:string;external:boolean;more:boolean}
+type Protocol='vless'|'vmess'|'socks'
 interface Row {bound:boolean|null;id:string;name:string;port:number;publicPort?:number;host?:string;network:string;security:string;protocol:string;disabled:boolean;devices:string[];cert?:string;expiry?:string;shared?:boolean;portMode?:string}
 interface Instance extends Service {
   address?:string;checked:boolean;sharedReady?:boolean;
-  boot:boolean;owned:boolean;user:string;binary:string;files:string[];nodes:Row[];port:number|null
+  boot:boolean;owned:boolean;user:string;binary:string;files:string[];nodes:Row[];port:number|null;socksPort?:number|null
   revision:string;pinned:boolean;external:boolean;renewError:boolean
 }
 interface Release {version:string;date:string;preview:boolean;size:number}
@@ -31,7 +32,8 @@ interface Probe {
 interface Event {time:number;message:string;level:string}
 type Payload=Record<string,unknown>
 function empty(){
- return {id:'',name:'',host:'',portMode:'auto',port:443 as number|null,publicPort:null as number|null,security:'reality',sni:'',
+ return {protocol:'vless' as Protocol,fingerprint:'chrome',username:'',password:'',allowRemote:false,
+  id:'',name:'',host:'',portMode:'auto',port:443 as number|null,publicPort:null as number|null,security:'reality',sni:'',
   listen:'0.0.0.0',dest:'',destPort:443,vision:true,uuid:'',sid:'',rotate:false,clone:false,cert:'',alpn:''}
 }
 
@@ -57,12 +59,57 @@ export class XrayManager implements OnInit {
  filter='all'
  releaseLoaded=false
  readingVersions=false
- probing=false
+ probing=signal(false)
+ // The worker holds a single non-blocking instance lock while probing.
+ private pendingProbe=Promise.resolve()
+ private probeGeneration=0
+ private probeTimer?:number
+ connectionOpen=false
+ get connectionText(){
+   const d=this.draft
+   const host=d.host.includes(':')?'['+d.host+']':d.host
+   return [d.name,host&&[host,d.publicPort||d.port].filter(Boolean).join(':'),this.sharing?'共享 443':''].filter(Boolean).join(' · ')||'连接设置'
+ }
+ private suggestedTlsPort:number|null=null
+ private secureHost=''
+ private securePort:number|null=null
+ private secureMode='auto'
+ readonly protocols=[{id:'vless',label:'VLESS'},{id:'vmess',label:'VMess'},{id:'socks',label:'SOCKS5'}] as const
+ protocolName(value:string){
+   return this.protocols.find(p=>p.id===value)?.label||value.toUpperCase()
+ }
+ get localSocks(){return !this.custom&&this.draft.protocol==='socks'&&!this.draft.allowRemote}
+ get tlsIp(){
+   return this.draft.security==='tls'&&(/^[0-9.]+$/.test(this.draft.sni)||this.draft.sni.includes(':'))
+ }
+ get usingTlsPort(){
+   return this.tlsIp&&this.draft.portMode==='auto'&&this.suggestedTlsPort!==null&&this.draft.port===this.suggestedTlsPort
+ }
+ private suggestTlsPort(){
+   const d=this.draft,i=this.current()
+   if(this.selected||d.portMode!=='auto'||!i?.sharedReady)return
+   if(!this.tlsIp&&this.suggestedTlsPort!==null){
+     if(d.port===this.suggestedTlsPort)d.port=443
+     this.suggestedTlsPort=null
+   }
+   if(this.tlsIp&&d.port===443&&i.port&&i.port!==443&&!d.publicPort){
+     this.suggestedTlsPort=d.port=i.port
+   }
+ }
+ tlsNameChanged(name:string){
+   this.draft.sni=name;this.draft.cert='';this.certs=[];this.webroot=false
+   this.suggestTlsPort()
+ }
+ get preferredTlsName(){
+   const h=this.draft.host
+   if(h&&!/^[0-9.]+$/.test(h)&&!h.includes(':'))return h
+   return location.hostname.includes('.')&&!/^[0-9.]+$/.test(location.hostname)?location.hostname:h
+ }
  picking:'link'|'qr'|null=null
  get rows(){
    const nodes=this.current()?.nodes??[],term=this.query.trim().toLowerCase()
    return nodes.filter(n=>(this.filter==='all'||(this.filter==='off')===n.disabled)&&
-     (!term||[n.name,n.protocol,n.host,n.security,n.port,n.publicPort].some(v=>String(v??'').toLowerCase().includes(term))))
+     (!term||[n.name,this.protocolName(n.protocol||""),n.host,n.security,n.port,n.publicPort].some(v=>String(v??'').toLowerCase().includes(term))))
  }
  clearFilters(){this.query='';this.filter='all'}
  endpointText(n:Row){
@@ -121,7 +168,7 @@ export class XrayManager implements OnInit {
   })
  }
  private call<T>(name:string,data:Payload={},i:Instance|null=this.current()){
-  return this.host.request<T>({name,target:i?.unit??'',revision:i?.revision,content:JSON.stringify(data)})
+  return this.pendingProbe.then(()=>this.host.request<T>({name,target:i?.unit??'',revision:i?.revision,content:JSON.stringify(data)}))
  }
  async task(work:()=>Promise<void>){
   if(this.busy())return
@@ -150,6 +197,7 @@ export class XrayManager implements OnInit {
     this.versions=[];this.releaseLoaded=false;this.preview=false
   }
   if(pick?.supported){
+    await this.pendingProbe
     const i=await this.host.request<Instance>({name:'inspect',target:pick.unit})
     this.current.set(i)
     if(!i.managed)this.tab=0
@@ -200,6 +248,7 @@ export class XrayManager implements OnInit {
  }
  history(){return this.task(async()=>{this.logs=await this.call<Event[]>('logs');if(!this.logs.length)this.notice.set('暂无日志')})}
  close(){
+  this.stopProbe()
   this.modal.set('');this.error.set('');this.notice.set('')
   this.raw=this.link=this.qr=this.privateKey=this.pem=this.deviceName=''
   this.draft=empty();this.original=empty();this.initialJson={};this.selected=undefined;this.certs=[];this.address='';this.picking=null
@@ -213,31 +262,62 @@ export class XrayManager implements OnInit {
   await this.task(async()=>{
    const i=this.current()!
    this.recommendation=this.networkHint=this.autoTarget='';this.probePort=null
+   this.stopProbe()
    this.selected=row;this.targets=[];this.certs=[];this.custom=false;this.onlyRaw=false;this.raw=''
    this.certMode='existing';this.agree=false;this.candidates='';this.certbot=this.webroot=false
    this.creating=!row||clone
    const d=this.draft={...empty(),port:i.sharedReady?443:i.port,host:this.endpoint,name:'节点 '+(i.nodes.length+1)}
+   this.connectionOpen=!d.host||!d.port
+   this.suggestedTlsPort=null
+   this.secureHost=d.host;this.securePort=d.port;this.secureMode=d.portMode
    if(row){
     const result=await this.call<{inbound:Record<string,any>;meta:Record<string,any>}>('node',{id:row.id})
-    const v=result.inbound,t=v.streamSettings??{},r=t.realitySettings??{},client=v.settings?.clients?.[0]??{}
+    const v=result.inbound,t=v.streamSettings??{},r=t.realitySettings??{},settings=v.settings??{}
+    const client=(settings.users||settings.clients||settings.accounts)?.[0]??{}
+    const socks=row.protocol==='socks'
+    const supported=socks?settings.auth==='password'&&!!client.user&&(!row.security||row.security==='none')&&!settings.udp:
+      !!client.id&&(row.protocol==='vless'&&['reality','tls'].includes(row.security)||row.protocol==='vmess'&&row.security==='tls')
     const dest=String(r.target||r.dest||'').split(':')
     this.initialJson=v;this.raw=JSON.stringify(v,null,2)
-    this.onlyRaw=this.custom=row.protocol!=='vless'||!['reality','tls'].includes(row.security)||!['raw','tcp',''].includes(row.network||'')||!client.id
-    Object.assign(d,{id:row.id,name:row.name+(clone?' 副本':''),clone,host:row.host||this.endpoint,
-     portMode:clone?'auto':row.shared?'shared':row.portMode||'auto',
-     port:clone?i.port:row.shared?443:row.port,publicPort:clone||row.shared?null:row.publicPort??null,listen:row.shared?'0.0.0.0':v.listen||'0.0.0.0',security:row.security||'custom',
-     vision:client.flow==='xtls-rprx-vision',uuid:clone?'':client.id,cert:row.cert||'',
+    this.onlyRaw=this.custom=!supported||!['raw','tcp',''].includes(row.network||'')
+    const local=socks&&['127.0.0.1','::1'].includes(v.listen)
+    Object.assign(d,{protocol:row.protocol,fingerprint:result.meta?.fingerprint||'chrome',
+     username:clone?'':client.user||'',allowRemote:socks&&!local,id:row.id,name:row.name+(clone?' 副本':''),clone,host:local?v.listen:row.host||this.endpoint,
+     portMode:socks?'direct':clone?'auto':row.shared?'shared':row.portMode||'auto',
+     port:clone?(socks?i.socksPort??null:i.port):row.shared?443:row.port,publicPort:clone||row.shared?null:row.publicPort??null,listen:row.shared?'0.0.0.0':v.listen||'0.0.0.0',security:socks?'none':row.security||'custom',
+     vision:client.flow==='xtls-rprx-vision',uuid:clone?'':client.id||'',cert:row.cert||'',
      sni:r.serverNames?.[0]||result.meta?.sni||t.tlsSettings?.serverName||'',sid:clone?'':r.shortIds?.[0]||'',
      dest:dest[0],destPort:Number(dest[1]||443),alpn:(t.tlsSettings?.alpn||[]).join(',')})
    }
    this.original={...d}
    this.modal.set('edit')
-   if(!row)await this.detect()
+   if(!row)this.scheduleProbe()
    if(!this.custom&&d.security==='tls'&&d.sni&&row?.cert)await this.loadCerts()
   })
  }
- async detect(remember=false,refresh=false){
-   this.probing=true
+ ngOnDestroy(){this.stopProbe()}
+ private stopProbe(){
+   window.clearTimeout(this.probeTimer)
+   this.probeGeneration++;this.probing.set(false)
+ }
+ // Avoid a network lookup if the user immediately switches away from REALITY.
+ private scheduleProbe(){
+   this.probing.set(true)
+   this.probeTimer=window.setTimeout(()=>{
+     this.probing.set(false)
+     if(!this.busy()&&!this.custom&&!this.draft.dest)this.probe(false,false)
+   },500)
+ }
+ probe(remember=false,refresh=true){
+   if(this.probing())return
+   const generation=++this.probeGeneration
+   this.error.set('')
+   this.pendingProbe=this.detect(generation,remember,refresh).catch(e=>{
+     if(this.probeGeneration===generation)this.error.set((e as Error).message)
+   })
+ }
+ private async detect(generation:number,remember:boolean,refresh:boolean){
+   this.probing.set(true)
    const d=this.draft,{dest,sni,port,portMode,destPort}=d
    const suggestPort=!this.selected&&portMode==='auto'&&port===443&&!dest&&!d.publicPort
    const inputs=this.candidates
@@ -245,7 +325,7 @@ export class XrayManager implements OnInit {
    try{
      const names=remember?inputs.split(/[\s,]+/).filter(Boolean):[]
      const r=await this.call<Probe>('probe',{names,remember,port,refresh,suggestPort})
-     if(d!==this.draft||this.custom||d.security!=='reality')return
+     if(generation!==this.probeGeneration||d!==this.draft||this.custom||d.security!=='reality')return
      if(this.candidates===inputs)this.candidates=r.names.join('\n')
      const net=r.network
      if(net){
@@ -268,20 +348,52 @@ export class XrayManager implements OnInit {
      if(!dest&&!sni||dest===this.autoTarget&&sni===dest){
        if(dest===d.dest&&d.sni===sni&&d.destPort===443)this.target(r.results[0].name,true)
      }
-   }finally{this.probing=false}
+   }finally{if(generation===this.probeGeneration)this.probing.set(false)}
  }
- probe(remember=false){return this.task(()=>this.detect(remember,true))}
  get matches(){return this.draft.port===this.probePort?this.targets:[]}
  target(name:string,auto=false){
    this.autoTarget=auto?name:''
    this.draft.dest=this.draft.sni=name;this.draft.destPort=443
  }
  manualTarget(name:string){this.autoTarget='';this.draft.sni=name}
- protocol(value:string){
-   if(this.draft.security===value)return
-   this.draft.security=value;this.notice.set('');this.error.set('')
-   this.draft.sni=value==='tls'?(this.original.security==='tls'&&this.original.sni||this.draft.host||(location.hostname.includes('.')&&location.hostname!=='127.0.0.1'?location.hostname:'')):this.draft.dest
-   if(value==='tls'&&this.draft.sni)void this.certAction('certs')
+ setProtocol(next:Protocol){
+   const d=this.draft
+   if(this.selected||next===d.protocol||this.busy())return
+   this.stopProbe()
+   this.notice.set('');this.error.set('')
+   const sameTls=d.security==='tls'&&next!=='socks'
+   if(next==='socks'){
+     this.secureHost=d.host;this.securePort=d.port;this.secureMode=d.portMode
+     d.host=d.listen='127.0.0.1';d.port=this.current()?.socksPort??null
+     d.portMode='direct';d.publicPort=null
+   }else if(d.protocol==='socks'){
+     d.listen='0.0.0.0';d.host=this.secureHost;d.port=this.securePort;d.portMode=this.secureMode;d.publicPort=null
+   }
+   d.protocol=next
+   d.vision=next==='vless';d.uuid=d.sid=d.password=d.username=''
+   d.rotate=d.allowRemote=false
+   d.fingerprint='chrome'
+   if(sameTls)return
+   this.setSecurity(next==='socks'?'none':next==='vmess'?'tls':'reality')
+ }
+ setSecurity(value:string){
+   const d=this.draft
+   if(d.security===value||this.busy())return
+   this.stopProbe()
+   d.security=value;this.notice.set('');this.error.set('')
+   this.privateKey=this.pem='';this.agree=false;this.certs=[];this.certMode='existing'
+   d.cert='';d.rotate=false;d.alpn=value==='tls'?'h2,http/1.1':''
+   d.sni=value==='tls'?(this.original.security==='tls'&&this.original.sni||this.preferredTlsName):value==='reality'?d.dest:''
+   this.suggestTlsPort()
+   if(value==='tls'&&d.sni)void this.certAction('certs')
+   if(value==='reality'&&!d.dest&&!this.selected)this.scheduleProbe()
+ }
+ remoteSocks(allow:boolean){
+   const d=this.draft
+   d.allowRemote=allow
+   d.listen=allow?'0.0.0.0':'127.0.0.1'
+   d.host=allow?this.secureHost:d.listen
+   d.publicPort=null
  }
  get selectedCert(){return this.certs.find(c=>c.id===this.draft.cert)}
  async loadCerts(action='certs'){
@@ -307,27 +419,29 @@ export class XrayManager implements OnInit {
  }
  certAction(action:string){return this.task(()=>this.loadCerts(action))}
  get sharing(){
-   return this.draft.portMode==='shared'||(this.draft.portMode==='auto'&&!this.custom&&this.draft.port===443&&this.current()?.sharedReady)
+   return this.draft.protocol!=='socks'&&(this.draft.portMode==='shared'||(this.draft.portMode==='auto'&&!this.custom&&this.draft.port===443&&this.current()?.sharedReady))
  }
  selectMode(mode:string){
    const d=this.draft
-   d.portMode=mode
+   d.portMode=mode;this.suggestedTlsPort=null
    if(mode==='shared'){d.port=443;d.publicPort=null}
-   if(mode==='direct'&&d.port===443&&this.current()?.sharedReady){d.port=this.current()?.port||8443}
+   if(mode==='direct'&&d.port===443&&this.current()?.sharedReady){d.port=this.current()?.port??null}
+   this.suggestTlsPort()
  }
  async save(){
   const d=this.draft
-  if(!d.name.trim()||!d.host.trim()){this.error.set('请填写节点名称和客户端连接地址');return}
+  if(!d.name.trim()||!d.host.trim()){this.connectionOpen=true;this.error.set('请填写节点名称和客户端连接地址');return}
   if((!this.custom||d.clone)&&(!d.port||!Number.isInteger(d.port)||d.port<1||d.port>65535)){
-    this.error.set('监听端口需要填写 1 至 65535 的整数');return
+    this.connectionOpen=true;this.error.set('监听端口需要填写 1 至 65535 的整数');return
   }
   if(!this.custom&&d.security==='reality'&&!d.dest.trim()){this.error.set('请填写目标域名，或从候选域名中自动选择');return}
+  if(!this.custom&&this.tlsIp&&this.sharing){this.connectionOpen=true;this.error.set('共享 443 需要独立域名。使用 IP 证书时请选择独立端口。');return}
   if(!this.custom&&d.security==='tls'&&this.certMode!=='existing'){this.error.set('请先完成证书操作或选择已有证书');return}
   if(!this.custom&&d.security==='tls'&&!d.cert&&(!d.id||this.selected?.cert||this.selected?.security!=='tls')){
     this.error.set('请先选择或生成匹配证书');return
   }
   const old=this.selected
-  const changes:Partial<Record<keyof typeof d,string>>={name:'名称',host:'连接地址',portMode:'端口模式',port:'端口',listen:'监听地址',publicPort:'公网端口',dest:'目标',destPort:'目标端口',security:'协议',sni:'SNI',vision:'Vision',rotate:'密钥',sid:'Short ID',uuid:'首个设备 UUID',cert:'证书',alpn:'ALPN'}
+  const changes:Partial<Record<keyof typeof d,string>>={name:'名称',host:'连接地址',portMode:'端口模式',port:'端口',listen:'监听地址',publicPort:'公网端口',dest:'目标',destPort:'目标端口',protocol:'协议',security:'安全方式',username:'账号',password:'密码',fingerprint:'客户端指纹',sni:'SNI',vision:'Vision',rotate:'密钥',sid:'Short ID',uuid:'首个设备 UUID',cert:'证书',alpn:'ALPN'}
   const diff=old&&!d.clone?(Object.keys(changes) as (keyof typeof d)[]).filter(k=>d[k]!==this.original[k]).map(k=>changes[k]):[]
   let inbound:Payload|undefined
   if(this.custom){
@@ -342,12 +456,23 @@ export class XrayManager implements OnInit {
   if(old&&!d.clone&&diff.length)diff.push('涉及 '+old.devices.length+' 台设备')
   if((!!old||this.current()?.active)&&!await this.dialogs.confirm((diff.length?'变更项为 '+diff.join('、')+'。':'')+(this.current()?.active?'应用配置可能重启当前实例，所有节点可能短暂断线。':'')+'变更连接参数后需要重新导入链接。','确认应用节点配置？',false))return
   await this.task(async()=>{
-   const payload:Payload={...d}
-   if(inbound)payload.inbound=inbound
-   if(d.alpn||this.original.alpn)payload.alpn=d.alpn.split(',').map(v=>v.trim()).filter(Boolean)
+   const {id,clone,name,host,portMode,port,listen,publicPort,protocol,security,sni}=d
+   const payload:Payload={id,clone,name,host,portMode,port,listen,publicPort}
+   if(inbound)Object.assign(payload,{inbound,sni})
+   else if(protocol==='socks'){
+     Object.assign(payload,{protocol,security,username:d.username,password:d.password,allowRemote:d.allowRemote})
+   }else{
+     Object.assign(payload,{protocol,security,sni,uuid:d.uuid,fingerprint:d.fingerprint})
+     if(protocol==='vless')payload.vision=d.vision
+     if(security==='reality')Object.assign(payload,{dest:d.dest,destPort:d.destPort,sid:d.sid,rotate:d.rotate})
+     else {
+       payload.cert=d.cert
+       if(d.alpn||this.original.alpn)payload.alpn=d.alpn.split(',').map(v=>v.trim()).filter(Boolean)
+     }
+   }
    const result=await this.call<Instance>('save',payload)
    this.current.set(result);this.clearFilters();this.close()
-   this.notice.set('节点已保存。请用客户端验证外网连接。')
+   this.notice.set(protocol==='socks'&&!inbound?'SOCKS5 已保存，复制链接即可获取连接地址和账号密码。':'节点已保存。请用客户端验证外网连接。')
   })
  }
  devicePanel(n:Row,pick:'link'|'qr'|null=null){
@@ -369,7 +494,8 @@ export class XrayManager implements OnInit {
    if(!this.address.trim()){this.picking=qr?'qr':'link';this.modal.set('share');return}
    const {link}=await this.call<{link:string}>('share',{id:n.id,device,host:this.address})
    if(!qr){
-    try{await navigator.clipboard.writeText(link);this.close();this.notice.set('已复制节点链接，请妥善保管');return}catch{}
+    const note=n.protocol==='vmess'&&n.cert?.startsWith('self/')?'已复制 VMess 链接，请在客户端信任对应的自签证书。':'已复制节点链接，请妥善保管'
+    try{await navigator.clipboard.writeText(link);this.close();this.notice.set(note);return}catch{}
    }
    this.link=link;this.modal.set('share')
    if(qr){

@@ -2,7 +2,10 @@
 use super::*;
 use std::collections::BTreeSet;
 
-use crate::{checked_site,owners,shared_443::{Routes, current, DIRECT, LOCAL, SNIPPET, COLLISION, DRIFT}};
+use crate::{
+    checked_site, owners,
+    shared_443::{current, Routes, COLLISION, DIRECT, DRIFT, LOCAL, SNIPPET},
+};
 const PORT: Failure = (
     409,
     "443 已被其他服务或未接管的实例占用，请先接管节点或改用独立端口",
@@ -48,9 +51,11 @@ pub(super) fn names(v: &Value, meta: &Value) -> Result<BTreeSet<String>> {
     let st = &v["streamSettings"];
     let invalid = (
         409,
-        "仅支持有明确域名 SNI 的 VLESS TCP + TLS 或 REALITY 节点共享 443",
+        "仅支持有明确域名 SNI 的 VLESS + REALITY 或 VLESS / VMess + TLS 节点共享 443",
     );
-    if v["protocol"] != "vless" || !matches!(s(&st["network"]), "" | "tcp" | "raw") {
+    if !(v["protocol"] == "vless" || v["protocol"] == "vmess" && st["security"] == "tls")
+        || !matches!(s(&st["network"]), "" | "tcp" | "raw")
+    {
         return Err(invalid);
     }
     let raw = match s(&st["security"]) {

@@ -373,14 +373,14 @@ impl Instance {
     }
     pub fn inspect(&self) -> Result<Value> {
         let rows = nodes::summary(self)?;
-        let port = nodes::free_port(&self.plan);
         let shared = shared::ready();
+        let (port, socks_port) = nodes::free_ports(&self.plan, shared);
         let checked = fs::read_to_string(self.home.join("checked"))
             .ok()
             .is_some_and(|r| r == self.rev());
         Ok(
             json!({"address":certs::public_address(),"checked":checked,"unit":self.unit,"version":self.version,"managed":self.managed(),"active":self.active,"boot":self.boot,
- "user":self.user,"binary":self.plan.bin,"files":self.plan.files.keys().collect::<Vec<_>>(),"revision":self.rev(),"nodes":rows,"port":port,
+ "user":self.user,"binary":self.plan.bin,"files":self.plan.files.keys().collect::<Vec<_>>(),"revision":self.rev(),"nodes":rows,"port":port,"socksPort":socks_port,
  "sharedReady":shared,"renewError":self.home.join("renew-error").exists(),"pinned":self.home.join("pin").exists(),
  "owned":self.unit==UNIT,"external":!self.plan.bin.starts_with(OPT)}),
         )

@@ -9,7 +9,7 @@ p{margin:8px 0}
 a{color:var(--accent)}
 .row,.page-head,.context,.tabs,.node-bar,.search-group,.search,.node-name,.footnote,.setting,.paging,.device,footer{display:flex;align-items:center;gap:12px}
 .row,.page-head,.context,.node-bar,.setting,.paging,.device,footer{flex-wrap:wrap}
-.row>*,.node-row>*,.setting>*,.templates>*,.page-head>*,.pair>*{min-width:0}
+.row>*,.node-row>*,.setting>*,.security-picker>*,.page-head>*,.pair>*{min-width:0}
 xr-icon{font-size:19px}
 button xr-icon{margin-right:7px}
 button[matButton]{white-space:nowrap}
@@ -101,17 +101,29 @@ fieldset{margin:0;border:0;padding:0;min-width:0}
 .editor textarea:not([matInput]){font:13px/1.5 monospace;min-height:68px;margin:10px 0;resize:vertical}
 .editor small{margin-top:5px;font-weight:400}
 .editor .group{padding:4px 0 16px;border-bottom:1px solid var(--line)}
-.pair,.grid,.templates,.input-action{display:grid;gap:14px;grid-template-columns:repeat(2,minmax(0,1fr))}
+.pair,.grid,.security-picker,.input-action{display:grid;gap:14px;grid-template-columns:repeat(2,minmax(0,1fr))}
 .pair{grid-template-columns:minmax(0,2fr) minmax(108px,1fr)}
 .grid{row-gap:0}
 .input-action{grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:10px}
 .input-action button{margin-bottom:3px}
-.templates{gap:12px}
-.templates button{display:flex;align-items:center;gap:12px;text-align:left;border:1px solid var(--line);border-radius:16px;background:var(--paper);color:var(--fg);font:600 14px/1.45 system-ui;cursor:pointer;padding:15px}
-.templates small{margin:3px 0 0;font-size:12px}
-.templates xr-icon{font-size:22px;color:var(--accent)}
-.templates button:first-child xr-icon{color:var(--violet)}
-.templates button[aria-pressed=true]{background:var(--soft);color:var(--accent);border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
+.presets{display:grid;gap:10px}
+.presets strong{font-size:14px}
+.templates{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.templates button[matButton]{min-width:0;padding-inline:6px}
+.templates button[aria-pressed=true]{background:var(--accent);color:var(--paper);border-color:var(--accent)}
+.preset-summary{display:flex;align-items:center;gap:7px;padding:9px 12px;color:var(--success);background:var(--mint);border-radius:12px;font-size:13px}
+.fingerprint{text-transform:capitalize}
+.connection{display:flex;align-items:center;gap:8px;padding:10px 0 2px;border:0;background:transparent;width:100%;font:500 14px/1.5 system-ui;cursor:pointer;text-align:left;color:var(--accent)}
+.connection bdi{min-width:0;overflow-wrap:anywhere;color:var(--fg)}
+.connection span{margin-left:auto;white-space:nowrap;font-weight:600}
+.connection:hover span{text-decoration:underline}
+.editor .warning{padding:10px 12px;background:var(--soft);color:var(--fg);border-radius:12px}
+.security-picker{gap:12px}
+.security-picker button{display:flex;align-items:center;gap:12px;text-align:left;border:1px solid var(--line);border-radius:16px;background:var(--paper);color:var(--fg);font:600 14px/1.45 system-ui;cursor:pointer;padding:15px}
+.security-picker small{margin:3px 0 0;font-size:12px}
+.security-picker xr-icon{font-size:22px;color:var(--accent)}
+.security-picker button:first-child xr-icon{color:var(--violet)}
+.security-picker button[aria-pressed=true]{background:var(--soft);color:var(--accent);border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
 .targets{margin-top:8px;gap:6px}
 .targets button[matButton]{font-size:13px;min-height:32px;height:auto;white-space:normal;overflow-wrap:anywhere}
 .targets button[aria-pressed=true]{color:var(--success);background:var(--mint)}
@@ -202,10 +214,10 @@ fieldset{margin:0;border:0;padding:0;min-width:0}
  .head-actions .service[matButton]{padding:0 7px}
 }
 @media(max-width:600px){
- .templates{gap:8px}
- .templates button{display:block;padding:12px 9px;font-size:13px}
- .templates xr-icon{display:none}
- .templates small{font-size:11px}
+ .security-picker{gap:8px}
+ .security-picker button{display:block;padding:12px 9px;font-size:13px}
+ .security-picker xr-icon{display:none}
+ .security-picker small{font-size:11px}
  .grid{grid-template-columns:minmax(0,1fr)}
  .editor input,.editor select{font-size:16px}
  .editor footer{gap:6px}

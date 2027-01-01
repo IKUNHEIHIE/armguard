@@ -439,7 +439,7 @@ pub(super) fn probe(d: &Value, i: &Instance) -> Result<Value> {
     }
     let sites = Sites::load()?;
     let alternate = if listen == 443 && d["suggestPort"] == true && sites.nginx {
-        nodes::free_port(&i.plan).filter(|&p| p != 443)
+        nodes::free_ports(&i.plan, true).0
     } else {
         None
     };
