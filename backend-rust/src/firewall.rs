@@ -7,7 +7,7 @@ use serde_json::{json, Value};
 use std::{
     fs,
     io::Write,
-    net::IpAddr,
+    net::{IpAddr, SocketAddr},
     os::unix::fs::PermissionsExt,
     path::Path,
     time::{SystemTime, UNIX_EPOCH},
@@ -34,12 +34,22 @@ pub struct PortRule {
     pub created_at: u64,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Family {
+    #[default]
+    Ipv4,
+    Ipv6,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct ForwardRule {
     pub id: String,
     pub protocol: String, // "tcp" | "udp" | "tcp/udp"
+    #[serde(default)]
+    pub family: Family,
     pub src_port: u16,
-    pub dst_ip: String, // "127.0.0.1" for local, or remote IPv4
+    pub dst_ip: String,
     pub dst_port: u16,
     #[serde(default)]
     pub remark: String,
@@ -208,6 +218,8 @@ fn install_nftables() -> Result<Value> {
 #[path = "firewall/nft.rs"]
 mod nft;
 use nft::*;
+#[path = "firewall/forward.rs"]
+pub(crate) mod forward;
 
 fn ensure_boot_unit(active: bool) -> Result<()> {
     let unit_content = format!(
@@ -237,6 +249,9 @@ fn apply_config(state: &FirewallState, website_only: bool) -> Result<()> {
     }
 
     let before = load_state()?;
+    if !website_only {
+        forward::preflight(&before, state)?;
+    }
     let file = Path::new(NFT_FILE);
     let next = render_nft_script(state);
     let candidate = file.with_extension("pending");
@@ -259,7 +274,7 @@ fn apply_config(state: &FirewallState, website_only: bool) -> Result<()> {
     if !website_only && state
         .forwards
         .iter()
-        .any(|f| !f.dst_ip.is_empty() && f.dst_ip != "127.0.0.1")
+        .any(|f| !f.relay() && !f.local())
     {
         write_atomic(
             Path::new(SYSCTL_FWD),
@@ -276,6 +291,7 @@ fn apply_config(state: &FirewallState, website_only: bool) -> Result<()> {
     let active = |s: &FirewallState| s.enabled || s.block_ping || !s.forwards.is_empty();
     let load = || nft("armguard-fw-apply", &[nft_bin(), "-f", NFT_FILE]);
     fs::rename(candidate, file).map_err(failure)?;
+    let mut saved = false;
     let result = (|| {
         if !load() {
             return Err((500, "应用防火墙规则失败"));
@@ -283,15 +299,27 @@ fn apply_config(state: &FirewallState, website_only: bool) -> Result<()> {
         if !website_only {
             ensure_boot_unit(active(state))?;
         }
-        save_state(state)
+        save_state(state)?;
+        saved = true;
+        if !website_only {
+            forward::sync_service(&before, state)?;
+        }
+        Ok(())
     })();
     if result.is_err() {
+        if saved {
+            save_state(&before)?;
+        }
         write_atomic(file, render_nft_script(&before).as_bytes(), 0o600)?;
         if !load() {
             return Err((500, "恢复防火墙失败，请从服务器控制台检查规则"));
         }
         if !website_only {
             ensure_boot_unit(active(&before))?;
+            if saved {
+                forward::sync_service(state, &before)
+                    .map_err(|_| (500, "恢复端口转发失败，请检查入口端口后同步规则"))?;
+            }
         }
     }
     result
@@ -634,6 +662,8 @@ fn read_status() -> Result<Value> {
         "panel_ports": panel_ports,
         "rules": state.rules,
         "forwards": state.forwards,
+        "relay_running": state.forwards.iter().any(ForwardRule::relay)
+            .then(|| super::active(forward::SERVICE)),
     }))
 }
 
@@ -777,94 +807,16 @@ fn delete_rules(raw: &str) -> Result<Value> {
 
 fn sync_firewall() -> Result<Value> {
     let state = load_state()?;
-    if nft_installed() {
-        apply_state(&state)?;
-    }
+    apply_state(&state)?;
     read_status()
 }
 
 fn save_forward(raw: &str) -> Result<Value> {
-    #[derive(Deserialize)]
-    struct Payload {
-        #[serde(default)]
-        id: String,
-        protocol: String,
-        src_port: u16,
-        #[serde(default)]
-        dst_ip: String,
-        dst_port: u16,
-        #[serde(default)]
-        remark: String,
-    }
-    let p: Payload = serde_json::from_str(raw).map_err(|_| BAD)?;
-    let protocol = p.protocol.to_ascii_lowercase();
-    if !matches!(protocol.as_str(), "tcp" | "udp" | "tcp/udp") {
-        return Err((400, "协议仅支持 TCP、UDP 或 TCP/UDP"));
-    }
-    if p.src_port == 0 || p.dst_port == 0 || (18089..=18091).contains(&p.src_port) {
-        return Err((400, "源端口与目标端口需为 1-65535，且不能占用面板端口"));
-    }
-    if protocol != "udp" && protected_ports().contains(&p.src_port) {
-        return Err((409, "转发不能占用 SSH 或面板端口"));
-    }
-    let dst_ip = if p.dst_ip.trim().is_empty() {
-        "127.0.0.1".to_owned()
-    } else {
-        let ip: std::net::Ipv4Addr = p
-            .dst_ip
-            .trim()
-            .parse()
-            .map_err(|_| (400, "目标 IP 请填写有效的 IPv4 地址，或留空表示本机转发"))?;
-        if ip.is_unspecified() || ip.is_multicast() {
-            return Err((400, "目标 IP 不能为未指定地址或组播地址"));
-        }
-        ip.to_string()
-    };
-    if dst_ip == "127.0.0.1" && p.src_port == p.dst_port {
-        return Err((400, "本机转发时源端口与目标端口不能相同"));
-    }
-    let remark = p.remark.trim().chars().take(80).collect::<String>();
-
+    let mut state = load_state()?;
+    forward::upsert(&mut state, raw, &protected_ports())?;
     if !nft_installed() {
         install_nftables()?;
     }
-
-    let mut state = load_state()?;
-    let conflict = state.forwards.iter().any(|f| {
-        f.id != p.id
-            && f.src_port == p.src_port
-            && (f.protocol == "tcp/udp" || protocol == "tcp/udp" || f.protocol == protocol)
-    });
-    if conflict {
-        return Err((409, "该源端口与协议已存在转发规则"));
-    }
-
-    if p.id.is_empty() {
-        if state.forwards.len() >= MAX_FORWARDS {
-            return Err((409, "端口转发规则数量已达上限（64 条）"));
-        }
-        state.forwards.insert(
-            0,
-            ForwardRule {
-                id: new_id(),
-                protocol,
-                src_port: p.src_port,
-                dst_ip,
-                dst_port: p.dst_port,
-                remark,
-                created_at: now_unix(),
-            },
-        );
-    } else if let Some(f) = state.forwards.iter_mut().find(|x| x.id == p.id) {
-        f.protocol = protocol;
-        f.src_port = p.src_port;
-        f.dst_ip = dst_ip;
-        f.dst_port = p.dst_port;
-        f.remark = remark;
-    } else {
-        return Err((404, "未找到对应的转发规则"));
-    }
-
     apply_state(&state)?;
     read_status()
 }
@@ -876,7 +828,7 @@ fn delete_forward(id: &str) -> Result<Value> {
     if state.forwards.len() == before {
         return Err((404, "未找到对应的转发规则"));
     }
-    if nft_installed() {
+    if nft_installed() || Path::new(forward::UNIT).exists() {
         apply_state(&state)?;
     } else {
         save_state(&state)?;
@@ -914,7 +866,7 @@ mod tests {
         state.rules[1].protocol = "udp".into();
         assert_eq!(missing_website_ports(&state, true).unwrap(), [443]);
         state.forwards.push(ForwardRule {
-            id: "forward".into(), protocol: "tcp".into(), src_port: 80,
+            family: Family::Ipv4, id: "forward".into(), protocol: "tcp".into(), src_port: 80,
             dst_ip: "127.0.0.1".into(), dst_port: 8080, remark: String::new(), created_at: 0,
         });
         assert_eq!(missing_website_ports(&state, true), Err((409, fw::HTTP)));
@@ -988,6 +940,7 @@ mod tests {
                 ForwardRule {
                     id: "f1".into(),
                     protocol: "tcp".into(),
+                    family: Family::Ipv4,
                     src_port: 8080,
                     dst_ip: "127.0.0.1".into(),
                     dst_port: 80,
@@ -997,6 +950,7 @@ mod tests {
                 ForwardRule {
                     id: "f2".into(),
                     protocol: "udp".into(),
+                    family: Family::Ipv4,
                     src_port: 9000,
                     dst_ip: "10.0.0.5".into(),
                     dst_port: 9001,

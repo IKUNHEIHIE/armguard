@@ -93,6 +93,9 @@
 .sec-dialog{display:flex;flex-direction:column;gap:14px}
 .sec-dialog h2{margin:0;display:flex;align-items:center;gap:10px}
 .dialog-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.forward-preview{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;padding:12px 14px;border-radius:14px;background:var(--soft);color:var(--accent);font-size:13px}
+.forward-preview .mono{overflow-wrap:anywhere;color:var(--fg)}
+.forward-address{max-width:30ch;min-width:14ch;overflow-wrap:anywhere}
 .dialog-tips{margin:0;padding-left:18px;color:var(--muted);font-size:12.5px;line-height:1.7}
 .dialog-tips code{padding:1px 6px;border-radius:6px;background:var(--bg);color:var(--fg);font-size:12px}
 .dlg-label{font-size:13px;font-weight:580;color:var(--muted)}
@@ -118,4 +121,7 @@
   .dialog-grid{grid-template-columns:1fr}
   .fw-bar,.table-card,.sec-card{padding:14px}
   .search-box,.policy-field,.pwd-field{width:100%}
+}
+@media(min-width:360px){
+  .dialog-grid.forward-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
 }

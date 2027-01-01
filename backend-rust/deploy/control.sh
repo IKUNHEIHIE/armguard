@@ -511,6 +511,9 @@ PY
         exec bash "$base/manage.sh" "${flags[@]}" rollback "$2" ;;
     uninstall)
         if [[ $unit == armguard-v1 ]]; then
+            if [[ -f /etc/systemd/system/armguard-forward.service ]]; then
+                die 'IPv6 转发依赖面板程序。请先在系统防火墙中移除涉及 IPv6 的转发规则再卸载。'
+            fi
             for svc in armguard-ops.socket armguard-web.socket armguard-inventory.timer; do
                 if systemctl is-active --quiet "$svc" || systemctl is-enabled --quiet "$svc" 2>/dev/null; then
                     die "依赖服务 $svc 仍在使用面板。请先核对该服务的用途并停用，面板尚未卸载。"

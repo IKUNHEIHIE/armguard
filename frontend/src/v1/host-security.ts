@@ -14,13 +14,15 @@ interface PortRule{
   id:string;protocol:'tcp'|'udp'|'tcp/udp';ports:string;source:string
   strategy:'allow'|'deny';direction:'in'|'out';remark:string;created_at:number
 }
+type Family='ipv4'|'ipv6'
 interface ForwardRule{
+  family?:Family
   id:string;protocol:'tcp'|'udp'|'tcp/udp';src_port:number;dst_ip:string;dst_port:number
   remark:string;created_at:number
 }
 interface FirewallStatus{
   installed:boolean;enabled:boolean;block_ping:boolean;ssh_port:number;panel_ports?:number[]
-  rules:PortRule[];forwards:ForwardRule[]
+  rules:PortRule[];forwards:ForwardRule[];relay_running?:boolean|null
 }
 interface RuleForm{
   id:string;protocol:'tcp'|'udp'|'tcp/udp';ports:string
@@ -28,6 +30,7 @@ interface RuleForm{
   strategy:'allow'|'deny';direction:'in'|'out';remark:string
 }
 interface ForwardForm{
+  family:Family
   id:string;protocol:'tcp'|'udp'|'tcp/udp';src_port:string;dst_ip:string;dst_port:string;remark:string
 }
 
@@ -86,7 +89,7 @@ export class HostSecurity implements OnInit{
     const list=this.fw()?.forwards??[]
     const q=this.forwardFilter().trim().toLowerCase()
     if(!q)return list
-    return list.filter(f=>(f.src_port+' '+f.dst_ip+' '+f.dst_port+' '+f.protocol+' '+f.remark).toLowerCase().includes(q))
+    return list.filter(f=>[f.src_port,f.dst_ip,f.dst_port,f.protocol,f.remark,this.direction(f),this.local(f)?'本机':'远程'].join(' ').toLowerCase().includes(q))
   })
 
   ngOnInit(){void this.loadFirewall()}
@@ -158,7 +161,7 @@ export class HostSecurity implements OnInit{
     void this.run(async()=>{
       const data=await this.admin<FirewallStatus>('security_fw','sync')
       this.fw.set(data)
-    },'已重新同步防火墙规则到内核')
+    },'防火墙和转发规则已同步')
   }
 
   openRuleModal(rule?:PortRule){
@@ -220,16 +223,35 @@ export class HostSecurity implements OnInit{
     },`已删除 ${ids.length} 条端口规则`)
   }
 
+  targetIp(f:ForwardRule|ForwardForm){
+    const ip=f.dst_ip.trim()
+    return (ip.startsWith('[')&&ip.endsWith(']')?ip.slice(1,-1):ip)||(f.family==='ipv6'?'::1':'127.0.0.1')
+  }
+
+  direction(f:ForwardRule|ForwardForm){
+    return (f.family==='ipv6'?'IPv6':'IPv4')+' → '+(this.targetIp(f).includes(':')?'IPv6':'IPv4')
+  }
+
+  local(f:ForwardRule|ForwardForm){
+    return ['127.0.0.1','::1'].includes(this.targetIp(f))
+  }
+
+  destination(f:ForwardRule|ForwardForm){
+    const ip=this.targetIp(f)
+    return (ip.includes(':')?'['+ip+']':ip)+':'+(f.dst_port||'…')
+  }
+
   openForwardModal(fwd?:ForwardRule){
     this.error.set('')
     if(fwd){
       this.forwardModal.set({
-        id:fwd.id,protocol:fwd.protocol,src_port:String(fwd.src_port),
-        dst_ip:fwd.dst_ip==='127.0.0.1'?'':fwd.dst_ip,dst_port:String(fwd.dst_port),remark:fwd.remark
+        id:fwd.id,family:fwd.family??'ipv4',protocol:fwd.protocol,src_port:String(fwd.src_port),
+        dst_ip:fwd.dst_ip===(fwd.family==='ipv6'?'::1':'127.0.0.1')?'':fwd.dst_ip,
+        dst_port:String(fwd.dst_port),remark:fwd.remark
       })
     }else{
       this.forwardModal.set({
-        id:'',protocol:'tcp',src_port:'',dst_ip:'',dst_port:'',remark:''
+        id:'',family:'ipv4',protocol:'tcp',src_port:'',dst_ip:'',dst_port:'',remark:''
       })
     }
   }
@@ -239,10 +261,10 @@ export class HostSecurity implements OnInit{
     if(!form)return
     const src=Number(form.src_port),dst=Number(form.dst_port)
     if(!Number.isInteger(src)||src<1||src>65535||!Number.isInteger(dst)||dst<1||dst>65535){
-      this.error.set('源端口和目标端口需为 1 至 65535 的整数');return
+      this.error.set('入口和目标端口需为 1 至 65535 的整数');return
     }
     const payload=JSON.stringify({
-      id:form.id,protocol:form.protocol,src_port:src,
+      id:form.id,family:form.family,protocol:form.protocol,src_port:src,
       dst_ip:form.dst_ip.trim(),dst_port:dst,remark:form.remark.trim()
     })
     void this.run(async()=>{
@@ -253,7 +275,7 @@ export class HostSecurity implements OnInit{
   }
 
   async deleteForward(fwd:ForwardRule){
-    if(!await this.dialogs.confirm(`确认删除端口转发：${fwd.protocol.toUpperCase()} :${fwd.src_port} → ${fwd.dst_ip}:${fwd.dst_port}？`,'删除端口转发'))return
+    if(!await this.dialogs.confirm(`确认删除 ${fwd.protocol.toUpperCase()} 转发规则「${fwd.family==='ipv6'?'IPv6':'IPv4'} :${fwd.src_port} → ${this.destination(fwd)}」？`,'删除端口转发'))return
     await this.run(async()=>{
       const data=await this.admin<FirewallStatus>('security_fw','forward_delete',fwd.id)
       this.fw.set(data)

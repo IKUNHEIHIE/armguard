@@ -14,7 +14,7 @@
       <article class="install-banner">
         <div>
           <b>尚未安装防火墙组件（nftables）</b>
-          <p>MintPanel 使用 Linux 原生 nftables 独立表管理端口规则与端口转发，不会干扰 Docker 容器网络。</p>
+          <p>MintPanel 使用 nftables 管理端口规则，涉及 IPv6 的转发由面板自动处理。</p>
         </div>
         <button matButton="filled" [disabled]="busy()" (click)="installFirewall()">一键安装 nftables</button>
       </article>
@@ -60,7 +60,7 @@
       }@else{
         <div class="inline">
           <mat-form-field appearance="outline" subscriptSizing="dynamic" class="search-box">
-            <mat-label>搜索端口、目标 IP 或备注</mat-label>
+            <mat-label>搜索 IP、端口、方向或备注</mat-label>
             <input matInput type="search" [ngModel]="forwardFilter()" (ngModelChange)="forwardFilter.set($event)">
           </mat-form-field>
           <button matButton="filled" [disabled]="busy()" (click)="openForwardModal()">添加端口转发</button>
@@ -104,20 +104,23 @@
       </article>
     }@else{
       <article class="table-card">
+        @if(f.relay_running===false){
+          <p class="alert" role="alert">涉及 IPv6 的转发服务未运行，请检查端口占用后点击「同步规则」。</p>
+        }
         @if(filteredForwards().length){
           <div class="table-scroll">
             <table class="ag-table">
               <thead>
-                <tr><th>协议</th><th>源端口</th><th>目标 IP</th><th>目标端口</th><th>类型</th><th>备注</th><th class="col-act">操作</th></tr>
+                <tr><th>转发方向</th><th>协议</th><th>入口端口</th><th>目标地址</th><th>类型</th><th>备注</th><th class="col-act">操作</th></tr>
               </thead>
               <tbody>
                 @for(fwd of filteredForwards();track fwd.id){
                   <tr>
+                    <td><span class="pill info">{{direction(fwd)}}</span></td>
                     <td><span class="proto-tag">{{fwd.protocol.toUpperCase()}}</span></td>
                     <td class="mono"><b>{{fwd.src_port}}</b></td>
-                    <td class="mono">{{fwd.dst_ip}}</td>
-                    <td class="mono"><b>{{fwd.dst_port}}</b></td>
-                    <td><span class="pill" [class.on]="fwd.dst_ip==='127.0.0.1'" [class.info]="fwd.dst_ip!=='127.0.0.1'">{{fwd.dst_ip==='127.0.0.1'?'本机转发':'远程转发'}}</span></td>
+                    <td class="mono forward-address">{{destination(fwd)}}</td>
+                    <td><span class="pill" [class.on]="local(fwd)">{{local(fwd)?'本机':'远程'}}</span></td>
                     <td class="muted">{{fwd.remark||'—'}}</td>
                     <td class="col-act">
                       <button matButton="text" [disabled]="busy()" (click)="openForwardModal(fwd)">修改</button>
@@ -129,7 +132,7 @@
             </table>
           </div>
         }@else{
-          <ag-empty scene="web" [heading]="forwardFilter()?'没有匹配的转发规则':'暂无端口转发规则'" [hint]="forwardFilter()?'请检查搜索关键词':'可将本机端口流量转发至本机其他端口（127.0.0.1）或远程服务器。'"/>
+          <ag-empty scene="web" [heading]="forwardFilter()?'没有匹配的转发规则':'暂无端口转发规则'" [hint]="forwardFilter()?'请检查搜索关键词':'选择 IPv4 或 IPv6 入口，将 TCP、UDP 流量转发到本机或远程地址。'"/>
         }
       </article>
     }
@@ -206,10 +209,21 @@
 
 <!-- Port Forward Modal -->
 @if(forwardModal();as form){
-  <ng-template [agDialog]="form.id?'修改端口转发规则':'添加端口转发规则'" width="500px" [pending]="busy()" (dismissed)="forwardModal.set(null)">
+  <ng-template [agDialog]="form.id?'修改端口转发规则':'添加端口转发规则'" width="540px" [pending]="busy()" (dismissed)="forwardModal.set(null)">
     <form class="sec-dialog" (ngSubmit)="saveForward()">
       <h2><ag-dialog-icon kind="website"/>{{form.id?'修改端口转发规则':'添加端口转发规则'}}</h2>
-      <div class="dialog-grid">
+      <div class="forward-preview" aria-live="polite">
+        <b>{{direction(form)}}</b>
+        <span class="mono">{{form.protocol.toUpperCase()}} :{{form.src_port||'…'}} → {{destination(form)}}</span>
+      </div>
+      <div class="dialog-grid forward-grid">
+        <mat-form-field appearance="outline" subscriptSizing="dynamic">
+          <mat-label>入口 IP 类型</mat-label>
+          <select matNativeControl name="family" [(ngModel)]="form.family">
+            <option value="ipv4">IPv4</option>
+            <option value="ipv6">IPv6</option>
+          </select>
+        </mat-form-field>
         <mat-form-field appearance="outline" subscriptSizing="dynamic">
           <mat-label>协议</mat-label>
           <select matNativeControl name="protocol" [(ngModel)]="form.protocol">
@@ -219,31 +233,27 @@
           </select>
         </mat-form-field>
         <mat-form-field appearance="outline" subscriptSizing="dynamic">
-          <mat-label>源端口 *</mat-label>
-          <input matInput required type="number" min="1" max="65535" name="src_port" [(ngModel)]="form.src_port" placeholder="请输入源端口">
+          <mat-label>入口端口</mat-label>
+          <input matInput required type="number" min="1" max="65535" name="src_port" [(ngModel)]="form.src_port" placeholder="如 8080">
         </mat-form-field>
         <mat-form-field appearance="outline" subscriptSizing="dynamic">
-          <mat-label>目标 IP</mat-label>
-          <input matInput name="dst_ip" [(ngModel)]="form.dst_ip" placeholder="请输入目标 IP 地址（留空为本机）">
-        </mat-form-field>
-        <mat-form-field appearance="outline" subscriptSizing="dynamic">
-          <mat-label>目标端口 *</mat-label>
-          <input matInput required type="number" min="1" max="65535" name="dst_port" [(ngModel)]="form.dst_port" placeholder="请输入目标端口">
+          <mat-label>目标端口</mat-label>
+          <input matInput required type="number" min="1" max="65535" name="dst_port" [(ngModel)]="form.dst_port" placeholder="如 80">
         </mat-form-field>
       </div>
+      <mat-form-field appearance="outline" subscriptSizing="dynamic">
+        <mat-label>目标 IP（留空为本机）</mat-label>
+        <input matInput name="dst_ip" [(ngModel)]="form.dst_ip" placeholder="如 192.0.2.10 或 2001:db8::10" autocomplete="off" spellcheck="false">
+      </mat-form-field>
       <mat-form-field appearance="outline" subscriptSizing="dynamic">
         <mat-label>备注</mat-label>
         <input matInput name="remark" [(ngModel)]="form.remark" placeholder="可为空" maxlength="80">
       </mat-form-field>
-      <ul class="dialog-tips">
-        <li>如果是本机端口转发，目标 IP 为：<code>127.0.0.1</code></li>
-        <li>如果目标 IP 不填写，默认则为本机端口转发！</li>
-        <li>远程端口转发将自动启用 IPv4 转发并配置 NAT 伪装规则</li>
-      </ul>
+      <small class="hint">目标类型按地址自动识别。留空时转发到本机 {{form.family==='ipv6'?'::1':'127.0.0.1'}}。{{local(form)?'':'请确认服务器能访问目标 IP。'}}</small>
       @if(error()){<p class="alert" role="alert">{{error()}}</p>}
       <div class="controls">
         <button matButton="outlined" type="button" [disabled]="busy()" (click)="forwardModal.set(null)">取消</button>
-        <button matButton="filled" [disabled]="busy()||!form.src_port||!form.dst_port">确定</button>
+        <button matButton="filled" [disabled]="busy()||!form.src_port||!form.dst_port">{{form.id?'保存修改':'添加转发'}}</button>
       </div>
     </form>
   </ng-template>

@@ -1,3 +1,12 @@
+# 双向端口转发验证
+
+基于 MintPanel 1.4.2 的未发布开发分支。Ubuntu 24.04 AMD64（WSL），Rust 1.85.1，使用独立网络的 systemd-nspawn 临时容器、真实 nftables 和第二个网络命名空间。通过 `armguard-web --system` 提交管理请求。
+
+- 8 项防火墙测试通过，覆盖旧规则、管理端口、同端口分类型复用、协议冲突、目标校验、本机循环、网站联动和 nftables 生成。
+- 发布模式构建在同一服务器配置四条 TCP/UDP 规则。IPv4 到 IPv4、IPv6 到 IPv6 和两个跨类型方向均验证 TCP 半关闭后回包、三个 UDP 客户端及零长度报文。第二组入口地址也核对了 UDP 回包源地址。关闭入站过滤后验证本机 IPv6、跨类型回环与低端口监听。
+- 入口被占用时保留原工作进程。模拟候选服务启动失败后检查原配置与所有方向的连接，重启防火墙服务后再次验证。手动停止进程后通过「同步规则」恢复。删除最后一条涉及 IPv6 的规则后服务停止。四条规则首次通信后转发进程为单线程，RSS 单次采样 3896 KiB。
+- Angular 生产构建和 Chrome 模拟接口检查通过，包含旧规则、新建、编辑、方向预览、搜索和 390 像素宽手机视口。未覆盖公网、ARM 真机、整机重启、完整面板升级回退和长时间负载。
+
 # Xray 管理插件 1.5.1 发布验证
 
 [正式构建](https://github.com/IKUNHEIHIE/MintPanel/actions/runs/53130194942) · [插件下载](https://github.com/IKUNHEIHIE/MintPanel/releases/tag/xray-v1.5.1)

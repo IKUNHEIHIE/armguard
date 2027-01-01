@@ -239,6 +239,12 @@ healthy() {
     done
     return 1
 }
+refresh_forwarder() {
+    if [[ $unit == armguard-v1 && -f /etc/systemd/system/armguard-forward.service ]] &&
+       systemctl is-enabled --quiet armguard-forward.service; then
+        systemctl restart armguard-forward.service
+    fi
+}
 restore() {
     local from=$1
     systemctl stop "$unit"
@@ -301,6 +307,7 @@ PY
     systemctl reset-failed "$unit" 2>/dev/null || true
     systemctl start "$unit"
     healthy
+    refresh_forwarder
     # Releases before 1.4 do not manage this link on uninstall.
     if [[ $(<"$base/VERSION") == 1.[0-3].* ]]; then remove_brand_cli; fi
     echo "Restored $from. Displaced files preserved under $failed"
@@ -338,6 +345,11 @@ else
         from=$snapshots/$2
         (cd "$from"; sha256sum --quiet -c checksums)
         tar -tf "$from/state.tar" >/dev/null
+        if [[ $unit == armguard-v1 && -f /etc/systemd/system/armguard-forward.service ]]; then
+            # Older workers would treat IPv6 ingress rules as IPv4 NAT rules.
+            [[ $(timeout 5 "$from/armguard-web" --forward-version </dev/null) == 'armguard-forward 1' ]] ||
+                die '该快照不支持 IPv6 转发，请先在系统防火墙中移除涉及 IPv6 的转发规则再回退。'
+        fi
     fi
     # Do not stop a running deployment if its old unit would be impossible to restore.
     [[ -r $service && -s $base/VERSION ]] || die '现有服务配置或版本信息缺失，请先检查安装目录。'
@@ -484,6 +496,7 @@ configured_port
 if [[ $action == install && $unit == armguard-v1 ]]; then systemctl enable "$unit"; fi
 systemctl start "$unit"
 healthy
+if [[ $action == upgrade ]]; then refresh_forwarder; fi
 if [[ $unit == armguard-v1 ]]; then
     systemctl is-active --quiet armguard-admin.socket
     runuser -u ag-panel -- test -w /run/armguard-admin.sock

@@ -2,6 +2,8 @@
 #![forbid(unsafe_code)]
 #[path = "../admin.rs"]
 mod admin;
+#[path = "../firewall/relay.rs"]
+mod relay;
 #[path = "../plugins.rs"]
 mod plugins;
 #[path = "../engine_status.rs"]
@@ -716,6 +718,17 @@ fn handle(archive: &mut Option<fs::File>) -> Result<Value> {
     execute(serde_json::from_slice(&data).map_err(|_| BAD)?, archive)
 }
 fn main() {
+    if std::env::args().nth(1).as_deref() == Some("--forward-version") {
+        println!("armguard-forward 1");
+        return;
+    }
+    if std::env::args().nth(1).as_deref() == Some("--forward-relay") {
+        if let Err(error) = relay::run() {
+            eprintln!("MintPanel port forwarding: {error}");
+            std::process::exit(78);
+        }
+        return;
+    }
     if std::env::args().nth(1).as_deref() == Some("--xray-check") {
         match plugins::diagnostic() {
             Ok(info) => println!("{info}"),

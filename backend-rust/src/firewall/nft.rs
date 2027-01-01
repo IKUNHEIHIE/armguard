@@ -192,15 +192,16 @@ pub(super) fn render_nft_script(state: &FirewallState) -> String {
             }
             // Automatically allow inbound ports configured for port forwarding
             for f in &state.forwards {
-                let protos: &[&str] = match f.protocol.as_str() {
-                    "tcp" => &["tcp"],
-                    "udp" => &["udp"],
-                    _ => &["tcp", "udp"],
-                };
-                if f.dst_ip.is_empty() || f.dst_ip == "127.0.0.1" {
-                    for p in protos {
+                for p in f.protocols() {
+                    if f.relay() {
+                        let family = if f.family == Family::Ipv6 { "ipv6" } else { "ipv4" };
                         out.push_str(&format!(
-                            "        ct status dnat ct original proto-dst {} {p} dport {} accept\n",
+                            "        meta nfproto {family} {p} dport {} accept\n",
+                            f.src_port
+                        ));
+                    } else if f.local() {
+                        out.push_str(&format!(
+                            "        meta nfproto ipv4 ct status dnat ct original proto-dst {} {p} dport {} accept\n",
                             f.src_port, f.dst_port
                         ));
                     }
@@ -248,18 +249,13 @@ pub(super) fn render_nft_script(state: &FirewallState) -> String {
         out.push_str("}\n");
     }
 
-    if !state.forwards.is_empty() {
+    let nat = || state.forwards.iter().filter(|f| !f.relay());
+    if nat().next().is_some() {
         out.push_str("table ip armguard_nat {\n");
         out.push_str("    chain prerouting {\n        type nat hook prerouting priority dstnat; policy accept;\n");
-        for f in &state.forwards {
-            let protos: &[&str] = match f.protocol.as_str() {
-                "tcp" => &["tcp"],
-                "udp" => &["udp"],
-                _ => &["tcp", "udp"],
-            };
-            let local = f.dst_ip.is_empty() || f.dst_ip == "127.0.0.1";
-            for p in protos {
-                if local {
+        for f in nat() {
+            for p in f.protocols() {
+                if f.local() {
                     out.push_str(&format!(
                         "        {p} dport {} redirect to :{}\n",
                         f.src_port, f.dst_port
@@ -274,20 +270,12 @@ pub(super) fn render_nft_script(state: &FirewallState) -> String {
         }
         out.push_str("    }\n");
         out.push_str("    chain postrouting {\n        type nat hook postrouting priority srcnat; policy accept;\n");
-        for f in &state.forwards {
-            let local = f.dst_ip.is_empty() || f.dst_ip == "127.0.0.1";
-            if !local {
-                let protos: &[&str] = match f.protocol.as_str() {
-                    "tcp" => &["tcp"],
-                    "udp" => &["udp"],
-                    _ => &["tcp", "udp"],
-                };
-                for p in protos {
-                    out.push_str(&format!(
-                        "        ct status dnat ip daddr {} {p} dport {} masquerade\n",
-                        f.dst_ip, f.dst_port
-                    ));
-                }
+        for f in nat().filter(|f| !f.local()) {
+            for p in f.protocols() {
+                out.push_str(&format!(
+                    "        ct status dnat ip daddr {} {p} dport {} masquerade\n",
+                    f.dst_ip, f.dst_port
+                ));
             }
         }
         out.push_str("    }\n");

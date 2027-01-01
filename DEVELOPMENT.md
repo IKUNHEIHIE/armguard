@@ -4,6 +4,14 @@
 
 接手时先查看[开发路线图](ROADMAP.md)和[1.4.2 发布验证](backend-rust/TESTING.md#142-发布验证)。共享 443、证书续期和 GitHub 插件更新的隔离环境验证见 [1.3.0 记录](backend-rust/TESTING.md#130-发布验证)。低配 ARM64 真机的 24 小时观测由维护者独立进行，核对报告时查看 `complete`、`failures` 和 `process_changes`。
 
+## 开发中 · 双向端口转发
+
+转发规则的 `family` 指入口类型，值为 `ipv4` 或 `ipv6`。旧记录缺省为 IPv4。目标由 `dst_ip` 确定，端口使用独立字段。入口冲突按 IP 类型、协议和端口判断。校验、端口预检和服务管理在 `backend-rust/src/firewall/forward.rs`，IPv4 NAT 与按入口类型放行的过滤规则在 `firewall/nft.rs`。网站放行操作只更新防火墙规则。
+
+只在涉及 IPv6 时启用 `armguard-forward.service`。systemd 通过标准输入传入防火墙状态，`armguard-web --forward-relay` 使用独立动态账号运行。所有入口绑定后才确认就绪。监听失败时恢复旧配置。TCP 最多 256 个并发连接，连接目标超时 10 秒，双向空闲 15 分钟回收。UDP 最多 128 个会话，按客户端和本机目的地址区分，空闲 60 秒回收。转发不改 IPv6 全局路由设置。
+
+变更时运行 `cargo test --locked --bin armguard-web firewall::`，并参考[隔离网络验证](backend-rust/TESTING.md#双向端口转发验证)。面板升级或回退要核对服务版本和重启结果，避免旧版将 IPv6 入口误读为 IPv4。
+
 ## Xray 管理插件 1.5.1 快速创建与传输选择
 
 快速创建与自定义创建共用表单和提交逻辑。常用预设在 frontend/src/v1/xray/manager.ts 中维护。切回快速创建后，只有明确选择预设才会替换自定义参数。编辑和克隆沿用已有配置。检查[快速创建与节点卡片](backend-rust/TESTING.md#快速创建与节点卡片验证)时也要验证从不同传输方式切回 TCP 后提交的字段。
