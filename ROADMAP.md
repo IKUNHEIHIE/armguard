@@ -1,6 +1,10 @@
 # MintPanel 开发路线图
 
-当前稳定版为 **[MintPanel v1.4.2](https://github.com/IKUNHEIHIE/MintPanel/releases/tag/v1.4.2)**，独立插件为 **[Xray 管理插件 v1.5.0](https://github.com/IKUNHEIHIE/MintPanel/releases/tag/xray-v1.5.0)**。低配 ARM64 真机的 24 小时观测由维护者独立进行。已发布的变化见[变更记录](CHANGELOG.md)。
+当前稳定版为 **[MintPanel v1.4.2](https://github.com/IKUNHEIHIE/MintPanel/releases/tag/v1.4.2)**，独立插件为 **[Xray 管理插件 v1.5.1](https://github.com/IKUNHEIHIE/MintPanel/releases/tag/xray-v1.5.1)**。低配 ARM64 真机的 24 小时观测由维护者独立进行。已发布的变化见[变更记录](CHANGELOG.md)。
+
+## Xray 管理插件 v1.5.1 · 快速创建和传输选择
+
+- 六个[常用预设](backend-rust/GUIDE.md#快速创建与节点卡片)与自定义创建共用表单，节点卡片提供分享和启停入口。支持 [XHTTP 和 WebSocket](backend-rust/GUIDE.md#选择传输方式)。
 
 ## Xray 管理插件 v1.5.0 · 节点协议预设
 

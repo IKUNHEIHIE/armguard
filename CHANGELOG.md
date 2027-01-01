@@ -1,16 +1,15 @@
 # 版本记录
 
-## Xray 管理插件 1.5.1-alpha.2 · 快速创建与节点卡片（未发布）
+## Xray 管理插件 1.5.1 · 快速创建、节点卡片与传输选择
+
+[插件正式版与更新说明](https://github.com/IKUNHEIHIE/MintPanel/releases/tag/xray-v1.5.1) · 适用于 MintPanel 1.4.2 及以上版本
 
 - 新建节点默认选中 VLESS + REALITY + TCP（Vision）。六个预设自动填入适配参数，切到自定义创建可继续修改。编辑与克隆保留完整表单。
 - 节点改用响应式卡片，常用操作直接可见。支持按传输方式搜索，有多台设备时先选择分享对象。
-- 详见[快速创建与节点卡片](backend-rust/GUIDE.md#快速创建与节点卡片)和[验证记录](backend-rust/TESTING.md#快速创建与节点卡片验证)。
-
-## Xray 管理插件 1.5.1-alpha.1 · 传输方式（未发布）
-
 - VLESS 和 VMess 节点可在表单选择 TCP、XHTTP 或 WebSocket。选择 WebSocket 时自动使用 TLS 和 HTTP/1.1，选择 XHTTP 时默认使用自动模式。
 - 可修改路径、HTTP Host 和 XHTTP 模式。编辑、克隆、分享链接和二维码均使用节点实际传输参数。移除不兼容的 Vision，保留复杂入站的 JSON 编辑入口。
-- 详见[传输方式](backend-rust/GUIDE.md#选择传输方式)和[验证记录](backend-rust/TESTING.md#传输方式验证)。
+
+[快速创建与节点卡片](backend-rust/GUIDE.md#快速创建与节点卡片) · [传输方式](backend-rust/GUIDE.md#选择传输方式) · [界面验证](backend-rust/TESTING.md#快速创建与节点卡片验证) · [传输验证](backend-rust/TESTING.md#传输方式验证)
 
 ## Xray 管理插件 1.5.0 · 节点协议预设
 
