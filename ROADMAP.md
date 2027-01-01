@@ -1,6 +1,10 @@
 # MintPanel 开发路线图
 
-当前稳定版为 **[MintPanel v1.4.2](https://github.com/IKUNHEIHIE/MintPanel/releases/tag/v1.4.2)**，独立插件为 **[Xray 管理插件 v1.5.1](https://github.com/IKUNHEIHIE/MintPanel/releases/tag/xray-v1.5.1)**。低配 ARM64 真机的 24 小时观测由维护者独立进行。已发布的变化见[变更记录](CHANGELOG.md)。
+当前稳定版为 **[MintPanel v1.4.3](https://github.com/IKUNHEIHIE/MintPanel/releases/tag/v1.4.3)**，独立插件为 **[Xray 管理插件 v1.5.1](https://github.com/IKUNHEIHIE/MintPanel/releases/tag/xray-v1.5.1)**。低配 ARM64 真机的 24 小时观测由维护者独立进行。已发布的变化见[变更记录](CHANGELOG.md)。
+
+## v1.4.3 · 双向端口转发
+
+- [端口转发](backend-rust/GUIDE.md#端口转发)支持 IPv4 和 IPv6 同类型与跨类型转发。涉及 IPv6 的规则共用一个按需启动的进程。见[发布验证](backend-rust/TESTING.md#143-发布验证)。
 
 ## Xray 管理插件 v1.5.1 · 快速创建和传输选择
 
