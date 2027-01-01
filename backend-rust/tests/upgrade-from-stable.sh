@@ -12,6 +12,7 @@ case $baseline in
     1.3.0) sha=2c4399727588231175964a7980a252e23add3db702c50dc362d5ccb265f74bf0 ;;
     1.4.0) sha=1fb5b0a22bb860de0c6daad2dd71e345c4fdfee47a183d2eaa37afd99903df12 ;;
     1.4.1) sha=3714d5885770a59b47ada44a243a0332f9c49e2dc3ea25aae6ac509cb1c7acfd ;;
+    1.4.2) sha=57de8b4064bf4d1bc6a07dddc8c6b7f053b47f51934b9b6d14a58c75fe13bafd ;;
     *) exit 2 ;;
 esac
 name=armguard-v$baseline-linux
@@ -24,7 +25,7 @@ bash "$stage/$name/install.sh" install > "$stage/install.log"
 export AG_TEST_PASSWORD
 AG_TEST_PASSWORD=$(</var/lib/armguard-v1/initial_admin_password)
 python3 -B tests/installed.py "$baseline" --seed-plan
-if [[ $baseline == 1.4.0 ]]; then
+if [[ $baseline == 1.4.0 || $baseline == 1.4.2 ]]; then
     armguard plugin xray install
 elif [[ $baseline == 1.4.1 ]]; then
     # Exercise a separately updated worker, not the 1.4.0 offline copy.

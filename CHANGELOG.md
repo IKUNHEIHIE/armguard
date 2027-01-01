@@ -1,6 +1,8 @@
 # 版本记录
 
-## 未发布 · IPv6 与双向端口转发
+## MintPanel 1.4.3 · IPv6 与双向端口转发
+
+[正式版与升级说明](https://github.com/IKUNHEIHIE/MintPanel/releases/tag/v1.4.3)
 
 - [端口转发](backend-rust/GUIDE.md#端口转发)可选 IPv4 或 IPv6 入口，按目标地址自动识别方向。TCP、UDP 和 TCP/UDP 均支持同类型及跨类型转发。旧规则沿用 IPv4。
 - 表单实时预览方向和目标地址，列表可按 IP 类型搜索。检查同类型端口冲突和本机循环，转发服务启动失败时恢复上次配置。

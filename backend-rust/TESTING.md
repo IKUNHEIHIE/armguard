@@ -1,6 +1,6 @@
 # 双向端口转发验证
 
-基于 MintPanel 1.4.2 的未发布开发分支。Ubuntu 24.04 AMD64（WSL），Rust 1.85.1，使用独立网络的 systemd-nspawn 临时容器、真实 nftables 和第二个网络命名空间。通过 `armguard-web --system` 提交管理请求。
+MintPanel 1.4.3 发布前功能验证，基于 1.4.2 的开发提交 `af112d0`。Ubuntu 24.04 AMD64（WSL），Rust 1.85.1，使用独立网络的 systemd-nspawn 临时容器、真实 nftables 和第二个网络命名空间。通过 `armguard-web --system` 提交管理请求。
 
 - 8 项防火墙测试通过，覆盖旧规则、管理端口、同端口分类型复用、协议冲突、目标校验、本机循环、网站联动和 nftables 生成。
 - 发布模式构建在同一服务器配置四条 TCP/UDP 规则。IPv4 到 IPv4、IPv6 到 IPv6 和两个跨类型方向均验证 TCP 半关闭后回包、三个 UDP 客户端及零长度报文。第二组入口地址也核对了 UDP 回包源地址。关闭入站过滤后验证本机 IPv6、跨类型回环与低端口监听。
