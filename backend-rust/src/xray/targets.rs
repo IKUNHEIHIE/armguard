@@ -10,6 +10,7 @@ use std::{
 const TARGET: Failure = (422, "请检查目标域名和端口。目标不能指回本机节点或内网地址");
 const TTL: u64 = 24 * 3600;
 const MAX_TARGETS: usize = 8;
+const REQUEST_SECS: u64 = 4;
 
 #[derive(Default, Debug, Serialize, Deserialize)]
 struct Network {
@@ -48,11 +49,11 @@ fn egress(v6: bool) -> Option<(IpAddr, Option<String>)> {
             "--max-filesize",
             "4096",
             "--max-time",
-            "2",
+            &REQUEST_SECS.to_string(),
             "https://www.cloudflare.com/cdn-cgi/trace",
         ],
         &[],
-        "3",
+        &(REQUEST_SECS + 1).to_string(),
     )
     .ok()?;
     trace(std::str::from_utf8(&raw).ok()?, v6)
@@ -325,7 +326,7 @@ fn sample(line: &str) -> Option<u64> {
         return None;
     }
     let seconds = f.next()?.parse::<f64>().ok()?;
-    if !(0.0..=3.0).contains(&seconds) {
+    if !(0.0..=REQUEST_SECS as f64).contains(&seconds) {
         return None;
     }
     Some((seconds * 1000.0).ceil().max(1.0) as u64)
@@ -342,7 +343,7 @@ fn measure(name: &str, ip: IpAddr, until: Instant) -> Option<[u64; 2]> {
         let timeout = until
             .saturating_duration_since(Instant::now())
             .as_secs_f32()
-            .min(2.);
+            .min(REQUEST_SECS as f32);
         if timeout < 0.1 {
             return None;
         }
@@ -368,7 +369,7 @@ fn measure(name: &str, ip: IpAddr, until: Instant) -> Option<[u64; 2]> {
                 &format!("https://{name}/"),
             ],
             &[],
-            "3",
+            &(REQUEST_SECS + 1).to_string(),
         )
         .ok()?;
         *t = sample(std::str::from_utf8(&out).ok()?)?;
@@ -467,7 +468,7 @@ pub(super) fn probe(d: &Value, i: &Instance) -> Result<Value> {
     }
 
     let net = network();
-    let deadline = Instant::now() + Duration::from_secs(7);
+    let deadline = Instant::now() + Duration::from_secs(2 * REQUEST_SECS + 1);
     let private_slots = if alternate.is_some() { 2 } else { 0 };
     let direct: Vec<_> = pool
         .iter()
@@ -582,6 +583,8 @@ mod tests {
             assert_eq!(sample(line), None);
         }
         assert_eq!(sample("200 2 0.0041"), Some(5));
+        assert_eq!(sample("200 2 3.2"), Some(3200));
+        assert_eq!(sample("200 2 4.1"), None);
         assert!(rank([23, 22]).0 < rank([5, 35]).0);
     }
 
