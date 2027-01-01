@@ -1,3 +1,12 @@
+# Xray 管理插件 1.5.2 发布验证
+
+[正式构建](https://github.com/IKUNHEIHIE/MintPanel/actions/runs/53145554115) · [插件下载](https://github.com/IKUNHEIHIE/MintPanel/releases/tag/xray-v1.5.2)
+
+- 标签 `xray-v1.5.2` 对应提交 `9ff7636`。Ubuntu 24.04 AMD64、ARM64 原生构建各通过 31 项 Rust 测试，验证了错误摘要拒绝、从插件 1.4.1 更新、内嵌页面校验和回退。ARMv7 只完成交叉构建与静态检查。
+- 匿名下载三个架构的插件和校验文件，核对了六个文件的大小、GitHub 摘要、各插件的 SHA-256、ELF 架构和内嵌页面摘要。GitHub Latest 仍为 MintPanel v1.4.3。
+- 在 Ubuntu 24.04 AMD64（WSL）的临时挂载与进程命名空间内，用已校验的 MintPanel v1.4.3 正式包安装随附插件 1.5.1。通过 `armguard-web --system` 执行 `plugin_check`、`plugin_update`、`plugin_ui` 和再次检查。刚发布时公开列表短暂返回旧版本。列表刷新后在线升级至 1.5.2，核对已安装文件、内嵌页面和离线副本，再次检查返回 `newer=false`。
+- 未在用户服务器部署，未通过浏览器操作真实面板或连接公网节点。界面和目标兼容性测试见下方记录。
+
 # REALITY 目标检测验证
 
 Xray 管理插件 1.5.2 开发版，MintPanel 1.4.3。Ubuntu 24.04 AMD64（WSL），Rust 1.85.1，Windows AMD64 Chrome。

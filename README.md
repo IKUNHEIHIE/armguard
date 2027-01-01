@@ -42,7 +42,9 @@ MintPanel 为个人开发者和自托管用户设计。Rust 后端内嵌 Angular
 
 升级保留账号、访问方式、证书和数据目录。执行 `mintpanel --version` 确认版本，再运行 `sudo mintpanel doctor` 检查服务。原有 `armguard`、`ag` 命令和安装包文件名前缀继续保留。[升级与回退指南](backend-rust/GUIDE.md#升级与回退)
 
-**[Xray 管理插件 v1.5.1](https://github.com/IKUNHEIHIE/MintPanel/releases/tag/xray-v1.5.1)**　提供六个常用预设和[节点卡片](backend-rust/GUIDE.md#快速创建与节点卡片)，支持 [TCP、XHTTP 和 WebSocket](backend-rust/GUIDE.md#选择传输方式)。MintPanel v1.4.3 安装包自带插件 v1.5.1，升级面板会保留已安装的插件。打开「应用商店 → Xray 管理 → 管理插件 → 检查插件更新」即可单独更新。页面会自动刷新，保留 Xray-core 和节点配置。
+**[Xray 管理插件 v1.5.2](https://github.com/IKUNHEIHIE/MintPanel/releases/tag/xray-v1.5.2)**　新建 REALITY 节点时手填目标域名，点击「检测」即可从服务器检查证书、TLS 1.3 和 HTTP/2。[查看使用说明](backend-rust/GUIDE.md#节点与证书)
+
+MintPanel v1.4.3 安装包自带插件 v1.5.1。进入「应用商店 → Xray 管理 → 管理插件 → 检查插件更新」即可单独更新到 v1.5.2。页面会自动刷新，保留 Xray-core 和节点配置。
 
 **常用命令**　`sudo mintpanel` 打开管理菜单，`sudo mintpanel info` 查看入口，`sudo mintpanel reset-password` 重置管理员密码。
 

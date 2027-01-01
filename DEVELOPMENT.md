@@ -1,6 +1,6 @@
 # MintPanel 开发接手指南
 
-当前正式版为 [MintPanel 1.4.3](https://github.com/IKUNHEIHIE/MintPanel/releases/tag/v1.4.3) 和 [Xray 管理插件 1.5.1](https://github.com/IKUNHEIHIE/MintPanel/releases/tag/xray-v1.5.1)。稳定版、预发布版和源码有不同的安装行为，按目标标签阅读对应手册。[维护约定](AGENTS.md) · [变更记录](CHANGELOG.md) · [审查记录](docs/REVIEW-1.2.md) · [实测数据](backend-rust/TESTING.md)
+当前正式版为 [MintPanel 1.4.3](https://github.com/IKUNHEIHIE/MintPanel/releases/tag/v1.4.3) 和 [Xray 管理插件 1.5.2](https://github.com/IKUNHEIHIE/MintPanel/releases/tag/xray-v1.5.2)。稳定版、预发布版和源码有不同的安装行为，按目标标签阅读对应手册。[维护约定](AGENTS.md) · [变更记录](CHANGELOG.md) · [审查记录](docs/REVIEW-1.2.md) · [实测数据](backend-rust/TESTING.md)
 
 接手时先查看[开发路线图](ROADMAP.md)和[1.4.3 发布验证](backend-rust/TESTING.md#143-发布验证)。共享 443、证书续期和 GitHub 插件更新的隔离环境验证见 [1.3.0 记录](backend-rust/TESTING.md#130-发布验证)。低配 ARM64 真机的 24 小时观测由维护者独立进行，核对报告时查看 `complete`、`failures` 和 `process_changes`。
 
