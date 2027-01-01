@@ -14,6 +14,7 @@ import {XrayIcon} from './icon'
 
 interface Service {reason?:string;unit:string;active:boolean;managed:boolean;supported:boolean;version:string;count:number;shared?:boolean}
 interface Inventory extends PluginStatus {instances:Service[];arch:string;external:boolean;more:boolean}
+type Network='tcp'|'xhttp'|'ws'
 type Protocol='vless'|'vmess'|'socks'
 interface Row {bound:boolean|null;id:string;name:string;port:number;publicPort?:number;host?:string;network:string;security:string;protocol:string;disabled:boolean;devices:string[];cert?:string;expiry?:string;shared?:boolean;portMode?:string}
 interface Instance extends Service {
@@ -32,7 +33,7 @@ interface Probe {
 interface Event {time:number;message:string;level:string}
 type Payload=Record<string,unknown>
 function empty(){
- return {protocol:'vless' as Protocol,fingerprint:'chrome',username:'',password:'',allowRemote:false,
+ return {network:'tcp' as Network,path:'',httpHost:'',mode:'auto',protocol:'vless' as Protocol,fingerprint:'chrome',username:'',password:'',allowRemote:false,
   id:'',name:'',host:'',portMode:'auto',port:443 as number|null,publicPort:null as number|null,security:'reality',sni:'',
   listen:'0.0.0.0',dest:'',destPort:443,vision:true,uuid:'',sid:'',rotate:false,clone:false,cert:'',alpn:''}
 }
@@ -74,6 +75,11 @@ export class XrayManager implements OnInit {
  private secureHost=''
  private securePort:number|null=null
  private secureMode='auto'
+ readonly networks=[{id:'tcp',label:'TCP'},{id:'xhttp',label:'XHTTP'},{id:'ws',label:'WebSocket'}] as const
+ networkName(value:string){
+   return this.networks.find(t=>t.id===value)?.label||value.toUpperCase()
+ }
+ get tlsAlpn(){return this.draft.network==='ws'?'http/1.1':'h2,http/1.1'}
  readonly protocols=[{id:'vless',label:'VLESS'},{id:'vmess',label:'VMess'},{id:'socks',label:'SOCKS5'}] as const
  protocolName(value:string){
    return this.protocols.find(p=>p.id===value)?.label||value.toUpperCase()
@@ -271,7 +277,7 @@ export class XrayManager implements OnInit {
    this.suggestedTlsPort=null
    this.secureHost=d.host;this.securePort=d.port;this.secureMode=d.portMode
    if(row){
-    const result=await this.call<{inbound:Record<string,any>;meta:Record<string,any>}>('node',{id:row.id})
+    const result=await this.call<{inbound:Record<string,any>;meta:Record<string,any>;transport?:{network:Network;path:string;host:string;mode:string}|null}>('node',{id:row.id})
     const v=result.inbound,t=v.streamSettings??{},r=t.realitySettings??{},settings=v.settings??{}
     const client=(settings.users||settings.clients||settings.accounts)?.[0]??{}
     const socks=row.protocol==='socks'
@@ -279,13 +285,18 @@ export class XrayManager implements OnInit {
       !!client.id&&(row.protocol==='vless'&&['reality','tls'].includes(row.security)||row.protocol==='vmess'&&row.security==='tls')
     const dest=String(r.target||r.dest||'').split(':')
     this.initialJson=v;this.raw=JSON.stringify(v,null,2)
-    this.onlyRaw=this.custom=!supported||!['raw','tcp',''].includes(row.network||'')
+    const transport=result.transport
+    const network=transport?.network||'tcp'
+    const unsupported=transport===null||(!transport&&!['raw','tcp',''].includes(row.network||''))||
+      (socks&&network!=='tcp')||(row.security==='reality'&&network==='ws')
+    this.onlyRaw=this.custom=!supported||unsupported
     const local=socks&&['127.0.0.1','::1'].includes(v.listen)
-    Object.assign(d,{protocol:row.protocol,fingerprint:result.meta?.fingerprint||'chrome',
+    Object.assign(d,{network,path:transport?.path||'',httpHost:transport?.host||'',mode:transport?.mode||'auto',
+     protocol:row.protocol,fingerprint:result.meta?.fingerprint||'chrome',
      username:clone?'':client.user||'',allowRemote:socks&&!local,id:row.id,name:row.name+(clone?' 副本':''),clone,host:local?v.listen:row.host||this.endpoint,
      portMode:socks?'direct':clone?'auto':row.shared?'shared':row.portMode||'auto',
      port:clone?(socks?i.socksPort??null:i.port):row.shared?443:row.port,publicPort:clone||row.shared?null:row.publicPort??null,listen:row.shared?'0.0.0.0':v.listen||'0.0.0.0',security:socks?'none':row.security||'custom',
-     vision:client.flow==='xtls-rprx-vision',uuid:clone?'':client.id||'',cert:row.cert||'',
+     vision:network==='tcp'&&client.flow==='xtls-rprx-vision',uuid:clone?'':client.id||'',cert:row.cert||'',
      sni:r.serverNames?.[0]||result.meta?.sni||t.tlsSettings?.serverName||'',sid:clone?'':r.shortIds?.[0]||'',
      dest:dest[0],destPort:Number(dest[1]||443),alpn:(t.tlsSettings?.alpn||[]).join(',')})
    }
@@ -356,6 +367,20 @@ export class XrayManager implements OnInit {
    this.draft.dest=this.draft.sni=name;this.draft.destPort=443
  }
  manualTarget(name:string){this.autoTarget='';this.draft.sni=name}
+ setNetwork(next:Network){
+   const d=this.draft
+   if(this.busy()||d.protocol==='socks'||d.network===next)return
+   d.network=next
+   d.vision=d.protocol==='vless'&&next==='tcp'&&(this.original.network!=='tcp'||this.original.vision)
+   const restore=next===this.original.network
+   d.path=restore?this.original.path:next==='tcp'?'':'/'+next
+   d.httpHost=restore?this.original.httpHost:''
+   d.mode=restore?this.original.mode:'auto'
+   if(next==='ws'&&d.security==='reality')this.setSecurity('tls')
+   else if(d.security==='tls'){
+     d.alpn=restore&&this.original.security==='tls'?this.original.alpn:this.tlsAlpn
+   }
+ }
  setProtocol(next:Protocol){
    const d=this.draft
    if(this.selected||next===d.protocol||this.busy())return
@@ -364,13 +389,14 @@ export class XrayManager implements OnInit {
    const sameTls=d.security==='tls'&&next!=='socks'
    if(next==='socks'){
      this.secureHost=d.host;this.securePort=d.port;this.secureMode=d.portMode
+     d.network='tcp';d.path=d.httpHost='';d.mode='auto'
      d.host=d.listen='127.0.0.1';d.port=this.current()?.socksPort??null
      d.portMode='direct';d.publicPort=null
    }else if(d.protocol==='socks'){
      d.listen='0.0.0.0';d.host=this.secureHost;d.port=this.securePort;d.portMode=this.secureMode;d.publicPort=null
    }
    d.protocol=next
-   d.vision=next==='vless';d.uuid=d.sid=d.password=d.username=''
+   d.vision=next==='vless'&&d.network==='tcp';d.uuid=d.sid=d.password=d.username=''
    d.rotate=d.allowRemote=false
    d.fingerprint='chrome'
    if(sameTls)return
@@ -380,9 +406,10 @@ export class XrayManager implements OnInit {
    const d=this.draft
    if(d.security===value||this.busy())return
    this.stopProbe()
+   if(value==='reality'&&d.network==='ws')this.setNetwork('tcp')
    d.security=value;this.notice.set('');this.error.set('')
    this.privateKey=this.pem='';this.agree=false;this.certs=[];this.certMode='existing'
-   d.cert='';d.rotate=false;d.alpn=value==='tls'?'h2,http/1.1':''
+   d.cert='';d.rotate=false;d.alpn=value==='tls'?this.tlsAlpn:''
    d.sni=value==='tls'?(this.original.security==='tls'&&this.original.sni||this.preferredTlsName):value==='reality'?d.dest:''
    this.suggestTlsPort()
    if(value==='tls'&&d.sni)void this.certAction('certs')
@@ -434,6 +461,9 @@ export class XrayManager implements OnInit {
   if((!this.custom||d.clone)&&(!d.port||!Number.isInteger(d.port)||d.port<1||d.port>65535)){
     this.connectionOpen=true;this.error.set('监听端口需要填写 1 至 65535 的整数');return
   }
+  if(!this.custom&&d.network!=='tcp'&&d.path&&(!d.path.startsWith('/')||/[\s?#]/.test(d.path))){
+    this.error.set('传输路径应以 / 开头，不能包含空白、查询参数或片段');return
+  }
   if(!this.custom&&d.security==='reality'&&!d.dest.trim()){this.error.set('请填写目标域名，或从候选域名中自动选择');return}
   if(!this.custom&&this.tlsIp&&this.sharing){this.connectionOpen=true;this.error.set('共享 443 需要独立域名。使用 IP 证书时请选择独立端口。');return}
   if(!this.custom&&d.security==='tls'&&this.certMode!=='existing'){this.error.set('请先完成证书操作或选择已有证书');return}
@@ -441,7 +471,7 @@ export class XrayManager implements OnInit {
     this.error.set('请先选择或生成匹配证书');return
   }
   const old=this.selected
-  const changes:Partial<Record<keyof typeof d,string>>={name:'名称',host:'连接地址',portMode:'端口模式',port:'端口',listen:'监听地址',publicPort:'公网端口',dest:'目标',destPort:'目标端口',protocol:'协议',security:'安全方式',username:'账号',password:'密码',fingerprint:'客户端指纹',sni:'SNI',vision:'Vision',rotate:'密钥',sid:'Short ID',uuid:'首个设备 UUID',cert:'证书',alpn:'ALPN'}
+  const changes:Partial<Record<keyof typeof d,string>>={name:'名称',host:'连接地址',portMode:'端口模式',port:'端口',listen:'监听地址',publicPort:'公网端口',dest:'目标',destPort:'目标端口',protocol:'协议',network:'传输方式',path:'传输路径',httpHost:'HTTP Host',mode:'XHTTP 模式',security:'安全方式',username:'账号',password:'密码',fingerprint:'客户端指纹',sni:'SNI',vision:'Vision',rotate:'密钥',sid:'Short ID',uuid:'首个设备 UUID',cert:'证书',alpn:'ALPN'}
   const diff=old&&!d.clone?(Object.keys(changes) as (keyof typeof d)[]).filter(k=>d[k]!==this.original[k]).map(k=>changes[k]):[]
   let inbound:Payload|undefined
   if(this.custom){
@@ -462,8 +492,10 @@ export class XrayManager implements OnInit {
    else if(protocol==='socks'){
      Object.assign(payload,{protocol,security,username:d.username,password:d.password,allowRemote:d.allowRemote})
    }else{
-     Object.assign(payload,{protocol,security,sni,uuid:d.uuid,fingerprint:d.fingerprint})
-     if(protocol==='vless')payload.vision=d.vision
+     Object.assign(payload,{protocol,security,sni,uuid:d.uuid,fingerprint:d.fingerprint,network:d.network})
+     if(d.network!=='tcp')Object.assign(payload,{path:d.path||'/',httpHost:d.httpHost.trim()})
+     if(d.network==='xhttp')payload.mode=d.mode
+     if(protocol==='vless'&&d.network==='tcp')payload.vision=d.vision
      if(security==='reality')Object.assign(payload,{dest:d.dest,destPort:d.destPort,sid:d.sid,rotate:d.rotate})
      else {
        payload.cert=d.cert

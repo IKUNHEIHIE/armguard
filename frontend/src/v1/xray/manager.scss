@@ -107,6 +107,7 @@ fieldset{margin:0;border:0;padding:0;min-width:0}
 .input-action{grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:10px}
 .input-action button{margin-bottom:3px}
 .presets{display:grid;gap:10px}
+.editor .http-fields label{margin-top:0}
 .presets strong{font-size:14px}
 .templates{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
 .templates button[matButton]{min-width:0;padding-inline:6px}

@@ -56,10 +56,8 @@ pub(super) fn configure(v: &mut Value, d: &Value, meta: &mut Value, clone: bool)
         };
         *v = json!({"tag":format!("ag-{}",revision()?),"protocol":proto,"settings":settings,"streamSettings":{"network":"tcp"}});
     }
-    if !matches!(s(&v["streamSettings"]["network"]), "" | "tcp" | "raw")
-        || accounts(v).is_empty()
-        || !accounts(v)[0].is_object()
-    {
+    transport::apply(v, d)?;
+    if accounts(v).is_empty() || !accounts(v)[0].is_object() {
         return Err(FORMAT);
     }
     let listen = s(&d["listen"])
@@ -126,6 +124,7 @@ pub(super) fn configure(v: &mut Value, d: &Value, meta: &mut Value, clone: bool)
     {
         return Err((409, "UUID 已被其他设备使用"));
     }
+    let tcp = transport::network(&v["streamSettings"]) == "tcp";
     let client = &mut v["settings"][field][0];
     if !id.is_empty() && !valid_uuid(id) && id != s(&client["id"]) {
         return Err((400, "请填写有效 UUID 或留空自动生成"));
@@ -137,7 +136,7 @@ pub(super) fn configure(v: &mut Value, d: &Value, meta: &mut Value, clone: bool)
             json!(id)
         };
     }
-    if proto == "vless" {
+    if proto == "vless" && tcp {
         client["flow"] = json!(if d["vision"].as_bool().unwrap_or(new) {
             "xtls-rprx-vision"
         } else {
@@ -230,8 +229,9 @@ pub(super) fn restore(v: &mut Value, old: &Value) -> Result<()> {
 pub(super) fn share(n: &Node, p: &Plan, c: &Value, host: &str, dst: u16) -> Result<String> {
     let v = &n.v;
     let st = &v["streamSettings"];
+    let http = transport::read(st)?;
     if n.disabled
-        || !matches!(s(&st["network"]), "" | "raw" | "tcp")
+        || !transport::compatible(http.network, s(&v["protocol"]), s(&st["security"]))
         || !matches!(s(&st["tcpSettings"]["header"]["type"]), "" | "none")
         || !matches!(s(&st["rawSettings"]["header"]["type"]), "" | "none")
     {
@@ -266,7 +266,7 @@ pub(super) fn share(n: &Node, p: &Plan, c: &Value, host: &str, dst: u16) -> Resu
         .find(|x| !x.is_empty())
         .ok_or(FORMAT)?;
     let data = json!({"v":"2","ps":n.title(p),"add":host,"port":dst.to_string(),
-        "id":c["id"],"aid":"0","scy":"auto","net":"tcp","type":"none","host":"","path":"",
+        "id":c["id"],"aid":"0","scy":"auto","net":http.network,"type":if http.mode.is_empty(){"none"}else{http.mode},"host":http.host,"path":http.path,
         "tls":"tls","sni":name,"fp":fingerprint(meta)?,
         "alpn":arr(&t["alpn"]).iter().map(s).collect::<Vec<_>>().join(",")});
     Ok(format!("vmess://{}", STANDARD.encode(data.to_string())))

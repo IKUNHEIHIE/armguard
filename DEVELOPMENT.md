@@ -4,6 +4,10 @@
 
 接手时先查看[开发路线图](ROADMAP.md)和[1.4.2 发布验证](backend-rust/TESTING.md#142-发布验证)。共享 443、证书续期和 GitHub 插件更新的隔离环境验证见 [1.3.0 记录](backend-rust/TESTING.md#130-发布验证)。低配 ARM64 真机的 24 小时观测由维护者独立进行，核对报告时查看 `complete`、`failures` 和 `process_changes`。
 
+## Xray 管理插件 1.5.1-alpha.1 传输选择（开发中）
+
+在 `backend-rust/src/xray/nodes/transport.rs` 统一处理传输字段、组合检查及分享参数，兼容 `network` 和 `method`。旧表单没有传输字段时继续使用 TCP。复杂 HTTP 选项交给高级 JSON，避免表单丢失配置。变更时同时核对 `shared.rs` 的 SNI 检查、所有设备的 flow 和客户端分享格式。见[传输方式验证](backend-rust/TESTING.md#传输方式验证)。
+
 ## Xray 管理插件 1.5.0 协议预设
 
 节点表单和请求字段在 `frontend/src/v1/xray/manager.ts`，配置、设备凭据和链接格式在 `backend-rust/src/xray/nodes/profiles.rs`。新建节点仅提交当前组合需要的字段。旧表单省略 protocol 时按 VLESS 处理，原始 JSON 仍可编辑。管理程序需兼容两类账号数组，读取 users 或原有的 clients、accounts。请同时验证[协议预设](backend-rust/TESTING.md#插件协议预设验证)和下方独立页面流程。

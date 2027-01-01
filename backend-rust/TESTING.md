@@ -1,3 +1,12 @@
+# 传输方式验证
+
+Xray 管理插件 1.5.1-alpha.1 开发版，宿主 MintPanel 1.4.2。Ubuntu 24.04 AMD64（WSL）独立网络、进程和挂载命名空间，Xray-core 26.12.31、Nginx 1.24.0 Stream。
+
+- 29 项 Rust 测试覆盖传输组合、旧字段、设备凭据、切换后的参数清理和分享链接。浏览器用例使用模拟接口验证切换、路径校验、已有 XHTTP 节点回显、手机宽度、插件更新与回退。
+- 临时程序调用插件构建入站、生成分享链接和 Nginx 分流配置。使用本地测试证书与回落站点，根据链接字段创建 Xray 客户端。VLESS 和 VMess 的 WebSocket + TLS、XHTTP + TLS，以及 VLESS + XHTTP + REALITY 均通过直连和共享 443 的 HTTP 请求验证。
+- 共享 443 时另测 VLESS + REALITY 的 stream-one、VLESS + TLS 的 stream-up、VMess + TLS 的 packet-up。共享入口与临时回落站点需使用不同端口或主机，避免目标指回入口。SOCKS5 用户名与密码的正反例通过。
+- 未测试 ARM、用户服务器、第三方客户端导入或公网在线升级。以上结果不代表所有内核和客户端版本均支持这些组合。
+
 # 插件协议预设验证
 
 ## Xray 管理插件 1.5.0 正式版

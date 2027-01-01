@@ -1,5 +1,11 @@
 # 版本记录
 
+## Xray 管理插件 1.5.1-alpha.1 · 传输方式（未发布）
+
+- VLESS 和 VMess 节点可在表单选择 TCP、XHTTP 或 WebSocket。选择 WebSocket 时自动使用 TLS 和 HTTP/1.1，选择 XHTTP 时默认使用自动模式。
+- 可修改路径、HTTP Host 和 XHTTP 模式。编辑、克隆、分享链接和二维码均使用节点实际传输参数。移除不兼容的 Vision，保留复杂入站的 JSON 编辑入口。
+- 详见[传输方式](backend-rust/GUIDE.md#选择传输方式)和[验证记录](backend-rust/TESTING.md#传输方式验证)。
+
 ## Xray 管理插件 1.5.0 · 节点协议预设
 
 [插件正式版与更新说明](https://github.com/IKUNHEIHIE/MintPanel/releases/tag/xray-v1.5.0)

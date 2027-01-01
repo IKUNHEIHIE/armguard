@@ -1,15 +1,15 @@
-## Xray 管理插件 1.5.0
+## Xray 管理插件 1.5.1-alpha.1
 
-在 [MintPanel 1.4.2](https://github.com/IKUNHEIHIE/MintPanel/releases/tag/v1.4.2) 或更高版本打开「应用商店 → Xray 管理 → 管理插件 → 检查插件更新」，确认更新至 1.5.0。任务完成后管理页面会自动刷新。无需升级面板或重启 Xray-core，已有节点保持原配置。
+本版需要 MintPanel 1.4.2 或更高版本加载独立管理页面。更新插件保留现有节点和 Xray-core。
 
-- 新建时选择 VLESS、VMess 或 SOCKS5。VLESS 默认启用 Vision，REALITY 可自动推荐回落域名。两种 TLS 组合均可匹配证书并按域名共享 443。
-- VMess + TLS 供旧客户端兼容使用。Xray-core 26.12.31 已提示 VMess 弃用。使用自签证书时，VMess 客户端需要单独信任对应公开证书。
-- SOCKS5 默认只监听本机，自动生成账号密码。请妥善保管链接和二维码。SOCKS5 本身不提供加密，请勿向不可信网络开放。
+- 在节点表单选择 TCP、XHTTP 或 WebSocket。VLESS + REALITY 支持 XHTTP。WebSocket 会自动选择 TLS，使用 HTTP/1.1。
+- XHTTP 默认使用自动模式。可修改传输路径、HTTP Host，在「高级参数」中修改模式。切换到 HTTP 传输会停用节点所有设备的 Vision，请重新导入链接。
+- Xray-core 26.12.31 已提示 WebSocket 和 VMess 弃用。部分客户端需要手动核对 VMess + XHTTP 参数。
 
-新建节点时若未能识别服务器地址，可展开「修改连接」手动填写。使用 IP 证书时需要独立端口。详见[节点创建指南](https://github.com/IKUNHEIHIE/MintPanel/blob/xray-v1.5.0/backend-rust/GUIDE.md#按协议创建节点)。
+预发布版本不会进入正式更新通道。
 
 ### 离线更新与回退
 
-下载对应架构的 `mintpanel-xray-v1.5.0-架构` 和同名 `.sha256`，核对来源和摘要，运行 `sudo mintpanel plugin xray update 文件路径 SHA256`。回退时改用此前可用的可信插件包与对应摘要。操作后在管理页点击「刷新」或重新进入。
+下载对应架构的 `mintpanel-xray-v1.5.1-alpha.1-架构` 和同名 `.sha256`，核对来源和摘要，运行 `sudo mintpanel plugin xray update 文件路径 SHA256`。回退时改用此前可用的可信插件包与对应摘要。操作后在管理页点击「刷新」或重新进入。
 
 ARM64、AMD64 提供原生构建，ARMv7 仅交叉构建。面板安装与升级见[项目首页](https://github.com/IKUNHEIHIE/MintPanel)。

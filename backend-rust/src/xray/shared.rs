@@ -51,11 +51,13 @@ pub(super) fn names(v: &Value, meta: &Value) -> Result<BTreeSet<String>> {
     let st = &v["streamSettings"];
     let invalid = (
         409,
-        "仅支持有明确域名 SNI 的 VLESS + REALITY 或 VLESS / VMess + TLS 节点共享 443",
+        "共享 443 需要受支持的 TLS 或 REALITY 组合和独立域名 SNI",
     );
-    if !(v["protocol"] == "vless" || v["protocol"] == "vmess" && st["security"] == "tls")
-        || !matches!(s(&st["network"]), "" | "tcp" | "raw")
-    {
+    if !nodes::transport::compatible(
+        nodes::transport::network(st),
+        s(&v["protocol"]),
+        s(&st["security"]),
+    ) {
         return Err(invalid);
     }
     let raw = match s(&st["security"]) {

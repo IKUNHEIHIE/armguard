@@ -81,7 +81,7 @@
         <section class="node-row" [attr.aria-label]="n.name">
          <div class="node-name row">
           <span class="badge" [class.reality]="n.security==='reality'" [class.tls]="n.security==='tls'"><xr-icon [name]="n.security==='tls'?'tls':n.security==='reality'?'reality':'nodes'"/></span>
-          <div><strong>{{n.name}}</strong><small>{{protocolName(n.protocol||'自定义')}}@if(n.security&&n.security!=='none'){ · {{n.security.toUpperCase()}}}@if(n.network&&n.network!=='raw'&&n.network!=='tcp'){ · {{n.network.toUpperCase()}}}</small></div>
+          <div><strong>{{n.name}}</strong><small>{{protocolName(n.protocol||'自定义')}}@if(n.security&&n.security!=='none'){ · {{n.security.toUpperCase()}}}@if(n.network&&n.network!=='raw'&&n.network!=='tcp'){ · {{networkName(n.network)}}}</small></div>
          </div>
          <div class="endpoint"><bdi>{{endpointText(n)}}</bdi>
           <small>@if(n.shared){共享 443 · 本机 {{n.port}}}@else{监听 {{n.port}}}@if(n.expiry){ · 证书到期 {{date(n.expiry,true)}}}</small>
@@ -231,13 +231,31 @@
          </button>
         </div>
        }
+       @if(draft.protocol!=='socks'){
+        <strong>传输方式</strong>
+        <div class="templates" role="group" aria-label="传输方式">
+         @for(t of networks;track t.id){
+          <button matButton="outlined" [attr.aria-pressed]="draft.network===t.id" (click)="setNetwork(t.id)">{{t.label}}</button>
+         }
+        </div>
+       }
        <div class="preset-summary">
         @if(draft.protocol==='socks'){
          <xr-icon name="device"/>账号密码认证 · TCP · 默认仅本机
         }@else{
-         <xr-icon name="check"/>{{draft.protocol==='vmess'?'TLS · AEAD · 自动加密':draft.vision?'Vision':'无流控'}} · TCP · <span class="fingerprint">{{draft.fingerprint}}</span> 指纹
+         <xr-icon name="check"/><span>{{draft.protocol==='vmess'?'TLS · AEAD':draft.security.toUpperCase()}} · {{networkName(draft.network)}}{{draft.vision?' · Vision':''}} · <span class="fingerprint">{{draft.fingerprint}}</span> 指纹</span>
         }
        </div>
+       @if(draft.network==='ws'){
+        <small>WebSocket 使用 TLS 和 HTTP/1.1，选择 REALITY 将切回 TCP。新版 Xray 已将 WebSocket 标为弃用。</small>
+       }
+       @if(draft.network!=='tcp'){
+        <div class="grid http-fields">
+         <label>传输路径<input [(ngModel)]="draft.path" maxlength="1024" placeholder="/" autocomplete="off"></label>
+         <label>HTTP Host<input [(ngModel)]="draft.httpHost" placeholder="可选，留空不校验 Host" autocomplete="off"></label>
+        </div>
+       }
+       @if(draft.protocol==='vmess'&&draft.network==='xhttp'){<small>部分客户端无法导入 VMess 的 XHTTP 参数，请核对传输方式、路径和模式。</small>}
        @if(draft.protocol==='vmess'){<small>适合需要 VMess 的旧客户端。新版 Xray 已将 VMess 标为弃用，建议新设备优先使用 VLESS。</small>}
       </section>
      }
@@ -347,6 +365,12 @@
        <div class="grid">
         @if(!sharing&&!localSocks){<label>监听地址<input [(ngModel)]="draft.listen"></label>}
         @if(draft.protocol!=='socks'){
+        @if(draft.network==='xhttp'){
+         <label>XHTTP 模式<select [(ngModel)]="draft.mode">
+          <option value="auto">自动（推荐）</option><option value="packet-up">packet-up</option>
+          <option value="stream-up">stream-up</option><option value="stream-one">stream-one</option>
+         </select></label>
+        }
         <label>客户端指纹<select [(ngModel)]="draft.fingerprint">
          <option value="chrome">Chrome</option><option value="firefox">Firefox</option><option value="safari">Safari</option><option value="edge">Edge</option>
         </select></label>
@@ -356,10 +380,10 @@
          <label>服务器名称 SNI<input [(ngModel)]="draft.sni"></label>
          <label>Short ID<input [(ngModel)]="draft.sid" placeholder="留空自动生成" [readOnly]="draft.clone"></label>
          @if(!creating){<mat-checkbox [(ngModel)]="draft.rotate">重置密钥，旧链接将失效</mat-checkbox>}
-        }@else{<label>ALPN<input [(ngModel)]="draft.alpn" placeholder="h2,http/1.1"></label>}
+        }@else if(draft.network!=='ws'){<label>ALPN<input [(ngModel)]="draft.alpn" placeholder="h2,http/1.1"></label>}
         }
        </div>
-       @if(draft.protocol==='vless'){<mat-checkbox [(ngModel)]="draft.vision">启用 Vision</mat-checkbox>}
+       @if(draft.protocol==='vless'&&draft.network==='tcp'){<mat-checkbox [(ngModel)]="draft.vision">启用 Vision</mat-checkbox>}
       }
 
       @if(!onlyRaw){<mat-checkbox [disabled]="busy()" [(ngModel)]="custom">直接编辑入站 JSON</mat-checkbox>}

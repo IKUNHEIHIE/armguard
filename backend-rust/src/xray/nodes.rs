@@ -1,5 +1,6 @@
 use super::*;
 mod profiles;
+pub(super) mod transport;
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD as B64, Engine};
 use profiles::{account_key, accounts, identity};
 use rand_core::{OsRng, RngCore};
@@ -109,8 +110,8 @@ pub(super) fn port(v: &Value) -> u16 {
 }
 fn tcp(v: &Value) -> bool {
     matches!(
-        s(&v["streamSettings"]["network"]),
-        "" | "raw" | "tcp" | "ws"
+        transport::network(&v["streamSettings"]),
+        "tcp" | "ws" | "xhttp"
     )
 }
 fn available(n: u16) -> bool {
@@ -213,7 +214,7 @@ pub fn summary(i: &Instance) -> Result<Vec<Value>> {
             Some(bound_to(&sockets, &pid, port(&v["port"])))
         };
         rows.push(json!({"bound":bound,"id":n.id(),"name":n.title(&i.plan),"file":n.file,"port":v["port"],"disabled":n.disabled,
- "security":v["streamSettings"]["security"],"protocol":v["protocol"],"network":v["streamSettings"]["network"],
+ "security":v["streamSettings"]["security"],"protocol":v["protocol"],"network":transport::network(&v["streamSettings"]),
  "host":meta["host"],"publicPort":meta["publicPort"],"shared":meta["shared"]==true,"portMode":meta["portMode"],"devices":clients,"cert":meta["cert"],"expiry":certs::expiry(v)}));
     }
     Ok(rows)
@@ -301,13 +302,16 @@ fn link(n: &Node, p: &Plan, d: &Value) -> Result<String> {
     {
         return Err(FORMAT);
     }
+    let http = transport::read(st)?;
+    if !transport::compatible(http.network, "vless", sec)
+        || (http.network != "tcp" && !s(&c["flow"]).is_empty())
+    {
+        return Err(FORMAT);
+    }
     let mut args = vec![
         ("encryption", "none".into()),
         ("security", sec.to_owned()),
-        (
-            "type",
-            if st["network"] == "ws" { "ws" } else { "tcp" }.into(),
-        ),
+        ("type", http.network.into()),
     ];
     if !s(&c["flow"]).is_empty() {
         args.push(("flow", s(&c["flow"]).into()))
@@ -352,18 +356,14 @@ fn link(n: &Node, p: &Plan, d: &Value) -> Result<String> {
         }
         _ => return Err(FORMAT),
     }
-    if st["network"] == "ws" {
-        let w = &st["wsSettings"];
-        args.push(("path", s(&w["path"]).into()));
-        args.push((
-            "host",
-            if s(&w["host"]).is_empty() {
-                s(&w["headers"]["Host"])
-            } else {
-                s(&w["host"])
-            }
-            .into(),
-        ));
+    if http.network != "tcp" {
+        args.push(("path", http.path.into()));
+        if !http.host.is_empty() {
+            args.push(("host", http.host.into()));
+        }
+        if http.network == "xhttp" {
+            args.push(("mode", http.mode.into()));
+        }
     }
     let query = args
         .iter()
@@ -400,7 +400,8 @@ pub fn read(i: &Instance, action: &str, d: &Value) -> Result<Value> {
     {
         return Err((409, "包含内嵌私钥的配置请在宿主机管理"));
     }
-    Ok(json!({"inbound":inbound,"meta":n.info(&i.plan)}))
+    let transport = transport::read(&inbound["streamSettings"]).ok();
+    Ok(json!({"inbound":inbound,"meta":n.info(&i.plan),"transport":transport}))
 }
 
 fn random_sid() -> String {
@@ -587,8 +588,14 @@ fn build(i: &Instance, d: &Value, n: &mut Node, meta: &mut Value, clone: bool) -
                 } else if st["tlsSettings"]["certificates"][0].is_null() {
                     return Err((400, "请选择匹配证书，或先申请、导入、生成自签证书"));
                 }
-                if d["alpn"].is_array() {
+                if transport::network(st) == "ws" {
+                    st["tlsSettings"]["alpn"] = json!(["http/1.1"]);
+                } else if d["alpn"].is_array() {
                     st["tlsSettings"]["alpn"] = d["alpn"].clone();
+                } else if transport::network(st) == "xhttp"
+                    && transport::network(&old["streamSettings"]) != "xhttp"
+                {
+                    st["tlsSettings"]["alpn"] = json!(["h2", "http/1.1"]);
                 }
             }
             _ => return Err(INVALID),
@@ -636,7 +643,7 @@ fn device(n: &mut Node, d: &Value, meta: &mut Value) -> Result<()> {
             } else {
                 json!({"id":id})
             };
-            if vless {
+            if vless && !s(&first["flow"]).is_empty() {
                 account["flow"] = json!(s(&first["flow"]));
             }
             clients.push(account);
@@ -679,7 +686,10 @@ fn share(p: &Plan, n: &mut Node, meta: &mut Value, prev: Option<u16>) -> Result<
     if prev.is_none()
         && (st["sockopt"]["acceptProxyProtocol"] == true
             || st["tcpSettings"]["acceptProxyProtocol"] == true
-            || st["rawSettings"]["acceptProxyProtocol"] == true)
+            || st["rawSettings"]["acceptProxyProtocol"] == true
+            || st["wsSettings"]["acceptProxyProtocol"] == true
+            || st["xhttpSettings"]["acceptProxyProtocol"] == true
+            || st["splithttpSettings"]["acceptProxyProtocol"] == true)
     {
         return Err((409, "节点已有 PROXY 协议设置，请保留独立端口"));
     }
