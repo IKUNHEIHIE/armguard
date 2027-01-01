@@ -1,5 +1,13 @@
 # 插件协议预设验证
 
+## Xray 管理插件 1.5.0 正式版
+
+[正式构建](https://github.com/IKUNHEIHIE/MintPanel/actions/runs/53122179744) · [插件下载](https://github.com/IKUNHEIHIE/MintPanel/releases/tag/xray-v1.5.0)
+
+- 标签 `xray-v1.5.0` 对应提交 `b14678f`。AMD64 和 ARM64 原生构建各通过 26 项测试，验证了从 1.4.1 升级到正式包、拒绝错误校验值、比对内嵌页面和回退。ARMv7 仅交叉构建与静态核对。
+- 按面板的筛选规则匿名查询 GitHub 公开发布列表，命中 `xray-v1.5.0`。从公开地址下载三种架构的文件和对应的 SHA-256，逐项比对文件名、摘要、大小和 ELF 架构。面板 Latest 仍指向 `v1.4.2`。
+- 上述检查未在用户服务器上运行，尚未验证从用户的面板实际点击「检查插件更新」到完成安装的全过程。
+
 ## Xray 管理插件 1.5.0 发布前
 
 [GitHub 独立构建](https://github.com/IKUNHEIHIE/MintPanel/actions/runs/53121718041)使用候选提交 `703da9d`。Ubuntu 24.04 AMD64、ARM64 原生构建均通过 26 项 Rust 测试。临时主机安装 1.4.1 后验证错误摘要被拒绝，随后升级至 1.5.0-alpha.1、比对内嵌页面，再回退至 1.4.1。ARMv7 仅交叉编译并核对架构、内嵌摘要和文件校验值。正式标签仅更新插件版本和文档。
