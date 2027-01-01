@@ -4,7 +4,7 @@
 
 MintPanel 为个人开发者和自托管用户设计。Rust 后端内嵌 Angular Material 界面，装好就能管理文件、查看监控、打开终端。需要建站或运行应用时，再按需安装 Nginx、数据库和 Docker。
 
-**[v1.4.1 正式版](https://github.com/IKUNHEIHIE/MintPanel/releases/tag/v1.4.1)**　ArmGuard 已更名为 MintPanel。已安装 1.x 的用户可直接[一键升级](#一键升级)，无需重装。
+**[v1.4.2 正式版](https://github.com/IKUNHEIHIE/MintPanel/releases/tag/v1.4.2)**　Xray 管理页面可随插件独立更新。已有 ArmGuard 或 MintPanel 1.x 的用户可直接[一键升级](#一键升级)。
 
 ## 一键安装
 
@@ -15,8 +15,8 @@ MintPanel 为个人开发者和自托管用户设计。Rust 后端内嵌 Angular
   d=$(mktemp -d) && f="$d/setup.sh" &&
   trap 'rm -f "$f"; rmdir "$d"' EXIT &&
   curl -qfsSL --proto '=https' --proto-redir '=https' --max-time 90 \
-    'https://github.com/IKUNHEIHIE/MintPanel/releases/download/v1.4.1/armguard-v1.4.1-setup.sh' -o "$f" &&
-  echo "2adb811785f5796e4f4d2ba14241419febe6ceb7d23a2279c1b30351cb705b42  $f" | sha256sum -c - &&
+    'https://github.com/IKUNHEIHIE/MintPanel/releases/download/v1.4.2/armguard-v1.4.2-setup.sh' -o "$f" &&
+  echo "c1a5a36c825550f04783d37073059a644231d32d2cfe0abfec85562b88aa3ea7  $f" | sha256sum -c - &&
   bash "$f" install
 )
 ```
@@ -25,14 +25,16 @@ MintPanel 为个人开发者和自托管用户设计。Rust 后端内嵌 Angular
 
 ## 一键升级
 
-适用于 **ArmGuard 1.x 和 MintPanel 1.x**。先备份面板和业务数据，再在服务器终端执行下方命令。预检通过后才会升级，期间面板会短暂重启。
+**使用 MintPanel v1.4.1**　先备份面板和业务数据，在「设置 → 版本更新 → 检查更新」选择「在线升级」，完成后重新加载面板。
+
+**在终端升级 ArmGuard 1.x 或 MintPanel 1.x**　先备份，再将下方代码块复制到服务器的 Bash 终端。预检通过后才会升级，期间面板会短暂重启。
 
 **ArmGuard 1.3.0 用户**请用下方命令完成首次升级，旧面板的在线检查无法识别新仓库地址。0.x 用户请保留原环境并单独迁移。
 
 ```bash
 (
-  url='https://github.com/IKUNHEIHIE/MintPanel/releases/download/v1.4.1/armguard-v1.4.1-linux.tar.gz' &&
-  sha='3714d5885770a59b47ada44a243a0332f9c49e2dc3ea25aae6ac509cb1c7acfd' &&
+  url='https://github.com/IKUNHEIHIE/MintPanel/releases/download/v1.4.2/armguard-v1.4.2-linux.tar.gz' &&
+  sha='57de8b4064bf4d1bc6a07dddc8c6b7f053b47f51934b9b6d14a58c75fe13bafd' &&
   sudo armguard check-update "$url" "$sha" &&
   sudo armguard update "$url" "$sha"
 )
@@ -40,7 +42,7 @@ MintPanel 为个人开发者和自托管用户设计。Rust 后端内嵌 Angular
 
 升级保留账号、访问方式、证书和数据目录。执行 `mintpanel --version` 确认版本，再运行 `sudo mintpanel doctor` 检查服务。原有 `armguard`、`ag` 命令和安装包文件名前缀继续保留。[升级与回退指南](backend-rust/GUIDE.md#升级与回退)
 
-**Xray 管理插件**　面板 1.4.1 内置离线插件 1.4.0。要使用 REALITY 智能目标推荐，请在「应用商店 → Xray 管理 → 管理插件 → 检查插件更新」安装[插件 1.4.1](https://github.com/IKUNHEIHIE/MintPanel/releases/tag/xray-v1.4.1)。以后可单独更新管理插件，保留面板、Xray-core 和现有节点。
+**Xray 管理插件**　新装面板自带[插件 v1.4.2](https://github.com/IKUNHEIHIE/MintPanel/releases/tag/xray-v1.4.2) 离线包。升级面板会保留已安装的插件。若仍是旧版，请打开「应用商店 → Xray 管理 → 管理插件 → 检查插件更新」。更新后页面自动刷新，保留 Xray-core 和节点配置。
 
 **常用命令**　`sudo mintpanel` 打开管理菜单，`sudo mintpanel info` 查看入口，`sudo mintpanel reset-password` 重置管理员密码。
 

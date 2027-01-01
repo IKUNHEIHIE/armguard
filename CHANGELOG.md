@@ -2,6 +2,8 @@
 
 ## 1.4.2 · Xray 管理页面独立加载
 
+[面板安装与升级](https://github.com/IKUNHEIHIE/MintPanel/releases/tag/v1.4.2) · [管理插件](https://github.com/IKUNHEIHIE/MintPanel/releases/tag/xray-v1.4.2) · [发布验证](backend-rust/TESTING.md#142-发布验证)
+
 - 首次升级面板后，后续兼容的 Xray 页面改动随管理插件独立更新。原有商店入口和任务中心不变，更新完成后自动重新加载管理页。
 - 独立构建的界面和管理程序共用一个插件文件，支持离线安装和版本回退。打开插件时才请求页面，复用同一摘要的模块，无新增常驻服务或轮询。
 - 旧插件自动使用面板离线副本中的兼容页面。校验失败或页面协议不兼容时显示提示并尝试回退。详见[用户手册](backend-rust/GUIDE.md#xray-管理)。

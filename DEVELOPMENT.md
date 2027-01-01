@@ -1,8 +1,8 @@
 # MintPanel 开发接手指南
 
-当前正式版为 [MintPanel 1.4.1](https://github.com/IKUNHEIHIE/MintPanel/releases/tag/v1.4.1) 和 [Xray 管理插件 1.4.1](https://github.com/IKUNHEIHIE/MintPanel/releases/tag/xray-v1.4.1)。稳定版、预发布版和源码有不同的安装行为，按目标标签阅读对应手册。[维护约定](AGENTS.md) · [变更记录](CHANGELOG.md) · [审查记录](docs/REVIEW-1.2.md) · [实测数据](backend-rust/TESTING.md)
+当前正式版为 [MintPanel 1.4.2](https://github.com/IKUNHEIHIE/MintPanel/releases/tag/v1.4.2) 和 [Xray 管理插件 1.4.2](https://github.com/IKUNHEIHIE/MintPanel/releases/tag/xray-v1.4.2)。稳定版、预发布版和源码有不同的安装行为，按目标标签阅读对应手册。[维护约定](AGENTS.md) · [变更记录](CHANGELOG.md) · [审查记录](docs/REVIEW-1.2.md) · [实测数据](backend-rust/TESTING.md)
 
-接手时先查看[开发路线图](ROADMAP.md)和[1.4.1 发布验证](backend-rust/TESTING.md#141-发布验证)。共享 443、证书续期和 GitHub 插件更新的隔离环境验证见 [1.3.0 记录](backend-rust/TESTING.md#130-发布验证)。低配 ARM64 真机的 24 小时观测由维护者独立进行，核对报告时查看 `complete`、`failures` 和 `process_changes`。
+接手时先查看[开发路线图](ROADMAP.md)和[1.4.2 发布验证](backend-rust/TESTING.md#142-发布验证)。共享 443、证书续期和 GitHub 插件更新的隔离环境验证见 [1.3.0 记录](backend-rust/TESTING.md#130-发布验证)。低配 ARM64 真机的 24 小时观测由维护者独立进行，核对报告时查看 `complete`、`failures` 和 `process_changes`。
 
 ## 1.4.2 插件页面协议 1
 
@@ -138,6 +138,7 @@ cargo build --manifest-path backend-rust/Cargo.toml --release --locked
 
 1. 同步 `backend-rust/Cargo.toml`、`Cargo.lock`、根目录与 `frontend/` 下的 `package.json` 和 `package-lock.json`，包含锁文件根包。更新 CHANGELOG、用户手册、测试记录及 `deploy/release-notes.sh`。
 2. [.github/workflows/linux.yml](.github/workflows/linux.yml) 中普通主线推送运行一致性检查。命中路径的 PR 还会构建 Linux 包并验证 ARM64 和 AMD64。手动运行完整工作流还会检查从 1.0.0、1.3.0、1.4.0 和 1.4.1 的迁移，不发布。
+   - GitHub 临时主机可能允许所有用户写入 /opt。工作流先确认该目录归 root 所有且没有安装面板，然后只在这些临时主机收紧目录写权限。管理程序继续逐级检查插件所在目录。排查插件未就绪时可用 `sudo namei -l /opt/armguard-v1/plugins/armguard-xray` 检查路径，勿在用户主机盲目修改共享目录。
 3. 发布前检查三架构包、回退与重试、安装命令及清单。经确认后推送与版本完全一致的 `v1.*` 标签才会创建 Release。带 alpha、beta、rc 后缀的标签会标记为预发布，不替换稳定版。禁止覆盖现有标签与发布资产。
 4. 正式发布后，下载 Release 的安装器、Linux 包和校验文件，核对发布资产摘要及包内清单。标签工作流会重新打包，不能直接沿用候选安装器的校验值。确认程序与实测版本一致后，再同步首页安装链接、安装器 SHA-256、升级链接和 Linux 压缩包 SHA-256。首页的安装和升级命令分别使用安装器和压缩包的摘要。
 
