@@ -1,6 +1,10 @@
 # MintPanel 开发路线图
 
-当前稳定版为 **[MintPanel v1.4.2](https://github.com/IKUNHEIHIE/MintPanel/releases/tag/v1.4.2)**，独立插件为 **[Xray 管理插件 v1.4.2](https://github.com/IKUNHEIHIE/MintPanel/releases/tag/xray-v1.4.2)**。低配 ARM64 真机的 24 小时观测由维护者独立进行。已发布的变化见[变更记录](CHANGELOG.md)。
+当前稳定版为 **[MintPanel v1.4.2](https://github.com/IKUNHEIHIE/MintPanel/releases/tag/v1.4.2)**，独立插件为 **[Xray 管理插件 v1.5.0](https://github.com/IKUNHEIHIE/MintPanel/releases/tag/xray-v1.5.0)**。低配 ARM64 真机的 24 小时观测由维护者独立进行。已发布的变化见[变更记录](CHANGELOG.md)。
+
+## Xray 管理插件 v1.5.0 · 节点协议预设
+
+- 支持 VLESS + REALITY、VLESS + TLS、VMess + TLS 和 SOCKS5。MintPanel v1.4.2 可独立更新管理插件，详见[节点创建指南](backend-rust/GUIDE.md#按协议创建节点)。
 
 ## v1.4.2 · 插件页面独立加载
 

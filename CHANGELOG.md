@@ -1,10 +1,12 @@
 # 版本记录
 
-## Xray 管理插件 1.5.0-alpha.1 · 节点协议预设（未发布）
+## Xray 管理插件 1.5.0 · 节点协议预设
+
+[插件正式版与更新说明](https://github.com/IKUNHEIHIE/MintPanel/releases/tag/xray-v1.5.0)
 
 - 新建节点先选 VLESS、VMess 或 SOCKS5，再显示可用的安全方式。默认使用 VLESS + REALITY，自动生成凭据并联动回落域名和 SNI。高级参数可覆盖默认值。
 - VLESS 和 VMess 的 TLS 节点均可匹配已有证书、使用独立端口或按域名共享 443。VMess 仅提供 TLS 预设。SOCKS5 默认使用本机独立端口和随机账号密码。
-- 支持按协议生成链接和二维码，克隆时更换凭据。无需升级 MintPanel 1.4.2。详见[用户手册](backend-rust/GUIDE.md#按协议创建节点)和[本地验证](backend-rust/TESTING.md#插件协议预设验证)。
+- 支持按协议生成链接和二维码，克隆时更换凭据。无需升级 MintPanel 1.4.2。详见[用户手册](backend-rust/GUIDE.md#按协议创建节点)和[验证记录](backend-rust/TESTING.md#插件协议预设验证)。
 
 ## 1.4.2 · Xray 管理页面独立加载
 
