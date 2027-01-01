@@ -1,15 +1,11 @@
 use super::*;
-use std::net::{IpAddr, SocketAddr, TcpListener};
+use std::net::{IpAddr, TcpListener};
 const LIVE: &str = "/etc/letsencrypt/live";
 const CERT: Failure = (
     422,
     "证书无效、已过期、域名未匹配或私钥不一致，请检查完整 PEM 证书链",
 );
-const TARGET: Failure = (
-    422,
-    "没有合适的 HTTPS 目标，请添加可用且允许使用的域名。需支持 TLS 1.3、H2 和有效证书",
-);
-fn public(ip: IpAddr) -> bool {
+pub(super) fn public(ip: IpAddr) -> bool {
     match ip {
         IpAddr::V4(a) => {
             let [x, y, z, _] = a.octets();
@@ -45,153 +41,6 @@ pub fn public_address() -> Option<String> {
 fn site(domain: &str) -> bool {
     domain_valid(domain) && crate::load(domain).is_ok_and(|st| st.enabled)
 }
-fn resolve(domain: &str, port: u16, listen: u16) -> Result<SocketAddr> {
-    if !domain_valid(domain) || port == 0 {
-        return Err(TARGET);
-    }
-    if port == 443
-        && site(domain)
-        && crate::issued(domain)
-        && listen != 443
-        && output("/usr/bin/ss", &["-H", "-lntp", "sport", "=", "443"])
-            .lines()
-            .any(|row| row.contains("\"nginx\""))
-    {
-        return Ok(SocketAddr::from(([127, 0, 0, 1], 443)));
-    }
-    let hosts = output("/usr/bin/getent", &["ahosts", domain]);
-    let ips: Vec<IpAddr> = hosts
-        .lines()
-        .filter_map(|l| l.split_whitespace().next()?.parse().ok())
-        .collect();
-    let local = output("/usr/sbin/ip", &["-o", "addr", "show"]);
-    if ips.is_empty()
-        || ips
-            .iter()
-            .any(|a| !public(*a) || local.contains(&format!("{a}/")))
-    {
-        return Err(TARGET);
-    }
-    Ok(SocketAddr::new(ips[0], port))
-}
-pub fn check_target(domain: &str, port: u16, listen: u16) -> Result<()> {
-    resolve(domain, port, listen).map(|_| ())
-}
-fn measure(name: &str, port: u16, listen: u16) -> Result<u128> {
-    if port != 443 {
-        return Err(TARGET);
-    }
-    let addr = resolve(name, port, listen)?;
-    let start = std::time::Instant::now();
-    for _ in 0..2 {
-        let tls = command(
-            "/usr/bin/openssl",
-            &[
-                "s_client",
-                "-connect",
-                &addr.to_string(),
-                "-servername",
-                name,
-                "-tls1_3",
-                "-verify_hostname",
-                name,
-                "-verify_return_error",
-                "-alpn",
-                "h2",
-            ],
-            &[],
-            "4",
-        )
-        .map_err(|_| TARGET)?;
-        if !String::from_utf8_lossy(&tls).contains("ALPN protocol: h2") {
-            return Err(TARGET);
-        }
-    }
-    let ms = start.elapsed().as_millis() / 2;
-    let ip = if addr.is_ipv6() {
-        format!("[{}]", addr.ip())
-    } else {
-        addr.ip().to_string()
-    };
-    let code = output(
-        "/usr/bin/curl",
-        &[
-            "-q",
-            "--noproxy",
-            "*",
-            "--resolve",
-            &format!("{name}:443:{ip}"),
-            "-sSI",
-            "-o",
-            "/dev/null",
-            "-w",
-            "%{http_code}",
-            &format!("https://{name}/"),
-        ],
-    );
-    if !code.starts_with('2') && !code.starts_with('4') {
-        return Err(TARGET);
-    }
-    Ok(ms)
-}
-pub fn probe(d: &Value, instance: &Instance) -> Result<Value> {
-    let mut names: Vec<String> = arr(&d["names"])
-        .iter()
-        .filter(|n| domain_valid(s(n)))
-        .take(4)
-        .map(|n| s(n).into())
-        .collect();
-    let saved = Path::new(ROOT).join("candidates");
-    if d["remember"] == true && names.len() != arr(&d["names"]).len() {
-        return Err((400, "请填写最多四个有效域名，每行一个，不包含协议或端口"));
-    }
-    if d["remember"] == true {
-        store(&saved, &names)?
-    } else if names.is_empty() {
-        names = fs::read(&saved)
-            .ok()
-            .and_then(|b| serde_json::from_slice(&b).ok())
-            .unwrap_or_default();
-    }
-    let inputs = names.clone();
-    if let Ok(files) = fs::read_dir(crate::DIR) {
-        for f in files.flatten() {
-            if let Some(name) = f.path().file_stem().and_then(|v| v.to_str()) {
-                if names.len() < 4
-                    && site(name)
-                    && crate::issued(name)
-                    && !names.iter().any(|x| x == name)
-                {
-                    names.push(name.into())
-                }
-            }
-        }
-    }
-    // Existing REALITY targets from this managed instance can be reused.
-    for node in nodes::all(&instance.plan) {
-        if names.len() >= 4 {
-            break;
-        }
-        let r = &node.v["streamSettings"]["realitySettings"];
-        let addr = s(&r["target"]);
-        let value = if addr.is_empty() { s(&r["dest"]) } else { addr };
-        if let Some(host) = value.strip_suffix(":443").filter(|h| domain_valid(h)) {
-            if !names.iter().any(|v| v == host) {
-                names.push(host.to_owned());
-            }
-        }
-    }
-    let listen = d["port"].as_u64().unwrap_or(443) as u16;
-    let mut results = Vec::new();
-    for name in names {
-        if let Ok(ms) = measure(&name, 443, listen) {
-            results.push(json!({"name":name,"ms":ms}))
-        }
-    }
-    results.sort_by_key(|x| x["ms"].as_u64());
-    Ok(json!({"results":results,"names":inputs}))
-}
-
 fn valid_name(name: &str) -> bool {
     domain_valid(name) || name.parse::<IpAddr>().is_ok()
 }

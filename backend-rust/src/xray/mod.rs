@@ -18,6 +18,7 @@ mod nodes;
 mod releases;
 mod service;
 pub(crate) mod shared;
+mod targets;
 use service::*;
 use super::ROOT;
 const UNIT: &str = "armguard-xray.service";
@@ -231,7 +232,7 @@ fn dispatch(r: Admin) -> Result<Value> {
     }
     match action {
         "share443" => inst.commit(nodes::migrate(&inst)?, false),
-        "probe" => certs::probe(&data, &inst),
+        "probe" => targets::probe(&data, &inst),
         "logs" => logs(&inst),
         "certbot" | "certs" | "issue" | "self" | "import" | "sync" => {
             certs::handle(&inst, action, &data)

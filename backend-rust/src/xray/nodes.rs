@@ -504,8 +504,12 @@ fn build(i: &Instance, d: &Value, n: &mut Node, meta: &mut Value, clone: bool) -
                 }
                 let previous = &old["streamSettings"]["realitySettings"];
                 let target = format!("{dest}:{target_port}");
-                if previous["target"] != target && previous["dest"] != target {
-                    certs::check_target(dest, target_port, port(&d["port"]))?;
+                let old_port = if meta["shared"] == true { 443 } else { port(&old["port"]) };
+                let new_port = if d["portMode"] == "shared" { 443 } else { port(&d["port"]) };
+                if clone || old_port != new_port
+                    || (previous["target"] != target && previous["dest"] != target)
+                {
+                    targets::check_target(i, dest, target_port, new_port)?;
                 }
                 st.as_object_mut().ok_or(INVALID)?.remove("tlsSettings");
                 let r = &mut st["realitySettings"];
