@@ -1,5 +1,5 @@
 :host{display:block;min-width:0;container-type:inline-size}
-.xr-page,.editor,.store-tile{color:var(--fg);overflow-wrap:anywhere}
+.xr-page,.editor{color:var(--fg);overflow-wrap:anywhere}
 h1,h2,p,label{margin:0}
 h1{font-size:clamp(22px,2.15vw,30px)}
 h2{font-size:17px}
@@ -9,7 +9,7 @@ p{margin:8px 0}
 a{color:var(--accent)}
 .row,.page-head,.context,.tabs,.node-bar,.search-group,.search,.node-name,.footnote,.setting,.paging,.device,footer{display:flex;align-items:center;gap:12px}
 .row,.page-head,.context,.node-bar,.setting,.paging,.device,footer{flex-wrap:wrap}
-.row>*,.node-row>*,.setting>*,.templates>*,.page-head>*,.store-tile>*,.pair>*{min-width:0}
+.row>*,.node-row>*,.setting>*,.templates>*,.page-head>*,.pair>*{min-width:0}
 xr-icon{font-size:19px}
 button xr-icon{margin-right:7px}
 button[matButton]{white-space:nowrap}
@@ -17,11 +17,8 @@ button.square[matButton]{min-width:38px;width:38px;min-height:38px;padding:0;col
 button.square xr-icon{margin:0}
 button.square:disabled{opacity:.45}
 button.square:hover:not(:disabled){color:var(--accent)}
-.mark,.badge{width:44px;height:44px;display:grid;place-items:center;border-radius:15px;flex:none;background:var(--soft);color:var(--accent)}
-.mark{background:linear-gradient(135deg,#1769dd,#6354cc);color:white;font-weight:750;font-size:23px}
+.badge{width:44px;height:44px;display:grid;place-items:center;border-radius:15px;flex:none;background:var(--soft);color:var(--accent)}
 .badge xr-icon{font-size:22px}
-.store-tile{flex-direction:row;align-items:center;flex-wrap:wrap;gap:16px;margin:12px 0;padding:20px}
-.store-tile p{flex:1 1 210px}
 .page-head,.setting,.paging,.device{justify-content:space-between}
 .page-head{gap:8px;margin-bottom:8px}
 .heading{gap:14px}

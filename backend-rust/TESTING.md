@@ -1,3 +1,10 @@
+# 1.4.2-alpha.1 独立插件页面开发验证
+
+- 面板和 Xray 管理插件均为 1.4.2-alpha.1，未发布。Angular 生产构建通过，管理页面单独构建，gzip 后 167,322 字节，封装成 Base64 后约 218 KiB。面板日常页面不请求该资源。
+- Chrome 加载生产构建并使用模拟接口，验证未安装时需确认、旧插件兼容、任务完成后加载不同页面代码、相同摘要复用、错误摘要退回兼容页面、返回商店和手机编辑器。测试读取 Rust 提供的本机内容安全策略。
+- Ubuntu 24.04 AMD64（WSL）使用 Rust 1.85.1，管理服务和 Xray 插件 64 项测试通过。独立网络与临时文件系统内启动本地面板，通过真实 HTTP、临时 Unix 套接字和管理程序验证授权、摘要、1.4.0 插件升级与回退、卸载及离线重装。服务列表由测试替身提供。
+- 未覆盖 ARM64、ARMv7、真实 systemd 环境、GitHub Actions 运行及公网部署，未操作真实节点。安装流程的后续验证包含 tests/plugin-page.py。
+
 # 1.4.1 发布验证
 
 [面板发布前验证](https://github.com/IKUNHEIHIE/MintPanel/actions/runs/53106633419) · [面板正式构建](https://github.com/IKUNHEIHIE/MintPanel/actions/runs/53107582695) · [插件发布前验证](https://github.com/IKUNHEIHIE/MintPanel/actions/runs/53108144772) · [插件正式构建](https://github.com/IKUNHEIHIE/MintPanel/actions/runs/53108793103)

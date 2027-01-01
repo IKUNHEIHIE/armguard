@@ -1,9 +1,9 @@
-import {JobFeed} from '../job-feed'
+import type {PluginHost,PluginStatus} from '../plugin-api'
+import QRCode from 'qrcode'
 import {PluginMenu} from './plugin-menu'
-import {Component, Input, Output, EventEmitter, OnInit, inject, signal} from '@angular/core'
+import {Component, Input, OnInit, inject, signal} from '@angular/core'
 import {FormsModule} from '@angular/forms'
 import {MatButtonModule} from '@angular/material/button'
-import {MatCardModule} from '@angular/material/card'
 import {MatFormFieldModule} from '@angular/material/form-field'
 import {MatMenuModule} from '@angular/material/menu'
 import {MatCheckboxModule} from '@angular/material/checkbox'
@@ -13,7 +13,7 @@ import {Dialogs,PanelDialog,DialogIcon} from '../dialogs'
 import {XrayIcon} from './icon'
 
 interface Service {reason?:string;unit:string;active:boolean;managed:boolean;supported:boolean;version:string;count:number;shared?:boolean}
-interface Inventory {plugin_version?:string;enabled:boolean;instances:Service[];arch:string;external:boolean;more:boolean}
+interface Inventory extends PluginStatus {instances:Service[];arch:string;external:boolean;more:boolean}
 interface Row {bound:boolean|null;id:string;name:string;port:number;publicPort?:number;host?:string;network:string;security:string;protocol:string;disabled:boolean;devices:string[];cert?:string;expiry?:string;shared?:boolean;portMode?:string}
 interface Instance extends Service {
   address?:string;checked:boolean;sharedReady?:boolean;
@@ -30,7 +30,6 @@ interface Probe {
 }
 interface Event {time:number;message:string;level:string}
 type Payload=Record<string,unknown>
-type Api=<T>(url:string,method?:string,body?:unknown)=>Promise<T>
 function empty(){
  return {id:'',name:'',host:'',portMode:'auto',port:443 as number|null,publicPort:null as number|null,security:'reality',sni:'',
   listen:'0.0.0.0',dest:'',destPort:443,vision:true,uuid:'',sid:'',rotate:false,clone:false,cert:'',alpn:''}
@@ -38,16 +37,13 @@ function empty(){
 
 @Component({
  selector:'ag-xray',standalone:true,templateUrl:'./manager.html',styleUrl:'./manager.scss',
- imports:[PluginMenu,FormsModule,MatCardModule,MatButtonModule,MatMenuModule,MatCheckboxModule,MatSelectModule,MatFormFieldModule,PanelDialog,Feedback,DialogIcon,XrayIcon]
+ imports:[PluginMenu,FormsModule,MatButtonModule,MatMenuModule,MatCheckboxModule,MatSelectModule,MatFormFieldModule,PanelDialog,Feedback,DialogIcon,XrayIcon]
 })
 export class XrayManager implements OnInit {
- @Input({required:true}) feed!:JobFeed
- @Input({required:true}) api!:Api
- @Output() expanded=new EventEmitter<boolean>()
+ @Input({required:true}) host!:PluginHost
  private dialogs=inject(Dialogs)
  inventory=signal<Inventory|null>(null)
  current=signal<Instance|null>(null)
- open=signal(false)
  busy=signal(false)
  error=signal('')
  notice=signal('')
@@ -118,25 +114,32 @@ export class XrayManager implements OnInit {
  address=''
  client=0
  ngOnInit(){
+  this.inventory.set(this.host.status as Inventory)
   void this.task(async()=>{
-   await this.scan()
-   if(this.inventory()?.enabled)await this.show()
+   await this.focus()
+   this.notice.set(this.host.notice)
   })
  }
  private call<T>(name:string,data:Payload={},i:Instance|null=this.current()){
-  return this.api<T>('/admin','POST',{op:'xray',name,target:i?.unit??'',revision:i?.revision,content:JSON.stringify(data)})
+  return this.host.request<T>({name,target:i?.unit??'',revision:i?.revision,content:JSON.stringify(data)})
  }
  async task(work:()=>Promise<void>){
   if(this.busy())return
   this.busy.set(true);this.error.set('');this.notice.set('')
   try{await work()}catch(e){this.error.set((e as Error).message)}finally{this.busy.set(false)}
  }
- private async scan(enable=false){
-  this.inventory.set(await this.call<Inventory>(enable?'enable':'status',{},null))
+ private async scan(){
+  const next=await this.call<Inventory>('status',{},null)
+  if(!next.enabled){this.host.close();return}
+  if(next.plugin_version!==this.host.status.plugin_version||next.plugin_ui?.sha256!==this.host.status.plugin_ui?.sha256){
+   this.host.updated('管理插件已切换，页面已刷新')
+   return
+  }
+  this.inventory.set(next)
+  return true
  }
  refresh(){return this.task(async()=>{
-  await this.scan()
-  if(this.open())await this.focus(this.current()?.unit,true)
+  if(await this.scan())await this.focus(this.current()?.unit,true)
  })}
  private async focus(unit?:string,refresh=false){
   const list=this.inventory()?.instances??[]
@@ -147,7 +150,7 @@ export class XrayManager implements OnInit {
     this.versions=[];this.releaseLoaded=false;this.preview=false
   }
   if(pick?.supported){
-    const i=await this.api<Instance>('/admin','POST',{op:'xray',name:'inspect',target:pick.unit})
+    const i=await this.host.request<Instance>({name:'inspect',target:pick.unit})
     this.current.set(i)
     if(!i.managed)this.tab=0
   }else if(!list.length&&!this.inventory()?.external){
@@ -158,28 +161,6 @@ export class XrayManager implements OnInit {
  get canRemovePlugin(){
   const inv=this.inventory()
   return !!inv&&!inv.more&&!inv.instances.some(i=>i.managed||i.shared)
- }
- pluginChanged(version:string){
-  if(!version){
-   this.inventory.set({enabled:false,instances:[],arch:'',external:false,more:false})
-   this.current.set(null);this.open.set(false);this.expanded.emit(false)
-   this.versions=[];this.releaseLoaded=false;this.preview=false
-  }else{
-   this.inventory.update(inv=>inv&&{...inv,plugin_version:version})
-  }
- }
- private async show(){
-  this.open.set(true);this.expanded.emit(true)
-  await this.focus()
- }
- enter(){return this.task(async()=>{
-  // A failed status request must never turn a retry into an installation.
-  await this.scan(this.inventory()?.enabled===false)
-  if(this.inventory()?.enabled)await this.show()
- })}
- leave(){
-  this.current.set(null);this.open.set(false);this.expanded.emit(false);this.notice.set('')
-  this.versions=[];this.releaseLoaded=false;this.preview=false;void this.refresh()
  }
  choose(unit:string){void this.task(()=>this.focus(unit))}
  switchTab(index:number){
@@ -208,7 +189,7 @@ export class XrayManager implements OnInit {
   await this.task(async()=>{
     const result=await this.call<Instance>(action,data)
     this.current.set(result.unit?result:null)
-    await this.scan()
+    if(!await this.scan())return
     if(!result.unit)await this.focus()
     else if(action==='install'&&!result.nodes.length)this.tab=0
     if(this.selected)this.selected=result.nodes?.find(n=>n.id===this.selected?.id)
@@ -393,7 +374,7 @@ export class XrayManager implements OnInit {
    this.link=link;this.modal.set('share')
    if(qr){
     const canvas=document.createElement('canvas')
-    await (await import('qrcode')).default.toCanvas(canvas,link,{margin:3,width:280})
+    await QRCode.toCanvas(canvas,link,{margin:3,width:280})
     this.qr=canvas.toDataURL()
    }
   })

@@ -164,6 +164,21 @@ fn main() {
     };
 
     let out_dir = PathBuf::from(env::var_os("OUT_DIR").unwrap());
+    // Keep plain cargo checks usable without Node. Packaging explicitly requires the UI.
+    let ui = PathBuf::from("../frontend/dist-xray");
+    println!("cargo:rerun-if-changed={}", ui.join("ui.gz").display());
+    println!("cargo:rerun-if-changed={}", ui.join("ui.sha256").display());
+    let (bytes, digest) = if ui.join("ui.gz").is_file() {
+        let bytes = fs::read(ui.join("ui.gz")).expect("read compressed Xray page");
+        let digest = fs::read_to_string(ui.join("ui.sha256")).expect("read Xray page digest");
+        assert!((1..=512 * 1024).contains(&bytes.len()));
+        assert!(digest.len() == 64 && digest.bytes().all(|c| c.is_ascii_hexdigit()));
+        (bytes, digest)
+    } else {
+        (Vec::new(), String::new())
+    };
+    fs::write(out_dir.join("xray-ui.gz"), bytes).unwrap();
+    fs::write(out_dir.join("xray-ui.sha256"), digest).unwrap();
     fs::write(out_dir.join("assets.rs"), format!("&[{assets}]")).unwrap();
     let mut spa_code = String::from("&[\n");
     for route in &spa_routes {

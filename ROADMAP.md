@@ -2,10 +2,14 @@
 
 当前稳定版为 **[MintPanel v1.4.1](https://github.com/IKUNHEIHIE/MintPanel/releases/tag/v1.4.1)**，独立插件为 **[Xray 管理插件 v1.4.1](https://github.com/IKUNHEIHIE/MintPanel/releases/tag/xray-v1.4.1)**。低配 ARM64 真机的 24 小时观测由维护者独立进行。已发布的变化见[变更记录](CHANGELOG.md)。
 
+## v1.4.2-alpha.1 · 插件页面独立加载（开发中）
+
+- Xray 界面、交互逻辑与样式已并入插件文件。首次升级面板后，后续兼容的界面变动只更新插件。旧插件可通过离线副本打开兼容页面。
+- 发布前还要在 ARM64 和真实 systemd 环境验证安装、独立升级与回退，核对 GitHub 三种架构的产物。见[页面协议](DEVELOPMENT.md#142-alpha1-插件页面协议-1)。
+
 ## v1.4.1 · 插件独立更新
 
 - Xray 管理插件使用独立版本、构建和发布流程，保留离线安装。REALITY 推荐为首个独立更新，见[发布验证](backend-rust/TESTING.md#141-发布验证)。
-- 后续逐步拆出插件前端资源，优先考虑版本兼容、按需加载、完整性校验和回退。当前 Angular 界面继续由面板提供。
 
 ## v1.4.0 · 品牌升级
 

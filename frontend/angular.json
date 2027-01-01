@@ -63,6 +63,18 @@
             }
           },
           "configurations": {
+            "xray": {
+              "browser": "src/v1/xray/entry.ts",
+              "tsConfig": "tsconfig.xray.json",
+              "outputPath": {"base": "dist-xray", "browser": ""},
+              "outputHashing": "none",
+              "polyfills": [],
+              "assets": [],
+              "styles": [],
+              "index": false,
+              "extractLicenses": false,
+              "budgets": [{"type": "initial", "maximumError": "1500kb"}]
+            },
             "armguard-v1": {
               "budgets": [
                 {

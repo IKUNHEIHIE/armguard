@@ -41,10 +41,15 @@ fn version() -> Result<String> {
 }
 
 fn launch(action: &str, r: Option<&Admin>) -> Result<Value> {
-    if !cfg!(feature = "xray") || !installed() {
+    launch_from(WORKER, action, r)
+}
+
+fn launch_from(binary: &str, action: &str, r: Option<&Admin>) -> Result<Value> {
+    let path = Path::new(binary);
+    if !cfg!(feature = "xray") || !trusted(path) || !path.is_file() {
         return Err(OFFLINE);
     }
-    let mut child = Command::new(WORKER)
+    let mut child = Command::new(path)
         .arg(action)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -119,6 +124,19 @@ pub fn handle(r: Admin) -> Result<Value> {
     match r.name.as_str() {
         "status" if !enabled() => return Ok(json!({"enabled":false,"instances":[]})),
         "enable" => maintain(&["install"])?,
+        // No user-selected paths, scripts or URLs. The offline binary provides
+        // a compatible page when the installed worker predates UI protocol 1.
+        "plugin_ui" => {
+            if !enabled() || !installed() {
+                return Err(OFFLINE);
+            }
+            let binary = match r.target.as_str() {
+                "installed" => WORKER,
+                "offline" => PACKAGE,
+                _ => return Err((400, "无效的插件页面来源")),
+            };
+            return launch_from(binary, "--plugin-ui", None);
+        }
         "plugin_check" => return crate::admin::release_info::plugin_latest(&version()?),
         "plugin_update" => {
             let release = crate::admin::release_info::plugin_latest(&version()?)?;

@@ -4,9 +4,19 @@
 
 接手时先查看[开发路线图](ROADMAP.md)和[1.4.1 发布验证](backend-rust/TESTING.md#141-发布验证)。共享 443、证书续期和 GitHub 插件更新的隔离环境验证见 [1.3.0 记录](backend-rust/TESTING.md#130-发布验证)。低配 ARM64 真机的 24 小时观测由维护者独立进行，核对报告时查看 `complete`、`failures` 和 `process_changes`。
 
+## 1.4.2-alpha.1 插件页面协议 1
+
+首次启用独立页面需要升级一次面板。之后只要沿用页面协议和管理接口，单改 Xray 界面只发布管理插件。面板里没有节点编辑器，也不直接导入插件的 Angular 运行时。
+
+- 应用商店的 `extensions.ts` 负责检测、安装、返回和重新加载。`frontend/src/v1/plugin-api.ts` 定义接口，`plugin-page.ts` 校验、解压并加载单个 ES 模块。入口 `xray/entry.ts` 导出 `mount(element, host)`，返回销毁函数。只传状态、提示、Xray 请求、等待任务和导航回调。宿主与插件通过普通对象通信，不传 Angular 实例或登录令牌。
+- 已启用插件的 `status` 和 `enable` 可返回 `plugin_ui`，包含 `api=1` 与压缩内容的 SHA-256。管理员通过 `op=xray, name=plugin_ui` 获取页面。`installed` 读取已安装插件，`offline` 读取随面板安装的兼容副本。只允许这两个固定位置的可信程序执行 `--plugin-ui`，不接受路径、网址或用户上传的脚本。
+- 页面与面板同源执行，限可信插件。包来源由现有发行和安装流程控制，页面摘要用于检测传输损坏和版本错配。浏览器限制压缩包 512 KiB、解压后 2 MiB。通过 HTTPS 或本机地址访问，代理追加 CSP 时须允许 `script-src-elem 'self' blob:`。旧插件没有清单时直接用离线页面，校验、加载或接口不兼容时提示并尝试兼容页面。
+- 在仓库根目录安装前端依赖后执行 `npm run build:xray`，再执行 `cargo build --locked --release --manifest-path backend-rust/Cargo.toml --bin armguard-xray`。Angular 组件、样式与二维码库打进同一个模块，构建时压缩到 `frontend/dist-xray/`，Rust 编译时嵌入插件。同时构建面板和离线包时可用 `npm run build:v1` 一次生成两份产物。没有页面产物时 Cargo 仍能做后端调试，不能用这类二进制发布插件。
+- 维护页面时同步插件版本和 `src/xray/RELEASE.md`。验证 `--plugin-ui`、`node backend-rust/tests/xray-targets.cjs` 和 `node backend-rust/tests/daily.cjs`。前端更新后应在同一标签页切换版本，返回商店销毁旧实例。保持旧面板能忽略新字段，旧插件仍可用兼容页面更新。
+
 ## 1.4.1 独立插件发布
 
-- 面板版本与插件版本独立。后者由 `backend-rust/src/xray/VERSION` 提供。面板打包时把对应版本写入 `deploy/xray-version` 并校验离线副本。升级面板不覆盖用户已安装的插件。插件协议仍为 1，界面随面板发布，新增响应字段须兼容旧客户端。
+- 面板版本与插件版本独立。后者由 `backend-rust/src/xray/VERSION` 提供。面板打包时把对应版本写入 `deploy/xray-version` 并校验离线副本。升级面板不覆盖用户已安装的插件。插件进程协议仍为 1，新增响应字段须兼容旧客户端。
 - 只改插件时更新插件版本和同目录的 RELEASE.md，走 [.github/workflows/xray.yml](.github/workflows/xray.yml)。手动运行只构建、测试和上传工作流产物。获得明确授权后推送与插件版本一致的独立标签（如 xray-v1.4.1）。正式版本号必须递增，预发布不进入更新通道。不要将插件设为仓库 Latest。
 - 更新检查按需读取 GitHub 的公开发布列表，最多 4 页，每页 12 条，仅识别稳定的 xray-v1.*。安装前服务端重新检查版本和同名 SHA-256，固定仓库、包名和架构。单独更新不得重启面板或 Xray-core。旧面板的手动安装仍支持本地文件与 SHA-256。
 
@@ -40,7 +50,7 @@
 ## 1.3.0-alpha.2 插件和后台任务
 
 - 网站管理服务不再编入 Xray 业务代码。插件入口为 `src/bin/armguard-xray.rs`，按请求启动，标准输入输出使用现有 Admin / Reply JSON 协议。`--plugin-info` 输出名称、协议号、架构、版本。修改协议时保留旧插件兼容性。公共网站类型和检查在 `web_common.rs`，配置生成在 `site_render.rs`，共享路由只读解析在 `shared_443.rs`。
-- `deploy/install-plugin.sh` 负责校验、互斥、原子替换和失败撤销。面板包保留离线副本，已安装插件位于 `/opt/armguard-v1/plugins`。插件 UI 随前端发布。1.3 和 1.4.0 在线更新查面板最新稳定版，1.4.1 起改查独立发布的同架构插件，服务端重新校验目标版本和摘要，使用 `xray_update` 任务。禁止将用户传入的路径或 URL 作为在线插件来源。
+- `deploy/install-plugin.sh` 负责校验、互斥、原子替换和失败撤销。面板包保留离线副本，已安装插件位于 `/opt/armguard-v1/plugins`。1.4.1 及以前的界面随面板发布。1.3 和 1.4.0 在线更新查面板最新稳定版，1.4.1 起改查独立发布的同架构插件，服务端重新校验目标版本和摘要，使用 `xray_update` 任务。禁止将用户传入的路径或 URL 作为在线插件来源。
 - 更新服务将任务编号传递给安装器。仅当编号、运行状态、类型和目标版本都匹配时跳过该任务的空闲检查。alpha.1 的更新服务不会传递任务编号，从该开发版升级请使用命令行 `sudo ag update 文件路径 SHA256`。
 - 后台写操作优先使用 `backend-rust/src/jobs/runner.rs` 的 `Task::start`。先鉴权和校验，再按 `kind` 预留运行位置。任务详情和审计中只能保存可公开给管理员的说明，不要保存请求正文、凭据或下载地址。计划任务仍由调度器原子维护排队、取消与重试。
 - `POST /api/v1/copies` 的备份和恢复传 `background: true` 时返回 `task_id`，省略时沿用同步响应。归档读写与旧格式兼容逻辑见 `hosting/site_copies.rs`。
@@ -64,7 +74,7 @@
 
 Xray 管理是独立于四个基础应用的可选插件，面向个人用户的单机多节点管理。接手前请阅读 `docs/XRAY-PLAN.md` 中的「明确不开发的功能」。这七项已永久排除，不列入后续版本或待办清单。
 
-- 前端 `frontend/src/v1/xray/` 由应用商店延迟加载，无独立路由。二维码库只在生成时加载。请求经 `POST /api/v1/admin` 的 `op=xray` 进入管理员套接字。请求体的 `content` 可能包含密钥，审计只记录操作名。
+- 前端 `frontend/src/v1/xray/` 由应用商店延迟加载，无独立路由。独立页面将二维码库打包在插件中。请求经 `POST /api/v1/admin` 的 `op=xray` 进入管理员套接字。请求体的 `content` 可能包含密钥，审计只记录操作名。
 - Rust 代码在 `backend-rust/src/xray/`。`service.rs` 处理实例、版本切换和失败自动回滚，`releases.rs` 处理 GitHub 资产，`nodes.rs` 处理入站和分享，`certs.rs` 处理证书，`targets.rs` 处理推荐与目标检查。`armguard-web --xray-check` 用于只读发现和校验，`--xray-renew` 供 Certbot 部署钩子使用。
 - 操作通过 `/run/armguard-xray.lock` 串行执行。配置或内核变更前仅记录上一份 `previous`。旧版 `initial`、`backup`、`version` 文件仅供清理内核时识别引用。已移除 `detach`、`backup`、`restore` 操作及 `inspect` 的快照字段。新装实例的 systemd 服务为 `armguard-xray.service`。内核在 `/opt/armguard-xray`，管理数据与实际配置位置见用户手册。禁止提交业务配置、分享链接和证书密钥。
 - 最小验证可先运行 `cargo test --manifest-path backend-rust/Cargo.toml --locked --bin armguard-xray xray` 与 `npm run build:v1`。独立空白 systemd 客机上的集成测试说明见 [验证记录](backend-rust/TESTING.md)。

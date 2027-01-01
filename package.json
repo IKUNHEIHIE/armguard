@@ -1,6 +1,6 @@
 {
   "name": "mintpanel",
-  "version": "1.4.1",
+  "version": "1.4.2-alpha.1",
   "type": "module",
   "description": "MintPanel 薄荷面板，支持 ARM64 和 AMD64 的轻量 Linux 服务器管理面板",
   "engines": {
@@ -10,6 +10,7 @@
     "dev": "npm --prefix frontend run dev",
     "build": "npm run build:v1",
     "build:v1": "npm --prefix frontend run build:v1",
+    "build:xray": "npm --prefix frontend run build:xray",
     "start": "npm run build:v1 && bash backend-rust/deploy/dev.sh",
     "serve": "npm start",
     "test": "npm run build:v1 && npm run test:rust",

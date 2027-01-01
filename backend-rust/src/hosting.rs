@@ -424,7 +424,7 @@ pub async fn admin(
     } else {
         25
     };
-    let is_read_only = (req.op == "xray" && matches!(req.name.as_str(), "status" | "plugin_check" | "inspect" | "releases" | "certs" | "logs" | "node" | "probe"))
+    let is_read_only = (req.op == "xray" && matches!(req.name.as_str(), "status" | "plugin_check" | "plugin_ui" | "inspect" | "releases" | "certs" | "logs" | "node" | "probe"))
         || (req.op == "toolbox" && matches!(req.name.as_str(), "read" | "test" | "bench"))
         || (req.op == "security_fw" && req.name == "read")
         || (req.op == "security_ssh"

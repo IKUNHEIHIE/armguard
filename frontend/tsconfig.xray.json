@@ -1,0 +1,4 @@
+{
+  "extends": "./tsconfig.v1.json",
+  "files": ["src/v1/xray/entry.ts"]
+}

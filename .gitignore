@@ -18,6 +18,7 @@ pnpm-debug.log*
 /backend-rust/cross/
 /backend-rust/release/
 /frontend/dist-v1/
+/frontend/dist-xray/
 dist/
 frontend/dist/
 release/*.tar.gz

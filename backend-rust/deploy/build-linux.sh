@@ -5,6 +5,10 @@ cd "$(dirname "$0")/.."
 [[ $(uname -m) == aarch64 ]]
 export ARMGUARD_WEB_DIR=${ARMGUARD_WEB_DIR:-$PWD/../frontend/dist-v1}
 test -s "$ARMGUARD_WEB_DIR/index.html"
+test -s ../frontend/dist-xray/ui.gz && test -s ../frontend/dist-xray/ui.sha256 || {
+    echo "Missing Xray UI. Run npm run build:xray." >&2
+    exit 1
+}
 version=$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml)
 if [[ ${GITHUB_REF_TYPE:-} == tag && ${GITHUB_REF_NAME:-} != "v$version" ]]; then
     echo "Tag does not match v$version" >&2

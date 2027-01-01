@@ -21,4 +21,11 @@ if bash deploy/install-plugin.sh update "$1" "$(printf '%064d' 0)"; then exit 1;
 cmp "$worker" "$old"
 bash deploy/install-plugin.sh update "$1" "$(sha256sum "$1" | cut -d' ' -f1)"
 cmp "$worker" "$1"
+"$worker" --plugin-ui | python3 -c '
+import base64, gzip, hashlib, json, pathlib, sys
+page = json.load(sys.stdin)
+contents = base64.b64decode(page["gzip"], validate=True)
+assert page["api"] == 1 and page["sha256"] == hashlib.sha256(contents).hexdigest()
+assert gzip.decompress(contents) == pathlib.Path("../frontend/dist-xray/main.js").read_bytes()
+'
 [[ $("$worker" --plugin-info) == "armguard-xray 1 $cpu $2" ]]

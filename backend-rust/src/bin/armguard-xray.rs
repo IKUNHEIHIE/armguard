@@ -51,6 +51,7 @@ fn main() {
             );
             return;
         }
+        Some("--plugin-ui") => xray::ui::bundle(),
         Some("--xray-check") => xray::diagnostic(),
         Some("--xray-renew") => xray::certs::renew().map(|_| Value::Null),
         Some("--request") => {

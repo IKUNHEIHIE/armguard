@@ -27,6 +27,8 @@ install -m 0755 "$build_dir"/armv7-unknown-linux-gnueabihf/release/armguard-xray
 # Reject stale cross-target output, including a previous embedded UI.
 main=$(grep -oE 'main-[A-Z0-9]+\.js' "$ARMGUARD_WEB_DIR/index.html")
 [[ $main =~ ^main-[A-Z0-9]+\.js$ ]]
+ui_hash=$(<../frontend/dist-xray/ui.sha256)
+[[ $ui_hash =~ ^[a-f0-9]{64}$ ]]
 for arch in arm64 amd64 armv7; do
     case $arch in
         arm64) machine=AArch64; strip_tool=strip ;;
@@ -39,10 +41,12 @@ for arch in arm64 amd64 armv7; do
         # Some builders retain the symbol table with per-package Cargo profiles.
         "$strip_tool" --strip-all "$out/$bin-$arch"
     done
+    grep -aFq "$ui_hash" "$out/armguard-xray-$arch" || { echo "Stale Xray UI: $arch" >&2; exit 1; }
     grep -aFq "$main" "$out/armguard-$arch" || { echo "Stale frontend: $arch" >&2; exit 1; }
 done
 printf '%s\n' "$version" > "$out/VERSION"
 install -m0644 src/xray/VERSION "$out/deploy/xray-version"
+"$out/armguard-xray-arm64" --plugin-ui >/dev/null
 [[ $("$out/armguard-xray-arm64" --plugin-info) == "armguard-xray 1 aarch64 $(cat src/xray/VERSION)" ]]
 install -m 0644 README.md TESTING.md GUIDE.md ../LICENSE "$out/"
 install -m 0755 deploy/setup.sh "$out/install.sh"

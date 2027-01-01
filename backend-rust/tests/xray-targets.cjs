@@ -1,18 +1,22 @@
 // No network or credentials. Exercise the bundled editor against both plugin reply formats.
 const {chromium}=require('playwright-core')
 const assert=require('node:assert/strict'),path=require('node:path')
+const {current}=require('./plugin-ui.cjs')
 ;(async()=>{
  const browser=await chromium.launch({headless:true,executablePath:process.env.CHROME_PATH||undefined})
  try{
   const page=await browser.newPage({reducedMotion:'reduce',viewport:{width:1160,height:900}})
   page.setDefaultTimeout(6500)
-  const errors=[],requests=[]
+  const errors=[],requests=[],pages=[]
+  let broken=false,enabled=false
   page.on('pageerror',e=>errors.push(e.message))
+  page.on('console',message=>{if(message.type()==='error')console.error(message.text())})
   const instance={managed:true,supported:true,unit:'xray.service',version:'fixture',nodes:[],sharedReady:true,port:8443,revision:'fixture'}
   await page.route('**/*',async r=>{
    const req=r.request(),url=new URL(req.url()),key=url.pathname
    if(url.hostname!=='127.0.0.1')return r.abort()
-   if(!key.startsWith('/api/'))return r.fulfill({path:path.resolve(__dirname,'../../frontend/dist-v1',key.includes('.')?path.basename(key):'index.html')})
+   if(!key.startsWith('/api/'))return r.fulfill({
+    headers:{'content-security-policy':require('./plugin-ui.cjs').csp},path:path.resolve(__dirname,'../../frontend/dist-v1',key.includes('.')?path.basename(key):'index.html')})
    let data={}
    if(key.endsWith('/login'))data={user:{username:'admin',role:'admin'},token:'fixture'}
    if(key.endsWith('/overview'))data={host:{},metrics:{timestamp:0}}
@@ -22,7 +26,16 @@ const assert=require('node:assert/strict'),path=require('node:path')
     const q=req.postDataJSON()
     if(q.op==='modules')data={states:{},running:false}
     if(q.op==='xray'){
-     if(q.name==='status')data={enabled:true,instances:[instance],plugin_version:'1.4.1'}
+     if(q.name==='status'&&!enabled)data={enabled:false,instances:[]}
+     else if(q.name==='status'||q.name==='enable'){
+       enabled=true
+       data={enabled,instances:[instance],plugin_version:'1.4.2',
+         plugin_ui:broken?{api:1,sha256:'0'.repeat(64)}:current.manifest}
+     }
+     else if(q.name==='plugin_ui'){
+       pages.push(q.target)
+       data=broken&&q.target==='installed'?{...current.data,sha256:'0'.repeat(64)}:current.data
+     }
      else if(q.name==='inspect')data=instance
      else if(q.name==='probe'){
       requests.push(JSON.parse(q.content))
@@ -39,6 +52,9 @@ const assert=require('node:assert/strict'),path=require('node:path')
   await page.locator('[name=password]').fill('fixture')
   await click('登录')
   await click('打开 Xray 管理')
+  await page.getByRole('button',{name:'安装插件'}).waitFor()
+  assert.deepEqual(pages,[])
+  await click('安装插件')
   await click('新建节点')
   await page.getByText(/已为新节点建议端口 8443/).waitFor()
   const field=page.getByPlaceholder('授权的 HTTPS 站点')
@@ -52,6 +68,7 @@ const assert=require('node:assert/strict'),path=require('node:path')
   assert.equal(requests[1].port,8443)
   assert.equal(await field.inputValue(),'manual.example')
   await page.getByRole('button',{name:/second.example/}).click()
+  await page.waitForFunction(()=>document.querySelector('input[placeholder="授权的 HTTPS 站点"]')?.value==='second.example')
   assert.equal(await field.inputValue(),'second.example')
   await click('取消')
   await page.setViewportSize({width:390,height:840})
@@ -59,7 +76,24 @@ const assert=require('node:assert/strict'),path=require('node:path')
   await page.getByRole('button',{name:/second.example/}).waitFor()
   assert.equal(await field.inputValue(),'second.example')
   assert.equal(await page.locator('.editor').evaluate(el=>el.scrollWidth<=el.clientWidth+1),true)
+  await click('取消')
+  await click('返回应用商店')
+  await click('打开 Xray 管理')
+  await page.getByRole('button',{name:'新建节点'}).waitFor()
+  assert.deepEqual(pages,['installed'])
+  await click('返回应用商店')
+  broken=true
+  await click('打开 Xray 管理')
+  await page.getByText(/已使用随面板提供的兼容页面/).waitFor()
+  await click('新建节点')
+  await page.getByRole('button',{name:/second.example/}).waitFor()
+  assert.deepEqual(pages,['installed','installed','offline'])
+  assert.equal(await page.locator('mat-dialog-container').count(),1)
+  await click('取消')
+  await click('返回应用商店')
+  assert.equal(await page.locator('ag-xray').count(),0)
   assert.deepEqual(errors,[])
+  console.log('PASS independent UI, reuse, integrity fallback and cleanup')
   console.log('PASS suggested port, manual override, force refresh, legacy reply and mobile layout')
  }finally{await browser.close()}
 })().catch(e=>{console.error(e);process.exitCode=1})

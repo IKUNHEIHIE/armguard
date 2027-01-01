@@ -1,5 +1,6 @@
 // Offline UI regression against the production build. All HTTP and terminal traffic is simulated.
 const {chromium}=require('playwright-core'),assert=require('node:assert/strict'),path=require('node:path')
+const {current,updated}=require('./plugin-ui.cjs')
 ;(async()=>{
  const b=await chromium.launch({headless:true,executablePath:process.env.CHROME_PATH||undefined})
  const p=await b.newPage({reducedMotion:'reduce',viewport:{width:1240,height:820}})
@@ -11,7 +12,8 @@ const {chromium}=require('playwright-core'),assert=require('node:assert/strict')
  await p.route('**/*',async route=>{
   const req=route.request(),url=new URL(req.url()),key=url.pathname
   if(url.hostname!=='127.0.0.1')return route.abort()
-  if(!key.startsWith('/api/'))return route.fulfill({path:path.resolve(__dirname,'../../frontend/dist-v1',key.includes('.')?path.basename(key):'index.html')})
+  if(!key.startsWith('/api/'))return route.fulfill({
+   headers:{'content-security-policy':require('./plugin-ui.cjs').csp},path:path.resolve(__dirname,'../../frontend/dist-v1',key.includes('.')?path.basename(key):'index.html')})
   let data={}
   if(key.endsWith('/login'))data={user:{username:'admin',role:'admin'},token:'fixture'}
   if(key.endsWith('/overview'))data={host:{},metrics:{timestamp:0}}
@@ -49,11 +51,15 @@ const {chromium}=require('playwright-core'),assert=require('node:assert/strict')
         assert.equal(q.name,'status')
         return route.fulfill({status:503,json:{code:503,message:'插件暂不可用'}})
       }
-      if(pluginReads===2){
-        assert.equal(q.name,'status')
-        data={enabled:true,instances:[],external:true,plugin_version:'1.3.0-alpha.2'}
+      if(q.name==='status'){
+        const done=job?.stage==='done'
+        data={enabled:true,instances:[],external:true,plugin_version:done?'1.3.0':'1.3.0-alpha.2',
+          plugin_ui:done?updated.manifest:undefined}
+      }else if(q.name==='plugin_ui'){
+        assert.equal(q.target,job?.stage==='done'?'installed':'offline')
+        data=q.target==='offline'?current.data:updated.data
       }else if(q.name==='plugin_check'){
-        data=pluginReads===3?{newer:false}:{newer:true,version:'1.3.0',hash:'b'.repeat(64)}
+        data=pluginReads===4?{newer:false}:{newer:true,version:'1.3.0',hash:'b'.repeat(64)}
       }else{
         assert.equal(q.name,'plugin_update')
         assert.equal(q.target,'1.3.0')
@@ -149,6 +155,7 @@ const {chromium}=require('playwright-core'),assert=require('node:assert/strict')
  await p.locator('ag-xray').getByText(/管理插件已更新至 1.3.0/).waitFor()
  await p.getByRole('button',{name:/管理插件/}).click()
  await p.getByText('当前插件 v1.3.0',{exact:true}).waitFor()
+ assert.equal(await p.locator('html').getAttribute('data-plugin-test'),'updated')
  await p.keyboard.press('Escape')
  console.log('PASS independent plugin update via task center')
  await click('网站')
@@ -169,7 +176,7 @@ const {chromium}=require('playwright-core'),assert=require('node:assert/strict')
  await p.getByText('example.org 已完成备份').waitFor()
  await click('关闭')
  assert.equal(individualReads,0)
- assert.equal(pluginReads,5)
+ assert.equal(pluginReads,8)
  console.log('PASS optional plugin isolation and site backup across navigation')
  await click('设置')
  await click('版本更新')

@@ -19,6 +19,7 @@ mod releases;
 mod service;
 pub(crate) mod shared;
 mod targets;
+pub(crate) mod ui;
 use service::*;
 use super::ROOT;
 const UNIT: &str = "armguard-xray.service";
@@ -212,7 +213,13 @@ fn dispatch(r: Admin) -> Result<Value> {
         return Err(INVALID);
     }
     match action {
-        "status" | "enable" => return inventory(),
+        "status" | "enable" => {
+            let mut status = inventory()?;
+            if let Some(manifest) = ui::manifest() {
+                status["plugin_ui"] = manifest;
+            }
+            return Ok(status);
+        }
         "releases" => return releases::list(data["page"].as_u64().unwrap_or(1)),
         "install" if r.target.is_empty() => return fresh(&data),
         _ => {}

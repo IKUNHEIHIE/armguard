@@ -18,9 +18,9 @@ pub fn routes() -> Router {
                     (
                         header::CONTENT_SECURITY_POLICY,
                         if local {
-                            "default-src 'self'; img-src 'self' blob: data:; connect-src 'self' ws://127.0.0.1:*; style-src 'self' 'unsafe-inline'; base-uri 'self'; frame-ancestors 'none'; object-src 'none'; form-action 'self'"
+                            "default-src 'self'; script-src-elem 'self' blob:; img-src 'self' blob: data:; connect-src 'self' ws://127.0.0.1:*; style-src 'self' 'unsafe-inline'; base-uri 'self'; frame-ancestors 'none'; object-src 'none'; form-action 'self'"
                         } else {
-                            "default-src 'self'; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; base-uri 'self'; frame-ancestors 'none'; object-src 'none'; form-action 'self'"
+                            "default-src 'self'; script-src-elem 'self' blob:; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; base-uri 'self'; frame-ancestors 'none'; object-src 'none'; form-action 'self'"
                         },
                     ),
                 ],
