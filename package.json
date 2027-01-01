@@ -1,6 +1,6 @@
 {
   "name": "mintpanel",
-  "version": "1.4.2-alpha.1",
+  "version": "1.4.2",
   "type": "module",
   "description": "MintPanel 薄荷面板，支持 ARM64 和 AMD64 的轻量 Linux 服务器管理面板",
   "engines": {
