@@ -84,6 +84,11 @@ jobs:
           RUSTUP_TOOLCHAIN: '1.85.1'
           CARGO_BUILD_JOBS: 4
         run: bash backend-rust/deploy/build-linux.sh
+      # Hosted runners ship /opt as 0777. The broker rejects writable ancestors.
+      - name: Match stock Ubuntu plugin parent permissions on this disposable runner
+        run: |
+          [[ $(stat -c %u /opt) == 0 && ! -L /opt && ! -e /opt/armguard-v1 ]]
+          sudo chmod go-w /opt
       - name: Verify install, first login, recovery and re-upgrade on disposable runner
         run: sudo env AG_DISPOSABLE=yes GITHUB_REPOSITORY="$GITHUB_REPOSITORY" bash backend-rust/tests/install-smoke.sh --upgrade
       - name: Summarize verified installation
@@ -117,6 +122,11 @@ jobs:
         with:
           name: linux-release
           path: backend-rust/release
+      # Hosted runners ship /opt as 0777. The broker rejects writable ancestors.
+      - name: Match stock Ubuntu plugin parent permissions on this disposable runner
+        run: |
+          [[ $(stat -c %u /opt) == 0 && ! -L /opt && ! -e /opt/armguard-v1 ]]
+          sudo chmod go-w /opt
       - name: Verify the same package on Ubuntu AMD64
         run: |
           (cd backend-rust/release && sha256sum --strict -c release-manifest.sha256)
@@ -139,6 +149,11 @@ jobs:
         with:
           name: linux-release
           path: backend-rust/release
+      # Hosted runners ship /opt as 0777. The broker rejects writable ancestors.
+      - name: Match stock Ubuntu plugin parent permissions on this disposable runner
+        run: |
+          [[ $(stat -c %u /opt) == 0 && ! -L /opt && ! -e /opt/armguard-v1 ]]
+          sudo chmod go-w /opt
       - name: Verify migration from the published ${{ matrix.baseline }} package
         run: |
           (cd backend-rust/release && sha256sum --strict -c release-manifest.sha256)
