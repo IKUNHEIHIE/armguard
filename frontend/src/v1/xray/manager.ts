@@ -23,7 +23,11 @@ interface Instance extends Service {
 interface Release {version:string;date:string;preview:boolean;size:number}
 interface Certificate {id:string;expires:string;fingerprint:string;pem?:string}
 interface CertList {certs:Certificate[];certbot:boolean;webroot:boolean}
-interface Target {name:string;ms:number}
+interface Target {name:string;ms:number;source?:string}
+interface Probe {
+ names:string[];results:Target[];cached?:boolean;alternatePort?:number
+ network?:{region?:string;ipv4?:string;ipv6?:string}
+}
 interface Event {time:number;message:string;level:string}
 type Payload=Record<string,unknown>
 type Api=<T>(url:string,method?:string,body?:unknown)=>Promise<T>
@@ -96,6 +100,10 @@ export class XrayManager implements OnInit {
  private initialJson:Payload={}
  candidates=''
  targets:Target[]=[]
+ recommendation=''
+ networkHint=''
+ private autoTarget=''
+ private probePort:number|null=null
  certs:Certificate[]=[]
  certMode='existing'
  pem=''
@@ -223,6 +231,7 @@ export class XrayManager implements OnInit {
  async edit(row?:Row,clone=false){
   await this.task(async()=>{
    const i=this.current()!
+   this.recommendation=this.networkHint=this.autoTarget='';this.probePort=null
    this.selected=row;this.targets=[];this.certs=[];this.custom=false;this.onlyRaw=false;this.raw=''
    this.certMode='existing';this.agree=false;this.candidates='';this.certbot=this.webroot=false
    this.creating=!row||clone
@@ -246,19 +255,47 @@ export class XrayManager implements OnInit {
    if(!this.custom&&d.security==='tls'&&d.sni&&row?.cert)await this.loadCerts()
   })
  }
- async detect(remember=false){
+ async detect(remember=false,refresh=false){
    this.probing=true
-   const dest=this.draft.dest
+   const d=this.draft,{dest,sni,port,portMode,destPort}=d
+   const suggestPort=!this.selected&&portMode==='auto'&&port===443&&!dest&&!d.publicPort
+   const inputs=this.candidates
+   this.targets=[];this.networkHint=this.recommendation=''
    try{
-     const names=remember?this.candidates.split(/[\s,]+/).filter(Boolean):[]
-     const r=await this.call<{names:string[];results:Target[]}>('probe',{names,remember,port:this.draft.port})
-     this.candidates=r.names.join('\n');this.targets=r.results
-     if(r.results.length&&dest===this.draft.dest)this.target(r.results[0].name)
-     else if(!r.results.length&&(remember||dest))this.notice.set('没有匹配的候选域名，可手动填写目标。')
+     const names=remember?inputs.split(/[\s,]+/).filter(Boolean):[]
+     const r=await this.call<Probe>('probe',{names,remember,port,refresh,suggestPort})
+     if(d!==this.draft||this.custom||d.security!=='reality')return
+     if(this.candidates===inputs)this.candidates=r.names.join('\n')
+     const net=r.network
+     if(net){
+       const region=net.region&&new Intl.DisplayNames(['zh-CN'],{type:'region'}).of(net.region)
+       this.networkHint=[region,net.ipv4&&'IPv4',net.ipv6&&'IPv6',r.cached&&'24 小时内的检测结果'].filter(Boolean).join(' · ')
+       if(!d.host&&!this.selected&&!this.endpoint&&net.ipv4){
+         d.host=net.ipv4
+         this.networkHint+=' · 已填入出口 IP，请确认可从公网直连'
+       }
+     }
+     if(d.port!==port||d.portMode!==portMode)return
+     if(r.alternatePort){
+       if(!suggestPort||d.dest||d.sni||d.publicPort||!r.results.length||destPort!==d.destPort)return
+       d.port=r.alternatePort
+       this.recommendation='网站仍使用 443，已为新节点建议端口 '+d.port+'。请确认防火墙和安全组已放行。'
+     }
+     this.probePort=d.port
+     this.targets=r.results
+     if(!r.results.length)return
+     if(!dest&&!sni||dest===this.autoTarget&&sni===dest){
+       if(dest===d.dest&&d.sni===sni&&d.destPort===443)this.target(r.results[0].name,true)
+     }
    }finally{this.probing=false}
  }
- probe(remember=false){return this.task(()=>this.detect(remember))}
- target(name:string){this.draft.dest=this.draft.sni=name;this.draft.destPort=443}
+ probe(remember=false){return this.task(()=>this.detect(remember,true))}
+ get matches(){return this.draft.port===this.probePort?this.targets:[]}
+ target(name:string,auto=false){
+   this.autoTarget=auto?name:''
+   this.draft.dest=this.draft.sni=name;this.draft.destPort=443
+ }
+ manualTarget(name:string){this.autoTarget='';this.draft.sni=name}
  protocol(value:string){
    if(this.draft.security===value)return
    this.draft.security=value;this.notice.set('');this.error.set('')

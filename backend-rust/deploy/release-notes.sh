@@ -22,7 +22,12 @@ cat <<EOF
 
 MintPanel（薄荷面板，原 ArmGuard）采用 Rust 后端和内嵌 Angular Material 界面，核心服务无需 Node.js 或 Docker。
 
-### 1.4 品牌升级
+### Xray 管理插件独立更新
+
+- 面板与管理插件使用独立的版本号和发布标签。面板带有离线插件，升级时保留已有插件。
+- 打开「Xray 管理 → 管理插件 → 检查插件更新」即可单独更新管理插件。此操作保留面板、Xray-core 和现有节点，插件发布不会替换面板的最新正式版入口。
+
+### 从 ArmGuard 升级
 
 - 新版使用薄荷叶标志和明暗两套薄荷绿主题。安装或升级后执行 \`sudo mintpanel\`，兼容 \`armguard\` 和 \`ag\`。
 - 原 ArmGuard 1.x 用户请用本页下方的升级命令。旧面板可能无法识别更名后的 GitHub 更新地址。

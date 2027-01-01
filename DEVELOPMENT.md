@@ -4,6 +4,12 @@
 
 接手时先查看[开发路线图](ROADMAP.md)和[1.4.0 发布验证](backend-rust/TESTING.md#140-发布验证)。共享 443、证书续期和 GitHub 插件更新的隔离环境验证见 [1.3.0 记录](backend-rust/TESTING.md#130-发布验证)。低配 ARM64 真机的 24 小时观测由维护者独立进行，核对报告时查看 `complete`、`failures` 和 `process_changes`。
 
+## 1.4.1 独立插件发布
+
+- 面板版本与插件版本独立。后者由 `backend-rust/src/xray/VERSION` 提供。面板打包时把对应版本写入 `deploy/xray-version` 并校验离线副本。升级面板不覆盖用户已安装的插件。插件协议仍为 1，界面随面板发布，新增响应字段须兼容旧客户端。
+- 只改插件时更新插件版本和同目录的 RELEASE.md，走 [.github/workflows/xray.yml](.github/workflows/xray.yml)。手动运行只构建、测试和上传工作流产物。获得明确授权后推送与插件版本一致的独立标签（如 xray-v1.4.1）。正式版本号必须递增，预发布不进入更新通道。不要将插件设为仓库 Latest。
+- 更新检查按需读取 GitHub 的公开发布列表，最多 4 页，每页 12 条，仅识别稳定的 xray-v1.*。安装前服务端重新检查版本和同名 SHA-256，固定仓库、包名和架构。单独更新不得重启面板或 Xray-core。旧面板的手动安装仍支持本地文件与 SHA-256。
+
 ## 1.4 品牌兼容
 
 - 仓库为 `IKUNHEIHIE/MintPanel`。旧克隆可运行 `git remote set-url origin https://github.com/IKUNHEIHIE/MintPanel.git`。请勿复用旧仓库名，历史安装器仍从旧地址下载。1.3.0 的版本检查只接受旧仓库的标签跳转，首次升级需使用发布页给出的 CLI 命令。
@@ -28,7 +34,7 @@
 ## 1.3.0-alpha.2 插件和后台任务
 
 - 网站管理服务不再编入 Xray 业务代码。插件入口为 `src/bin/armguard-xray.rs`，按请求启动，标准输入输出使用现有 Admin / Reply JSON 协议。`--plugin-info` 输出名称、协议号、架构、版本。修改协议时保留旧插件兼容性。公共网站类型和检查在 `web_common.rs`，配置生成在 `site_render.rs`，共享路由只读解析在 `shared_443.rs`。
-- `deploy/install-plugin.sh` 负责校验、互斥、原子替换和失败撤销。面板包保留离线副本，已安装插件位于 `/opt/armguard-v1/plugins`。插件 UI 随前端发布。在线更新只查 MintPanel 最新稳定版的同架构插件，服务端重新校验目标版本和摘要，使用 `xray_update` 任务。禁止将用户传入的路径或 URL 作为在线插件来源。
+- `deploy/install-plugin.sh` 负责校验、互斥、原子替换和失败撤销。面板包保留离线副本，已安装插件位于 `/opt/armguard-v1/plugins`。插件 UI 随前端发布。1.3 和 1.4.0 在线更新查面板最新稳定版，1.4.1 起改查独立发布的同架构插件，服务端重新校验目标版本和摘要，使用 `xray_update` 任务。禁止将用户传入的路径或 URL 作为在线插件来源。
 - 更新服务将任务编号传递给安装器。仅当编号、运行状态、类型和目标版本都匹配时跳过该任务的空闲检查。alpha.1 的更新服务不会传递任务编号，从该开发版升级请使用命令行 `sudo ag update 文件路径 SHA256`。
 - 后台写操作优先使用 `backend-rust/src/jobs/runner.rs` 的 `Task::start`。先鉴权和校验，再按 `kind` 预留运行位置。任务详情和审计中只能保存可公开给管理员的说明，不要保存请求正文、凭据或下载地址。计划任务仍由调度器原子维护排队、取消与重试。
 - `POST /api/v1/copies` 的备份和恢复传 `background: true` 时返回 `task_id`，省略时沿用同步响应。归档读写与旧格式兼容逻辑见 `hosting/site_copies.rs`。
@@ -115,7 +121,7 @@ cargo build --manifest-path backend-rust/Cargo.toml --release --locked
 ## 构建与发布
 
 1. 同步 `backend-rust/Cargo.toml`、`Cargo.lock`、根目录与 `frontend/` 下的 `package.json` 和 `package-lock.json`，包含锁文件根包。更新 CHANGELOG、用户手册、测试记录及 `deploy/release-notes.sh`。
-2. [.github/workflows/linux.yml](.github/workflows/linux.yml) 中普通主线推送运行一致性检查。命中路径的 PR 还会构建 Linux 包并验证 ARM64 和 AMD64。手动运行完整工作流还会检查从 1.0.0 和 1.3.0 的迁移，不发布。
+2. [.github/workflows/linux.yml](.github/workflows/linux.yml) 中普通主线推送运行一致性检查。命中路径的 PR 还会构建 Linux 包并验证 ARM64 和 AMD64。手动运行完整工作流还会检查从 1.0.0、1.3.0 和 1.4.0 的迁移，不发布。
 3. 发布前检查三架构包、回退与重试、安装命令及清单。经确认后推送与版本完全一致的 `v1.*` 标签才会创建 Release。带 alpha、beta、rc 后缀的标签会标记为预发布，不替换稳定版。禁止覆盖现有标签与发布资产。
 4. 正式发布后，下载 Release 的安装器、Linux 包和校验文件，核对发布资产摘要及包内清单。标签工作流会重新打包，不能直接沿用候选安装器的校验值。确认程序与实测版本一致后，再同步首页安装链接、安装器 SHA-256、升级链接和 Linux 压缩包 SHA-256。首页的安装和升级命令分别使用安装器和压缩包的摘要。
 

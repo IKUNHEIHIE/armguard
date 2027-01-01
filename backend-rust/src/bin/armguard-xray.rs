@@ -47,7 +47,7 @@ fn main() {
             println!(
                 "armguard-xray 1 {} {}",
                 std::env::consts::ARCH,
-                env!("CARGO_PKG_VERSION")
+                include_str!("../xray/VERSION").trim()
             );
             return;
         }

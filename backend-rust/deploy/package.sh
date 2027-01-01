@@ -42,6 +42,8 @@ for arch in arm64 amd64 armv7; do
     grep -aFq "$main" "$out/armguard-$arch" || { echo "Stale frontend: $arch" >&2; exit 1; }
 done
 printf '%s\n' "$version" > "$out/VERSION"
+install -m0644 src/xray/VERSION "$out/deploy/xray-version"
+[[ $("$out/armguard-xray-arm64" --plugin-info) == "armguard-xray 1 aarch64 $(cat src/xray/VERSION)" ]]
 install -m 0644 README.md TESTING.md GUIDE.md ../LICENSE "$out/"
 install -m 0755 deploy/setup.sh "$out/install.sh"
 install -m 0644 deploy/*.service deploy/*.socket deploy/*.timer deploy/Connect-ArmGuard.ps1 deploy/Connect-MintPanel.ps1 deploy/*.conf deploy/*-policy.example.json "$out/deploy/"
@@ -72,10 +74,4 @@ tar -czf "release/$base.tar.gz" -C "$stage" "$base"
     done
     bash ../deploy/release-notes.sh "v$version" > release-notes.md
     sha256sum "$base.tar.gz" "$setup" release-notes.md > release-manifest.sha256
-    for arch in arm64 amd64 armv7; do
-        asset="armguard-v$version-xray-$arch"
-        install -m0755 "$out/armguard-xray-$arch" "$asset"
-        sha256sum "$asset" > "$asset.sha256"
-        sha256sum "$asset" "$asset.sha256" >> release-manifest.sha256
-    done
 )

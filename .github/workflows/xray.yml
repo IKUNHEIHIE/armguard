@@ -1,0 +1,118 @@
+name: Xray plugin release
+on:
+  workflow_dispatch:
+  push:
+    tags: ['xray-v1.*']
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          - { runner: ubuntu-24.04, arch: amd64 }
+          - { runner: ubuntu-24.04-arm, arch: arm64 }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    env:
+      RUSTUP_TOOLCHAIN: 1.85.1
+      CARGO_BUILD_JOBS: 4
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check plugin version and build independently
+        run: |
+          cd backend-rust
+          v=$(cat src/xray/VERSION)
+          [[ $v =~ ^1\.[0-9]+\.[0-9]+(-(alpha|beta|rc)\.[0-9]+)?$ ]]
+          [[ $GITHUB_REF_TYPE != tag || $GITHUB_REF_NAME == "xray-v$v" ]]
+          rustup toolchain install 1.85.1 --profile minimal
+          cargo test --locked --release --bin armguard-xray
+          cargo build --locked --release --bin armguard-xray
+          mkdir plugin
+          asset="mintpanel-xray-v$v-${{ matrix.arch }}"
+          install -m755 target/release/armguard-xray "plugin/$asset"
+          strip --strip-all "plugin/$asset"
+          sudo env AG_DISPOSABLE=yes bash tests/plugin-smoke.sh "plugin/$asset" "$v"
+      - name: Cross-build ARMv7
+        if: matrix.arch == 'arm64'
+        run: |
+          cd backend-rust
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc-arm-linux-gnueabihf libc6-dev-armhf-cross
+          rustup target add armv7-unknown-linux-gnueabihf
+          CARGO_TARGET_ARMV7_UNKNOWN_LINUX_GNUEABIHF_LINKER=arm-linux-gnueabihf-gcc CC_armv7_unknown_linux_gnueabihf=arm-linux-gnueabihf-gcc \
+            cargo build --locked --release --bin armguard-xray --target armv7-unknown-linux-gnueabihf
+          asset="plugin/mintpanel-xray-v$(cat src/xray/VERSION)-armv7"
+          install -m755 target/armv7-unknown-linux-gnueabihf/release/armguard-xray "$asset"
+          arm-linux-gnueabihf-strip --strip-all "$asset"
+          LC_ALL=C readelf -h "$asset" | grep -E 'Machine: +ARM$'
+      - name: Package with SHA-256
+        working-directory: backend-rust/plugin
+        run: |
+          for file in mintpanel-xray-v*; do
+            sha256sum "$file" > "$file.sha256"
+            sha256sum --strict -c "$file.sha256"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: xray-${{ matrix.arch }}
+          path: backend-rust/plugin/
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    if: github.event_name == 'push' && github.ref_type == 'tag' && !github.event.deleted
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    concurrency: xray-plugin-publish
+    permissions:
+      contents: write
+      attestations: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: backend-rust/src/xray
+      - uses: actions/download-artifact@v5
+        with:
+          pattern: xray-*
+          merge-multiple: true
+          path: bundle
+      - name: Verify all three packages
+        working-directory: bundle
+        run: |
+          for arch in amd64 arm64 armv7; do
+            file="mintpanel-$GITHUB_REF_NAME-$arch"
+            [[ $(sha256sum "$file") == "$(cat "$file.sha256")" ]]
+          done
+      - uses: actions/attest@v4
+        with:
+          create-storage-record: false
+          subject-path: bundle/mintpanel-xray-*
+      - name: Publish without changing the latest panel release
+        working-directory: bundle
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          tag=$GITHUB_REF_NAME
+          args=()
+          if [[ ${tag#xray-v} == *-* ]]; then
+            args+=(--prerelease)
+          else
+            gh api --paginate "repos/$GH_REPO/releases?per_page=100" --jq '.[] | select(.draft == false and .prerelease == false) | .tag_name' > ../published
+            prior=$(sed -nE 's/^xray-v(1\.[0-9]+\.[0-9]+)$/\1/p' ../published | sort -V | tail -1)
+            if [[ -n $prior ]]; then
+              [[ $prior != "${tag#xray-v}" ]]
+              printf '%s\n' "$prior" "${tag#xray-v}" | sort -VC
+            fi
+          fi
+          gh release create "$tag" "mintpanel-$tag-"{amd64,arm64,armv7}{,.sha256} \
+            --verify-tag --latest=false "${args[@]}" --title "MintPanel · Xray 管理插件 ${tag#xray-}" \
+            --notes-file ../backend-rust/src/xray/RELEASE.md

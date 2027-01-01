@@ -56,6 +56,10 @@ version = cargo["package"]["version"]
 if not re.fullmatch(r"1\.[0-9]+\.[0-9]+(-(alpha|beta|rc)\.[0-9]+)?", version):
     sys.exit(f"Invalid MintPanel version in Cargo.toml: {version}")
 
+plugin = (rust_dir / "src/xray/VERSION").read_text().strip()
+if not re.fullmatch(r"1\.[0-9]+\.[0-9]+(-(alpha|beta|rc)\.[0-9]+)?", plugin):
+    sys.exit(f"Invalid Xray plugin version: {plugin}")
+
 lock = tomllib.loads((rust_dir / "Cargo.lock").read_text(encoding="utf-8"))
 lock_versions = [p["version"] for p in lock["package"] if p["name"] == "armguard"]
 if lock_versions != [version]:
@@ -104,5 +108,5 @@ if dist_routes is not None:
     if src_data is not None and src_data != dist_data:
         sys.exit(f"Built {dist_routes} is out of sync with {src_routes}; run 'npm run build:v1'")
 
-print(f"Consistency checks passed (version={version})")
+print(f"Consistency checks passed (version={version}, xray={plugin})")
 PY

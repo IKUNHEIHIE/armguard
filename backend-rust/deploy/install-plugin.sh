@@ -58,7 +58,7 @@ case "$action" in
         [[ $# == 3 && $2 =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die '无效插件版本'
         hash=$3
         curl -q -fsSL --proto '=https' --proto-redir '=https' --max-time 90 --max-filesize 16777216 \
-            "https://github.com/IKUNHEIHIE/MintPanel/releases/download/v$2/armguard-v$2-xray-$arch" -o "$next"
+            "https://github.com/IKUNHEIHIE/MintPanel/releases/download/xray-v$2/mintpanel-xray-v$2-$arch" -o "$next"
         chmod 0700 "$next" ;;
     *) die '无效插件操作' ;;
 esac

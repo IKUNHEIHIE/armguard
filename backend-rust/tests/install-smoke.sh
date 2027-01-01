@@ -60,8 +60,8 @@ mintpanel doctor
 python3 -B ../tests/installed.py "$version" --seed-plan --first-login
 AG_TEST_PASSWORD="$password" python3 -B ../tests/host-transfer.py
 # Exercise the separately shipped worker without installing Xray-core.
-arch=$(dpkg --print-architecture)
-plugin="armguard-v$version-xray-$arch"
+plugin=/opt/armguard-v1/modules/armguard-xray
+[[ $("$plugin" --plugin-info | cut -d " " -f4) == "$(cat ../src/xray/VERSION)" ]]
 worker=/opt/armguard-v1/plugins/armguard-xray
 [[ ! -e $worker ]]
 sha256sum --strict -c "$plugin.sha256"

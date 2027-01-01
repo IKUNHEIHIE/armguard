@@ -98,7 +98,11 @@ if [[ $action != rollback ]]; then
             armv7) cpu=arm ;;
             amd64) cpu=x86_64 ;;
         esac
-        [[ $(timeout 8 "./armguard-xray-$arch" --plugin-info) == "armguard-xray 1 $cpu $(cat VERSION)" ]] || die 'Xray 插件包架构或版本错误'
+        required+=(xray-version)
+        [[ -f deploy/xray-version && ! -L deploy/xray-version ]] || die '缺少插件版本信息'
+        plugin_version=$(cat deploy/xray-version)
+        [[ $plugin_version =~ ^[0-9]+\.[0-9]+\.[0-9]+(-(alpha|beta|rc)\.[0-9]+)?$ ]] || die '无效插件版本'
+        [[ $(timeout 8 "./armguard-xray-$arch" --plugin-info) == "armguard-xray 1 $cpu $plugin_version" ]] || die 'Xray 插件包架构或版本错误'
     fi
     for item in "${required[@]}"; do
         [[ -f deploy/$item && ! -L deploy/$item && -s deploy/$item ]] || die "安装包缺少 deploy/$item，现有服务未变更。"
