@@ -37,18 +37,14 @@ function networkDefaults(network:Network,protocol:Protocol){
 }
 interface Row {bound:boolean|null;id:string;name:string;port:number;publicPort?:number;host?:string;network:string;security:string;protocol:string;disabled:boolean;devices:string[];cert?:string;expiry?:string;shared?:boolean;portMode?:string}
 interface Instance extends Service {
-  address?:string;checked:boolean;sharedReady?:boolean;
+  address?:string;checked:boolean;sharedReady?:boolean;targetCheck?:boolean
   boot:boolean;owned:boolean;user:string;binary:string;files:string[];nodes:Row[];port:number|null;socksPort?:number|null
   revision:string;pinned:boolean;external:boolean;renewError:boolean
 }
 interface Release {version:string;date:string;preview:boolean;size:number}
 interface Certificate {id:string;expires:string;fingerprint:string;pem?:string}
 interface CertList {certs:Certificate[];certbot:boolean;webroot:boolean}
-interface Target {name:string;ms:number;source?:string}
-interface Probe {
- names:string[];results:Target[];cached?:boolean;alternatePort?:number
- network?:{region?:string;ipv4?:string;ipv6?:string}
-}
+interface TargetResult {ok:boolean;message:string}
 interface Event {time:number;message:string;level:string}
 type Payload=Record<string,unknown>
 function empty(){
@@ -83,7 +79,7 @@ export class XrayManager implements OnInit {
  // The worker holds a single non-blocking instance lock while probing.
  private pendingProbe=Promise.resolve()
  private probeGeneration=0
- private probeTimer?:number
+ targetResult=signal<TargetResult|null>(null)
  connectionOpen=false
  get connectionText(){
    const d=this.draft
@@ -169,12 +165,6 @@ export class XrayManager implements OnInit {
  creating=false
  private original=empty()
  private initialJson:Payload={}
- candidates=''
- targets:Target[]=[]
- recommendation=''
- networkHint=''
- private autoTarget=''
- private probePort:number|null=null
  certs:Certificate[]=[]
  certMode='existing'
  pem=''
@@ -289,10 +279,9 @@ export class XrayManager implements OnInit {
  async edit(row?:Row,clone=false){
   await this.task(async()=>{
    const i=this.current()!
-   this.recommendation=this.networkHint=this.autoTarget='';this.probePort=null
    this.stopProbe()
-   this.selected=row;this.targets=[];this.certs=[];this.custom=false;this.onlyRaw=false;this.raw=''
-   this.certMode='existing';this.agree=false;this.candidates='';this.certbot=this.webroot=false
+   this.selected=row;this.certs=[];this.custom=false;this.onlyRaw=false;this.raw=''
+   this.certMode='existing';this.agree=false;this.certbot=this.webroot=false
    this.creating=!row||clone
    this.quick=!row
    this.chosen=row?undefined:PRESETS[0]
@@ -326,78 +315,53 @@ export class XrayManager implements OnInit {
    }
    this.original={...d}
    this.modal.set('edit')
-   if(!row)this.scheduleProbe()
    if(!this.custom&&d.security==='tls'&&d.sni&&row?.cert)await this.loadCerts()
   })
  }
  ngOnDestroy(){this.stopProbe()}
- private stopProbe(){
-   window.clearTimeout(this.probeTimer)
-   this.probeGeneration++;this.probing.set(false)
+ stopProbe(){
+   this.probeGeneration++
+   this.probing.set(false)
+   this.targetResult.set(null)
  }
- // Avoid a network lookup if the user immediately switches away from REALITY.
- private scheduleProbe(){
-   this.probing.set(true)
-   this.probeTimer=window.setTimeout(()=>{
-     this.probing.set(false)
-     if(!this.busy()&&!this.custom&&!this.draft.dest)this.probe(false,false)
-   },500)
+ manualTarget(name:string){
+   const d=this.draft
+   this.stopProbe()
+   if(!d.sni.trim()||d.sni===d.dest)d.sni=name
+   d.dest=name
  }
- probe(remember=false,refresh=true){
-   if(this.probing())return
+ private realityFields(){
+   const {dest,destPort,sni}=this.draft
+   return {dest:dest.trim().toLowerCase(),destPort,sni:sni.trim().toLowerCase()}
+ }
+ probe(){
+   const d=this.draft
+   if(this.busy()||this.probing()||this.custom||d.security!=='reality'||!d.dest.trim())return
+   this.error.set('');this.notice.set('');this.targetResult.set(null)
+   // The offline page can run against an older worker whose probe discovers candidates.
+   if(!this.current()?.targetCheck){
+     this.targetResult.set({ok:false,message:'请先更新 Xray 管理插件，再检测目标域名。'})
+     return
+   }
    const generation=++this.probeGeneration
-   this.error.set('')
-   this.pendingProbe=this.detect(generation,remember,refresh).catch(e=>{
-     if(this.probeGeneration===generation)this.error.set((e as Error).message)
+   this.probing.set(true)
+   const params={...this.realityFields(),port:d.port,host:d.host,id:d.clone?'':d.id}
+   this.pendingProbe=this.call<{ms:number}>('probe',params).then(r=>{
+     if(generation!==this.probeGeneration)return
+     if(!Number.isFinite(r?.ms))throw Error('检测结果无效，请刷新插件页面。')
+     this.targetResult.set({ok:true,message:'检测通过 · 证书有效 · TLS 1.3 · HTTP/2 · 握手 '+r.ms+' ms'})
+   }).catch(e=>{
+     if(generation===this.probeGeneration)this.targetResult.set({ok:false,message:(e as Error).message})
+   }).finally(()=>{
+     if(generation===this.probeGeneration)this.probing.set(false)
    })
  }
- private async detect(generation:number,remember:boolean,refresh:boolean){
-   this.probing.set(true)
-   const d=this.draft,{dest,sni,port,portMode,destPort}=d
-   const suggestPort=!this.selected&&portMode==='auto'&&port===443&&!dest&&!d.publicPort
-   const inputs=this.candidates
-   this.targets=[];this.networkHint=this.recommendation=''
-   try{
-     const names=remember?inputs.split(/[\s,]+/).filter(Boolean):[]
-     const r=await this.call<Probe>('probe',{names,remember,port,refresh,suggestPort})
-     if(generation!==this.probeGeneration||d!==this.draft||this.custom||d.security!=='reality')return
-     if(this.candidates===inputs)this.candidates=r.names.join('\n')
-     const net=r.network
-     if(net){
-       const region=net.region&&new Intl.DisplayNames(['zh-CN'],{type:'region'}).of(net.region)
-       this.networkHint=[region,net.ipv4&&'IPv4',net.ipv6&&'IPv6',r.cached&&'24 小时内的检测结果'].filter(Boolean).join(' · ')
-       if(!d.host&&!this.selected&&!this.endpoint&&net.ipv4){
-         d.host=net.ipv4
-         this.networkHint+=' · 已填入出口 IP，请确认可从公网直连'
-       }
-     }
-     if(d.port!==port||d.portMode!==portMode)return
-     if(r.alternatePort){
-       if(!suggestPort||d.dest||d.sni||d.publicPort||!r.results.length||destPort!==d.destPort)return
-       d.port=r.alternatePort
-       this.recommendation='网站仍使用 443，已为新节点建议端口 '+d.port+'。请确认防火墙和安全组已放行。'
-     }
-     this.probePort=d.port
-     this.targets=r.results
-     if(!r.results.length)return
-     if(!dest&&!sni||dest===this.autoTarget&&sni===dest){
-       if(dest===d.dest&&d.sni===sni&&d.destPort===443)this.target(r.results[0].name,true)
-     }
-   }finally{if(generation===this.probeGeneration)this.probing.set(false)}
- }
- get matches(){return this.draft.port===this.probePort?this.targets:[]}
- target(name:string,auto=false){
-   this.autoTarget=auto?name:''
-   this.draft.dest=this.draft.sni=name;this.draft.destPort=443
- }
- manualTarget(name:string){this.autoTarget='';this.draft.sni=name}
  setCreator(quick:boolean){
    if(this.selected||this.busy()||quick===this.quick)return
    this.quick=quick
    this.error.set('');this.notice.set('')
    // Keep the custom draft intact until the user explicitly picks a replacement.
    if(quick){this.stopProbe();this.chosen=undefined}
-   else if(!this.custom&&this.draft.security==='reality'&&!this.draft.dest&&!this.probing())this.scheduleProbe()
  }
  choosePreset(p:Preset){
    if(!this.quick||this.selected||this.busy()||p===this.chosen)return
@@ -429,7 +393,6 @@ export class XrayManager implements OnInit {
      else if(d.sni)void this.certAction('certs')
    }else{
      d.sni=d.dest
-     if(!d.dest)this.scheduleProbe()
    }
    this.connectionOpen=!d.host||!d.name.trim()||!d.port
  }
@@ -479,7 +442,6 @@ export class XrayManager implements OnInit {
    d.sni=value==='tls'?(this.original.security==='tls'&&this.original.sni||this.preferredTlsName):value==='reality'?d.dest:''
    this.suggestTlsPort()
    if(value==='tls'&&d.sni)void this.certAction('certs')
-   if(value==='reality'&&!d.dest&&!this.selected)this.scheduleProbe()
  }
  remoteSocks(allow:boolean){
    const d=this.draft
@@ -515,6 +477,7 @@ export class XrayManager implements OnInit {
    return this.draft.protocol!=='socks'&&(this.draft.portMode==='shared'||(this.draft.portMode==='auto'&&!this.custom&&this.draft.port===443&&this.current()?.sharedReady))
  }
  selectMode(mode:string){
+   this.stopProbe()
    const d=this.draft
    d.portMode=mode;this.suggestedTlsPort=null
    if(mode==='shared'){d.port=443;d.publicPort=null}
@@ -531,7 +494,7 @@ export class XrayManager implements OnInit {
   if(!this.custom&&d.network!=='tcp'&&d.path&&(!d.path.startsWith('/')||/[\s?#]/.test(d.path))){
     this.error.set('传输路径应以 / 开头，不能包含空白、查询参数或片段');return
   }
-  if(!this.custom&&d.security==='reality'&&!d.dest.trim()){this.error.set('请填写目标域名，或从候选域名中自动选择');return}
+  if(!this.custom&&d.security==='reality'&&!d.dest.trim()){this.error.set('请填写 REALITY 目标域名');return}
   if(!this.custom&&this.tlsIp&&this.sharing){this.connectionOpen=true;this.error.set('共享 443 需要独立域名。使用 IP 证书时请选择独立端口。');return}
   if(!this.custom&&d.security==='tls'&&this.certMode!=='existing'){this.error.set('请先完成证书操作或选择已有证书');return}
   if(!this.custom&&d.security==='tls'&&!d.cert&&(!d.id||this.selected?.cert||this.selected?.security!=='tls')){
@@ -563,7 +526,7 @@ export class XrayManager implements OnInit {
      if(d.network!=='tcp')Object.assign(payload,{path:d.path||'/',httpHost:d.httpHost.trim()})
      if(d.network==='xhttp')payload.mode=d.mode
      if(protocol==='vless'&&d.network==='tcp')payload.vision=d.vision
-     if(security==='reality')Object.assign(payload,{dest:d.dest,destPort:d.destPort,sid:d.sid,rotate:d.rotate})
+     if(security==='reality')Object.assign(payload,this.realityFields(),{sid:d.sid,rotate:d.rotate})
      else {
        payload.cert=d.cert
        if(d.alpn||this.original.alpn)payload.alpn=d.alpn.split(',').map(v=>v.trim()).filter(Boolean)

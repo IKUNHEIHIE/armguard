@@ -1,4 +1,4 @@
-// No network or credentials. Exercise the bundled editor against both plugin reply formats.
+// No network or credentials. Exercise manual REALITY checks and the offline compatibility page.
 const {chromium}=require('playwright-core')
 const assert=require('node:assert/strict'),path=require('node:path')
 const {current}=require('./plugin-ui.cjs')
@@ -8,7 +8,8 @@ const {current}=require('./plugin-ui.cjs')
   const page=await browser.newPage({reducedMotion:'reduce',viewport:{width:1160,height:900}})
   page.setDefaultTimeout(6500)
   const errors=[],requests=[],pages=[],saved=[]
-  let broken=false,enabled=false
+  let broken=false,enabled=false,releaseProbe
+  const slow=new Promise(resolve=>{releaseProbe=resolve})
   page.on('pageerror',e=>errors.push(e.message))
   page.on('console',message=>{if(message.type()==='error')console.error(message.text())})
   const instance={managed:true,supported:true,unit:'xray.service',version:'fixture',nodes:[],address:'192.0.2.1',sharedReady:true,port:8443,socksPort:1081,revision:'fixture'}
@@ -29,14 +30,14 @@ const {current}=require('./plugin-ui.cjs')
      if(q.name==='status'&&!enabled)data={enabled:false,instances:[]}
      else if(q.name==='status'||q.name==='enable'){
        enabled=true
-       data={enabled,instances:[instance],plugin_version:'1.4.2',
+       data={enabled,instances:[instance],plugin_version:broken?'1.4.2':'1.5.2',
          plugin_ui:broken?{api:1,sha256:'0'.repeat(64)}:current.manifest}
      }
      else if(q.name==='plugin_ui'){
        pages.push(q.target)
        data=broken&&q.target==='installed'?{...current.data,sha256:'0'.repeat(64)}:current.data
      }
-     else if(q.name==='inspect')data=instance
+     else if(q.name==='inspect')data={...instance,targetCheck:!broken}
      else if(q.name==='certs'){
       const {domain}=JSON.parse(q.content)
       data={certs:[{id:'self/'+domain,expires:'2030-01-01',pem:'fixture'}],certbot:false,webroot:false}
@@ -54,17 +55,18 @@ const {current}=require('./plugin-ui.cjs')
         {id:'tag:off',name:'备用节点',host:'2001:db8::2',network:'tcp',port:9443,protocol:'vmess',security:'tls',bound:null,disabled:true,devices:['备用']}
        ]
       }
-      data=instance
+      data={...instance,targetCheck:!broken}
      }
      else if(q.name==='node'){
       data={inbound:{listen:'0.0.0.0',settings:{users:[{id:'test-id'}]},streamSettings:{method:'xhttp',security:'reality',realitySettings:{target:'owned.example:443',serverNames:['owned.example']},xhttpSettings:{path:'/original',host:'http.example',mode:'stream-up'}}},
        transport:{network:'xhttp',path:'/original',host:'http.example',mode:'stream-up'},meta:{}}
      }
      else if(q.name==='probe'){
-      requests.push(JSON.parse(q.content))
-      data=requests.length===1
-       ?{names:[],results:[{name:'owned.example',ms:8,source:'托管网站'}],network:{region:'US',ipv4:'192.0.2.1'},cached:true,alternatePort:8443}
-       :{names:[],results:[{name:'second.example',ms:13}]}
+      const params=JSON.parse(q.content)
+      requests.push(params)
+      if(params.dest==='slow.example')await slow
+      if(params.dest==='old.example')return r.fulfill({json:{code:422,message:'TLS 1.3 握手失败'}})
+      data={ms:params.dest==='slow.example'?99:13}
      }else throw Error('Unexpected Xray operation '+q.name)
     }
    }
@@ -79,24 +81,36 @@ const {current}=require('./plugin-ui.cjs')
   assert.deepEqual(pages,[])
   await click('安装插件')
   await click('新建节点')
-  await page.getByText(/已为新节点建议端口 8443/).waitFor()
-  const field=page.getByPlaceholder('授权的 HTTPS 站点')
-  assert.equal(await field.inputValue(),'owned.example')
+  const field=page.getByLabel('REALITY 目标域名')
+  const check=page.getByRole('button',{name:'检测',exact:true})
+  const status=page.locator('#target-status')
+  assert.equal(await field.inputValue(),'')
+  assert.equal(await check.isDisabled(),true)
+  await click('创建并启动')
+  await page.getByText('请填写 REALITY 目标域名').waitFor()
+  assert.equal(saved.length,0)
   assert.equal(await page.getByPlaceholder('服务器公网域名或 IP').count(),0)
   await page.getByRole('button',{name:/修改连接/}).click()
   assert.equal(await page.getByPlaceholder('服务器公网域名或 IP').inputValue(),'192.0.2.1')
   await page.getByRole('button',{name:/收起/}).click()
-  assert.equal(requests[0].suggestPort,true)
-  assert.equal(requests[0].refresh,false)
-  await field.fill('manual.example')
-  await click('重新检测')
-  await page.getByRole('button',{name:/second.example/}).waitFor()
-  assert.equal(requests[1].refresh,true)
-  assert.equal(requests[1].port,8443)
-  assert.equal(await field.inputValue(),'manual.example')
-  await page.getByRole('button',{name:/second.example/}).click()
-  await page.waitForFunction(()=>document.querySelector('input[placeholder="授权的 HTTPS 站点"]')?.value==='second.example')
-  assert.equal(await field.inputValue(),'second.example')
+  await field.fill('old.example')
+  assert.deepEqual(requests,[])
+  await check.click()
+  await status.getByText(/检测未通过.*TLS 1.3 握手失败/).waitFor()
+  assert.equal(await field.inputValue(),'old.example')
+  assert.deepEqual(requests[0],{dest:'old.example',destPort:443,sni:'old.example',port:443,host:instance.address,id:''})
+  await field.fill('slow.example')
+  assert.doesNotMatch(await status.innerText(),/握手失败/)
+  await check.click()
+  await page.getByRole('button',{name:'检测中…'}).waitFor()
+  assert.equal(await page.getByRole('button',{name:'创建并启动'}).isDisabled(),true)
+  await field.fill(' Manual.Example ')
+  releaseProbe()
+  await check.click()
+  await status.getByText(/检测通过.*TLS 1.3.*HTTP\/2.*13 ms/).waitFor()
+  assert.equal(requests.length,3)
+  assert.equal(requests[2].sni,'manual.example')
+  assert.equal(await field.inputValue(),' Manual.Example ')
   const create=async()=>{
     await click('创建并启动')
     await page.locator('.editor').waitFor({state:'detached'})
@@ -107,7 +121,8 @@ const {current}=require('./plugin-ui.cjs')
   assert.equal(reality.network,'tcp')
   assert.equal(reality.path,undefined)
   assert.equal(reality.fingerprint,'chrome')
-  assert.equal(reality.sni,'second.example')
+  assert.equal(reality.sni,'manual.example')
+  assert.equal(reality.port,443)
   assert.equal(reality.dest,reality.sni)
   assert.equal(reality.cert,undefined)
   const customCreate=async()=>{await click('新建节点');await click('自定义创建')}
@@ -192,6 +207,7 @@ const {current}=require('./plugin-ui.cjs')
   const pathField=page.getByLabel('传输路径'),hostField=page.getByLabel('HTTP Host')
   await customCreate()
   await click('XHTTP')
+  assert.equal(await page.getByText(/自动选择候选域名|重新检测|保存并检测/).count(),0)
   assert.equal(await pathField.inputValue(),'/xhttp')
   await field.fill('manual.example')
   await hostField.fill('http.example.org')
@@ -201,7 +217,25 @@ const {current}=require('./plugin-ui.cjs')
   await pathField.fill('/example')
   await page.getByText('高级参数',{exact:true}).click()
   await page.getByLabel('XHTTP 模式').selectOption('stream-up')
+  const targetPort=page.getByLabel('目标端口')
+  const targetSni=page.getByLabel('服务器名称 SNI')
+  await targetPort.fill('9443')
+  await targetSni.fill('sni.example')
+  await field.fill('custom.example')
+  assert.equal(await targetSni.inputValue(),'sni.example')
+  assert.equal(requests.length,3)
+  await check.click()
+  await status.getByText(/检测通过/).waitFor()
+  assert.deepEqual(requests.at(-1),{dest:'custom.example',destPort:9443,sni:'sni.example',port:443,host:instance.address,id:''})
+  await targetPort.fill('8443')
+  assert.doesNotMatch(await status.innerText(),/检测通过/)
+  await check.click()
+  await status.getByText(/检测通过/).waitFor()
+  await targetSni.fill('new.example')
+  assert.doesNotMatch(await status.innerText(),/检测通过/)
   const xhttp=await create()
+  assert.equal(xhttp.sni,'new.example')
+  assert.equal(xhttp.destPort,8443)
   assert.equal(xhttp.network,'xhttp')
   assert.equal(xhttp.mode,'stream-up')
   assert.equal(xhttp.httpHost,'http.example.org')
@@ -232,8 +266,10 @@ const {current}=require('./plugin-ui.cjs')
   for(const name of ['path','httpHost','mode','cert','alpn'])assert.equal(back[name],undefined)
   await page.setViewportSize({width:390,height:840})
   await customCreate()
-  await page.getByRole('button',{name:/second.example/}).waitFor()
-  assert.equal(await field.inputValue(),'second.example')
+  assert.equal(await field.inputValue(),'')
+  await field.fill('mobile.example')
+  await check.click()
+  await status.getByText(/检测通过/).waitFor()
   assert.equal(await page.locator('.editor').evaluate(el=>el.scrollWidth<=el.clientWidth+1),true)
   await click('XHTTP')
   await pathField.waitFor()
@@ -282,6 +318,12 @@ const {current}=require('./plugin-ui.cjs')
   assert.equal(await pathField.inputValue(),'/original')
   assert.equal(await hostField.inputValue(),'http.example')
   assert.equal(await field.inputValue(),'owned.example')
+  assert.equal(requests.length,6)
+  await check.click()
+  await status.getByText(/检测通过/).waitFor()
+  assert.equal(requests.at(-1).id,'tag:original')
+  assert.equal(requests.at(-1).port,443)
+  assert.equal(requests.at(-1).dest,'owned.example')
   await page.getByText('高级参数',{exact:true}).click()
   assert.equal(await page.getByLabel('XHTTP 模式').inputValue(),'stream-up')
   await click('取消')
@@ -294,7 +336,10 @@ const {current}=require('./plugin-ui.cjs')
   await click('打开 Xray 管理')
   await page.getByText(/已使用随面板提供的兼容页面/).waitFor()
   await click('新建节点')
-  await page.getByRole('button',{name:/second.example/}).waitFor()
+  await field.fill('offline.example')
+  await check.click()
+  await status.getByText(/请先更新 Xray 管理插件/).waitFor()
+  assert.equal(requests.length,7)
   assert.deepEqual(pages,['installed','installed','offline'])
   assert.equal(await page.locator('mat-dialog-container').count(),1)
   await click('取消')
@@ -305,6 +350,6 @@ const {current}=require('./plugin-ui.cjs')
   console.log('PASS independent UI, reuse, integrity fallback and cleanup')
   console.log('PASS XHTTP and WebSocket selection, paths, TLS, ALPN and switching back to TCP')
   console.log('PASS protocol presets, certificate reuse, clean payloads and local SOCKS5 defaults')
-  console.log('PASS suggested port, manual override, force refresh, legacy reply and mobile layout')
+  console.log('PASS manual targets, explicit checks, SNI and port overrides, stale replies, old worker and mobile layout')
  }finally{await browser.close()}
 })().catch(e=>{console.error(e);process.exitCode=1})

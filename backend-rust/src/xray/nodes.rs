@@ -493,31 +493,20 @@ fn build(i: &Instance, d: &Value, n: &mut Node, meta: &mut Value, clone: bool) -
         meta["sni"] = json!(sni);
         match security {
             "reality" => {
-                let dest = s(&d["dest"]);
-                if !domain_valid(dest) || !domain_valid(sni) {
-                    return Err((400, "请指定有效的 REALITY 目标域名与 SNI"));
-                }
-                let target_port = port(&d["destPort"]);
-                if target_port == 0 {
-                    return Err(INVALID);
-                }
+                let input = targets::Target::parse(d)?;
                 let previous = &old["streamSettings"]["realitySettings"];
-                let target = format!("{dest}:{target_port}");
+                let target = format!("{}:{}", input.dest, input.port);
                 let old_port = if meta["shared"] == true {
                     443
                 } else {
                     port(&old["port"])
                 };
-                let new_port = if d["portMode"] == "shared" {
-                    443
-                } else {
-                    port(&d["port"])
-                };
                 if clone
-                    || old_port != new_port
+                    || old_port != input.listen
+                    || previous["serverNames"][0] != sni
                     || (previous["target"] != target && previous["dest"] != target)
                 {
-                    targets::check_target(i, dest, target_port, new_port)?;
+                    input.addresses(i)?;
                 }
                 st.as_object_mut().ok_or(INVALID)?.remove("tlsSettings");
                 let r = &mut st["realitySettings"];

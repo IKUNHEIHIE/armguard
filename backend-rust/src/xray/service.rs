@@ -381,7 +381,7 @@ impl Instance {
         Ok(
             json!({"address":certs::public_address(),"checked":checked,"unit":self.unit,"version":self.version,"managed":self.managed(),"active":self.active,"boot":self.boot,
  "user":self.user,"binary":self.plan.bin,"files":self.plan.files.keys().collect::<Vec<_>>(),"revision":self.rev(),"nodes":rows,"port":port,"socksPort":socks_port,
- "sharedReady":shared,"renewError":self.home.join("renew-error").exists(),"pinned":self.home.join("pin").exists(),
+ "sharedReady":shared,"targetCheck":true,"renewError":self.home.join("renew-error").exists(),"pinned":self.home.join("pin").exists(),
  "owned":self.unit==UNIT,"external":!self.plan.bin.starts_with(OPT)}),
         )
     }

@@ -1,5 +1,14 @@
 # 版本记录
 
+## Xray 管理插件 1.5.2 · REALITY 目标检测
+
+[插件正式版与更新说明](https://github.com/IKUNHEIHIE/MintPanel/releases/tag/xray-v1.5.2) · 适用于 MintPanel 1.4.2 及以上版本
+
+- 新建节点时手填目标域名。移除自动推荐、候选列表、出口查询和推荐缓存。编辑与克隆保留原目标，手动设置的 SNI 可独立修改。
+- 点「检测」检查当前目标端口、SNI、证书、TLS 1.3 和 HTTP/2。显示握手耗时或失败原因。检测不改动节点，也不会重启服务。
+
+[使用说明](backend-rust/GUIDE.md#节点与证书) · [本地验证](backend-rust/TESTING.md#reality-目标检测验证)
+
 ## MintPanel 1.4.3 · IPv6 与双向端口转发
 
 [正式版与升级说明](https://github.com/IKUNHEIHIE/MintPanel/releases/tag/v1.4.3) · [发布验证](backend-rust/TESTING.md#143-发布验证)

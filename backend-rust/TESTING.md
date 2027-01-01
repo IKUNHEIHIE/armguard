@@ -1,3 +1,12 @@
+# REALITY 目标检测验证
+
+Xray 管理插件 1.5.2 开发版，MintPanel 1.4.3。Ubuntu 24.04 AMD64（WSL），Rust 1.85.1，Windows AMD64 Chrome。
+
+- `cargo test --locked --bin armguard-xray` 通过 31 项测试，覆盖手填字段、地址过滤、错误分类和内嵌页面校验。
+- 在临时副本中直接调用检测函数，用回环 HTTPS 站点和临时证书测试自定义端口及独立 SNI。TLS 1.3 与 HTTP/2 成功，TLS 1.2、仅 HTTP/1.1、证书名称不匹配分别得到对应提示。信任设置仅对本次测试生效。
+- 独立页面生产构建与 `tests/xray-targets.cjs` 通过。浏览器模拟面板接口，覆盖空目标、无自动请求、手动检测、迟到的响应、端口与 SNI 修改、旧插件兼容页及 390 像素宽布局。
+- 未在公网服务器或 ARM 真机上部署，未验证真实节点的客户端连接和在线更新。
+
 # 1.4.3 发布验证
 
 [正式构建](https://github.com/IKUNHEIHIE/MintPanel/actions/runs/53135379623) · [正式版下载](https://github.com/IKUNHEIHIE/MintPanel/releases/tag/v1.4.3) · [端口转发实测](#双向端口转发验证)

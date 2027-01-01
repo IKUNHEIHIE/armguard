@@ -38,11 +38,11 @@
 - 只改插件时更新插件版本和同目录的 RELEASE.md，走 [.github/workflows/xray.yml](.github/workflows/xray.yml)。手动运行只构建、测试和上传工作流产物。获得明确授权后推送与插件版本一致的独立标签（如 xray-v1.4.1）。正式版本号必须递增，预发布不进入更新通道。不要将插件设为仓库 Latest。
 - 更新检查按需读取 GitHub 的公开发布列表，最多 4 页，每页 12 条，仅识别稳定的 xray-v1.*。安装前服务端重新检查版本和同名 SHA-256，固定仓库、包名和架构。单独更新不得重启面板或 Xray-core。旧面板的手动安装仍支持本地文件与 SHA-256。
 
-### 推荐功能回归
+### REALITY 手动检测回归（插件 1.5.2）
 
-`backend-rust/src/xray/targets.rs` 处理目标来源、共享 443 冲突、出口识别和缓存。保留旧响应的 `names`、`results[].name` 和 `results[].ms`。管理界面按需使用新增字段 `source`、`network`、`cached` 和 `alternatePort`。只有全新节点的自动端口模式会发送 `suggestPort` 请求端口建议。不要改变已保存的节点或启动后台巡检。
+`backend-rust/src/xray/targets.rs` 处理手填域名和共享 443 冲突。只有用户点「检测」才调用 `probe`。参数为 `dest`、`destPort`、`sni`、监听端口 `port`、客户端地址 `host` 和编辑中的节点 `id`。新建与克隆时传空 ID。只解析目标，固定校验后的地址并用表单 SNI 做 HTTPS 校验。成功返回 `ms`，失败使用标准错误消息。保存共用地址检查，不重复发起 HTTPS 请求。
 
-运行 `cargo test --manifest-path backend-rust/Cargo.toml --locked --bin armguard-xray`。用生产前端构建和 Playwright Core 执行 `node backend-rust/tests/xray-targets.cjs`，检查旧版响应、手填保护和手机布局。发布后核对仓库 Latest 指向面板，检查旧插件能发现独立更新，更新后再次检查两个组件的版本。
+兼容页面通过 `inspect.targetCheck` 判断插件是否支持单目标检测。旧页面的候选请求只返回空列表，不读取或写入旧缓存。运行 `cargo test --manifest-path backend-rust/Cargo.toml --locked --bin armguard-xray`。用生产前端构建和 Playwright Core 执行 `node backend-rust/tests/xray-targets.cjs`，检查无自动请求、手动 SNI、端口变更、异步结果失效、旧插件和手机布局。
 
 ## 1.4 品牌兼容
 
@@ -93,7 +93,7 @@
 Xray 管理是独立于四个基础应用的可选插件，面向个人用户的单机多节点管理。接手前请阅读 `docs/XRAY-PLAN.md` 中的「明确不开发的功能」。这七项已永久排除，不列入后续版本或待办清单。
 
 - 前端 `frontend/src/v1/xray/` 由应用商店延迟加载，无独立路由。独立页面将二维码库打包在插件中。请求经 `POST /api/v1/admin` 的 `op=xray` 进入管理员套接字。请求体的 `content` 可能包含密钥，审计只记录操作名。
-- Rust 代码在 `backend-rust/src/xray/`。`service.rs` 处理实例、版本切换和失败自动回滚，`releases.rs` 处理 GitHub 资产，`nodes.rs` 处理入站和分享，`certs.rs` 处理证书，`targets.rs` 处理推荐与目标检查。`armguard-web --xray-check` 用于只读发现和校验，`--xray-renew` 供 Certbot 部署钩子使用。
+- Rust 代码在 `backend-rust/src/xray/`。`service.rs` 处理实例、版本切换和失败自动回滚，`releases.rs` 处理 GitHub 资产，`nodes.rs` 处理入站和分享，`certs.rs` 处理证书，`targets.rs` 处理手填目标的地址与兼容性检查。`armguard-web --xray-check` 用于只读发现和校验，`--xray-renew` 供 Certbot 部署钩子使用。
 - 操作通过 `/run/armguard-xray.lock` 串行执行。配置或内核变更前仅记录上一份 `previous`。旧版 `initial`、`backup`、`version` 文件仅供清理内核时识别引用。已移除 `detach`、`backup`、`restore` 操作及 `inspect` 的快照字段。新装实例的 systemd 服务为 `armguard-xray.service`。内核在 `/opt/armguard-xray`，管理数据与实际配置位置见用户手册。禁止提交业务配置、分享链接和证书密钥。
 - 最小验证可先运行 `cargo test --manifest-path backend-rust/Cargo.toml --locked --bin armguard-xray xray` 与 `npm run build:v1`。独立空白 systemd 客机上的集成测试说明见 [验证记录](backend-rust/TESTING.md)。
 
