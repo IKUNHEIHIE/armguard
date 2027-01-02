@@ -2,14 +2,14 @@
 #![forbid(unsafe_code)]
 #[path = "../admin.rs"]
 mod admin;
-#[path = "../firewall/relay.rs"]
-mod relay;
-#[path = "../plugins.rs"]
-mod plugins;
 #[path = "../engine_status.rs"]
 mod engine_status;
+#[path = "../plugins.rs"]
+mod plugins;
 #[path = "../hosting_protocol.rs"]
 mod protocol;
+#[path = "../firewall/relay.rs"]
+mod relay;
 include!("../web_common.rs");
 include!("../site_render.rs");
 #[path = "../panel_access.rs"]
@@ -18,6 +18,12 @@ mod panel_access;
 mod site_root;
 #[path = "../static_site.rs"]
 mod static_site;
+#[path = "../web_certificates.rs"]
+mod web_certificates;
+#[path = "../renewals.rs"]
+mod renewals;
+#[path = "../renewal_writer.rs"]
+mod renewal_writer;
 use protocol::{domain_valid, Reply, Request};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -129,6 +135,7 @@ fn replace(target: &str, data: Option<&[u8]>) -> Result<()> {
         .and_then(|d| d.sync_all())
         .map_err(failure)
 }
+#[allow(clippy::too_many_arguments)]
 fn apply(
     old: Option<&Site>,
     new: Option<&Site>,
@@ -137,17 +144,26 @@ fn apply(
     adopt: bool,
     welcome: bool,
     archive: Option<fs::File>,
+    preview: bool,
+    confirm: Option<&str>,
+    restored: Option<String>,
 ) -> Result<Value> {
     let domain = &old.or(new).ok_or(BAD)?.domain;
     let target = path(domain);
-    let previous = if old.is_some() {
-        Some(fs::read(&target).map_err(failure)?)
-    } else {
-        None
+    let conf = match restored {
+        Some(body) => Some(body),
+        None => new
+            .map(|site| for_listener(site, render(site)?))
+            .transpose()?,
     };
-    let conf = new
-        .map(|site| for_listener(site, render(site)?))
-        .transpose()?;
+    let (review, prior) = site_history::review(old, new, conf.as_deref(), preview, confirm)?;
+    if let Some(data) = review {
+        return Ok(data);
+    }
+    let previous = prior.map(String::into_bytes);
+    if let Some(bytes) = &previous {
+        site_history::remember(domain, bytes)?;
+    }
     if let Some(site) = new.filter(|s| s.revision_content()) {
         if site.bundle {
             let assets = assets.ok_or(BAD)?;
@@ -161,6 +177,12 @@ fn apply(
             file(&content(site), html.ok_or(BAD)?.as_bytes(), 0o644)?;
         }
     }
+    if fs::read(&target).ok() != previous {
+        if let Some(site) = new.filter(|s| s.revision_content()) {
+            discard(site);
+        }
+        return Err(CONFLICT);
+    }
     let failed = (|| {
         replace(&target, conf.as_deref().map(str::as_bytes))?;
         let conflict = (409, "Nginx 配置冲突或重载失败，已恢复先前配置");
@@ -168,7 +190,9 @@ fn apply(
             return Err(conflict);
         }
         let ports = match new {
-            Some(site) if site.enabled && !old.is_some_and(|s| s.enabled) => {
+            Some(site)
+                if site.enabled && !old.is_some_and(|s| s.enabled && (s.tls || !site.tls)) =>
+            {
                 admin::firewall::website_ports(site.tls)?
             }
             _ => None,
@@ -219,7 +243,18 @@ fn certificate(domain: &str) -> Value {
     let Some(info) = text(
         "/usr/bin/openssl",
         &[
-            "x509", "-in", &file, "-noout", "-issuer", "-enddate", "-serial",
+            "x509",
+            "-in",
+            &file,
+            "-noout",
+            "-issuer",
+            "-subject",
+            "-enddate",
+            "-serial",
+            "-ext",
+            "subjectAltName",
+            "-sha256",
+            "-fingerprint",
         ],
     ) else {
         return Value::Null;
@@ -231,8 +266,29 @@ fn certificate(domain: &str) -> Value {
     };
     let expires = text("/usr/bin/date", &["-u", "-d", field("notAfter="), "+%s"])
         .and_then(|s| s.parse::<i64>().ok());
-    json!({"xray":plugins::affected(domain),"issuer":field("issuer="),"expires":expires,"serial":field("serial="),
-        "renewal":Path::new(&format!("/etc/letsencrypt/renewal/{domain}.conf")).is_file()})
+    let issuer = field("issuer=");
+    let renewal = Path::new(&format!("/etc/letsencrypt/renewal/{domain}.conf")).is_file();
+    let kind = if issuer.contains("CloudFlare Origin") || issuer.contains("Cloudflare Origin") {
+        "Cloudflare Origin"
+    } else if issuer == field("subject=") {
+        "自签名"
+    } else if issuer.contains("Let's Encrypt") {
+        "Let's Encrypt"
+    } else if issuer.contains("ZeroSSL") {
+        "ZeroSSL"
+    } else if renewal {
+        "ACME"
+    } else {
+        "第三方证书"
+    };
+    let names = info
+        .lines()
+        .flat_map(|l| l.split(','))
+        .filter_map(|s| s.trim().strip_prefix("DNS:"))
+        .collect::<Vec<_>>();
+    json!({"xray":plugins::affected(domain),"issuer":issuer,"expires":expires,"serial":field("serial="),
+        "kind":kind,"names":names,"fingerprint":info.lines().find_map(|s|s.split_once("Fingerprint=").map(|v|v.1)),
+        "renewal":renewal,"renewal_result":renewal.then(||renewal_writer::status(domain)).flatten()})
 }
 fn inventory(policy: &Policy) -> Result<Value> {
     let domains = policy.protected_domains(panel_access::reserved()?)?;
@@ -253,14 +309,17 @@ fn inventory(policy: &Policy) -> Result<Value> {
             list.push(site);
         }
     }
+    let standalone: Vec<_> = web_certificates::standalone_domains()?
+        .into_iter()
+        .filter(|domain| !domains.contains(domain) && !Path::new(&path(domain)).exists())
+        .map(|domain| json!({"standalone":true,"domain":domain,"certificate":certificate(&domain)}))
+        .collect();
     list.sort_by(|a, b| a["domain"].as_str().cmp(&b["domain"].as_str()));
-    Ok(
-        json!({"list":list,"panels":panels,
+    Ok(json!({"list":list,"panels":panels,"standalone":standalone,
         "panel":domains.first().map_or("", String::as_str),
         "certificate":panels.first().map(|p| &p["certificate"]),
         "ports":policy.ports,"timer":run("/usr/bin/systemctl",&["is-active","--quiet","certbot.timer"]),
-        "nginx":admin::ready("web")}),
-    )
+        "nginx":admin::ready("web")}))
 }
 fn certbot_args<'a>(
     action: &str,
@@ -299,11 +358,44 @@ fn certbot_args<'a>(
     Ok(args)
 }
 
-fn certbot(action: &str, domain: &str, aliases: &[String], agree_tos: bool) -> Result<()> {
-    let output = Command::new("/usr/bin/certbot")
-        .args(certbot_args(action, domain, aliases, agree_tos)?)
-        .output()
-        .map_err(|_| (502, "无法启动 Certbot，请检查软件安装状态"))?;
+fn certbot(req: &Request, aliases: &[String]) -> Result<()> {
+    let action = req.action.as_str();
+    let domain = req.domain.as_str();
+    if action != "issue"
+        && (!Path::new(&format!("/etc/letsencrypt/renewal/{domain}.conf")).is_file()
+            || action == "test" && certificate(domain)["kind"] == "ZeroSSL")
+    {
+        return Err((409, "该证书不支持此续期操作"));
+    }
+    let config = req
+        .eab
+        .as_ref()
+        .map(web_certificates::AcmeConfig::new)
+        .transpose()?;
+    let mut args = certbot_args(action, domain, aliases, req.agree_tos == Some(true))?;
+    let mut command = Command::new("/usr/bin/certbot");
+    if let Some(config) = &config {
+        args.retain(|&arg| arg != "--register-unsafely-without-email");
+        command.arg("--config").arg(config.path());
+    }
+    let before = (action == "renew").then(|| certificate(domain));
+    let output = command.env("MINTPANEL_CERTBOT", "1").args(args).output();
+    if let Some(before) = before {
+        use renewals::Outcome;
+        let after = certificate(domain);
+        let outcome = if !output.as_ref().is_ok_and(|o| o.status.success()) || after.is_null() {
+            Outcome::Failed
+        } else if before["serial"] != after["serial"] {
+            Outcome::Renewed
+        } else {
+            Outcome::Unchanged
+        };
+        renewal_writer::record(domain, outcome, false);
+        if after.is_null() && output.as_ref().is_ok_and(|o| o.status.success()) {
+            return Err((502, "续期后无法读取证书，请检查 Certbot 配置"));
+        }
+    }
+    let output = output.map_err(|_| (502, "无法启动 Certbot，请检查软件安装状态"))?;
     if !output.status.success() {
         // Keep raw ACME responses out of the task history.
         let reason = [&output.stdout, &output.stderr]
@@ -372,7 +464,7 @@ fn unique(site: &Site, panels: &[String]) -> Result<()> {
     }
     Ok(())
 }
-fn execute(req: Request, archive: &mut Option<fs::File>) -> Result<Value> {
+fn execute(mut req: Request, archive: &mut Option<fs::File>) -> Result<Value> {
     if !req.valid() {
         return Err(BAD);
     }
@@ -389,11 +481,32 @@ fn execute(req: Request, archive: &mut Option<fs::File>) -> Result<Value> {
     rustix::fs::flock(&lock, rustix::fs::FlockOperation::NonBlockingLockExclusive)
         .map_err(|_| (409, "另一个网站或证书操作正在进行"))?;
     let panels = policy.protected_domains(panel_access::reserved()?)?;
+    if req.pem.as_ref().is_some_and(|p| p.standalone) {
+        if panels.contains(domain) || Path::new(&path(domain)).exists() {
+            return Err(CONFLICT);
+        }
+        for entry in fs::read_dir(DIR).map_err(failure)? {
+            let name = entry.map_err(failure)?.file_name();
+            if let Some(other) = name
+                .to_str()
+                .and_then(|s| s.strip_suffix(".conf"))
+                .filter(|s| domain_valid(s))
+            {
+                if load(other)?.aliases.contains(domain) {
+                    return Err(CONFLICT);
+                }
+            }
+        }
+        return web_certificates::install(&req, None, || Ok(Value::Null));
+    }
     if panels.contains(domain) {
+        if web_certificates::handles(&req.action) {
+            return web_certificates::install(&req, None, web_certificates::reload);
+        }
         if !matches!(req.action.as_str(), "test" | "renew") {
             return Err((403, "面板域名受保护"));
         }
-        certbot(&req.action, domain, &[], false)?;
+        certbot(&req, &[])?;
         return Ok(certificate(domain));
     }
     let old = if req.action == "create" {
@@ -405,11 +518,16 @@ fn execute(req: Request, archive: &mut Option<fs::File>) -> Result<Value> {
         Some(load(domain)?)
     };
     let previous = old.as_ref();
+    if req.action == "history" {
+        return site_history::history(domain);
+    }
     if matches!(req.action.as_str(), "access_log" | "error_log") {
         return site_log(previous.ok_or(MISSING)?, req.action == "error_log");
     }
     if matches!(req.action.as_str(), "read" | "snapshot") {
         let site = previous.ok_or(MISSING)?;
+        let external =
+            req.action == "read" && site_history::custom(site, &site_history::current(site)?);
         let assets = if req.action == "snapshot" {
             if let Some(root) = &site.root {
                 site_root::existing(root)?;
@@ -428,7 +546,7 @@ fn execute(req: Request, archive: &mut Option<fs::File>) -> Result<Value> {
             None
         };
         return Ok(
-            json!({"revision":site.revision,"route":site.route,"rules":site.rules,"port":site.port,"upstream":site.upstream,
+            json!({"external":external,"revision":site.revision,"route":site.route,"rules":site.editable_rules(),"port":site.port,"upstream":site.upstream,
             "root":site.root,"aliases":site.aliases,"zip_size":archive.as_ref().and_then(|f|f.metadata().ok()).map(|m|m.len()),"remark":site.remark,"bundle":site.bundle,"assets":assets,
             "html":if !site.bundle && site.revision_content(){fs::read_to_string(content(site)).map_err(failure)?}else{String::new()}}),
         );
@@ -436,11 +554,61 @@ fn execute(req: Request, archive: &mut Option<fs::File>) -> Result<Value> {
     if previous.map(|s| &s.revision) != req.revision.as_ref() {
         return Err(CONFLICT);
     }
+    if web_certificates::handles(&req.action) {
+        let current = previous.ok_or(MISSING)?;
+        if !current.enabled && !current.tls {
+            return Err(BAD);
+        }
+        return web_certificates::install(&req, Some(current), || {
+            if current.tls {
+                return web_certificates::reload();
+            }
+            if site_history::custom(current, &site_history::current(current)?) {
+                return Err(site_history::DRIFT);
+            }
+            let mut next = current.clone();
+            next.tls = true;
+            next.revision = revision()?;
+            let html = if current.revision_content() && !current.bundle {
+                Some(fs::read_to_string(content(current)).map_err(failure)?)
+            } else {
+                None
+            };
+            let assets = if current.bundle {
+                Some(static_site::read(Path::new(&content(current))).map_err(|_| IO)?)
+            } else {
+                None
+            };
+            apply(
+                Some(current),
+                Some(&next),
+                html.as_deref(),
+                assets.as_ref(),
+                false,
+                false,
+                None,
+                false,
+                None,
+                None,
+            )
+        });
+    }
     if req.action == "remove" {
         if issued(domain) || previous.is_some_and(|s| s.tls) {
             return Err((409, "已绑定证书，请使用停用以保留续期验证"));
         }
-        return apply(previous, None, None, None, false, false, None);
+        return apply(
+            previous,
+            None,
+            None,
+            None,
+            false,
+            false,
+            None,
+            req.preview,
+            req.confirm.as_deref(),
+            None,
+        );
     }
     let mut next = old.clone().unwrap_or(Site {
         domain: domain.clone(),
@@ -449,6 +617,7 @@ fn execute(req: Request, archive: &mut Option<fs::File>) -> Result<Value> {
         upstream: None,
         enabled: req.enabled.unwrap_or(true),
         route: None,
+        nginx: None,
         rules: None,
         bundle: false,
         root: None,
@@ -457,8 +626,9 @@ fn execute(req: Request, archive: &mut Option<fs::File>) -> Result<Value> {
         force_https: default_force_https(),
         revision: String::new(),
     });
+    let mut restored = None;
     let mut html = None;
-    let mut assets = req.assets;
+    let mut assets = req.assets.take();
     if req.directory.is_some()
         || (assets.is_some()
             && (req.html.is_some()
@@ -509,13 +679,21 @@ fn execute(req: Request, archive: &mut Option<fs::File>) -> Result<Value> {
             }
             next.bundle = next.root.is_none() && assets.is_some();
             next.route = req.route;
-            if req.rules.is_some() {
-                next.rules = req.rules
+            if let Some(rules) = req.rules {
+                next.set_rules(rules)
             }
             unique(&next, &panels)?;
         }
+        "rollback" => {
+            let (saved, body) = site_history::recover(
+                previous.ok_or(MISSING)?,
+                req.version.as_deref().ok_or(BAD)?,
+            )?;
+            restored = Some((saved.revision.clone(), body));
+            next = saved;
+        }
         "rules" => {
-            next.rules = Some(req.rules.ok_or(BAD)?);
+            next.set_rules(req.rules.ok_or(BAD)?);
             next.route = req.route;
         }
         "toggle" => next.enabled = req.enabled.ok_or(BAD)?,
@@ -526,20 +704,23 @@ fn execute(req: Request, archive: &mut Option<fs::File>) -> Result<Value> {
             next.force_https = req.enabled.ok_or(BAD)?;
         }
         "issue" => {
+            if site_history::custom(&next, &site_history::current(&next)?) {
+                return Err(site_history::DRIFT);
+            }
             if next.tls || !next.enabled {
                 return Err((409, "请确认网站已启用且尚未绑定证书"));
             }
             if let Some(change) = admin::firewall::website_ports(true)? {
                 change.apply()?;
             }
-            certbot("issue", domain, &next.aliases, req.agree_tos == Some(true))?;
+            certbot(&req, &next.aliases)?;
             next.tls = true;
         }
         "test" | "renew" => {
             if !next.tls {
                 return Err((409, "请先申请证书"));
             }
-            certbot(&req.action, domain, &[], false)?;
+            certbot(&req, &[])?;
             return Ok(certificate(domain));
         }
         _ => return Err(BAD),
@@ -563,6 +744,9 @@ fn execute(req: Request, archive: &mut Option<fs::File>) -> Result<Value> {
         html = Some(fs::read_to_string(content(&next)).map_err(failure)?);
     }
     next.revision = revision()?;
+    let restored = restored
+        .map(|(rev, body)| site_history::restored(&next, &rev, &body))
+        .transpose()?;
     apply(
         previous,
         Some(&next),
@@ -571,6 +755,9 @@ fn execute(req: Request, archive: &mut Option<fs::File>) -> Result<Value> {
         req.adopt,
         req.welcome.unwrap_or(true),
         archive.take(),
+        req.preview,
+        req.confirm.as_deref(),
+        restored,
     )
 }
 
@@ -718,6 +905,18 @@ fn handle(archive: &mut Option<fs::File>) -> Result<Value> {
     execute(serde_json::from_slice(&data).map_err(|_| BAD)?, archive)
 }
 fn main() {
+    if std::env::args().nth(1).as_deref() == Some("--renewal-hook") {
+        renewal_writer::post_hook();
+        return;
+    }
+    if let Some(mode @ ("--addresses" | "--install-addresses")) = std::env::args().nth(1).as_deref()
+    {
+        if let Err((_, message)) = admin::firewall::network::cli(mode == "--install-addresses") {
+            eprintln!("{message}");
+            std::process::exit(1)
+        }
+        return;
+    }
     if std::env::args().nth(1).as_deref() == Some("--forward-version") {
         println!("armguard-forward 1");
         return;
@@ -810,13 +1009,22 @@ mod tests {
         let mut policy: Policy = serde_json::from_str(r#"{"panel":""}"#).unwrap();
         assert!(policy.protected_domains(None).unwrap().is_empty());
         let entry = Some("login.example.org".to_owned());
-        assert_eq!(policy.protected_domains(entry.clone()).unwrap(), ["login.example.org"]);
+        assert_eq!(
+            policy.protected_domains(entry.clone()).unwrap(),
+            ["login.example.org"]
+        );
         policy.panel = "login.example.org".into();
-        assert_eq!(policy.protected_domains(entry.clone()).unwrap(), ["login.example.org"]);
+        assert_eq!(
+            policy.protected_domains(entry.clone()).unwrap(),
+            ["login.example.org"]
+        );
         policy.panel = "panel.example.org".into();
         let panels = policy.protected_domains(entry).unwrap();
         assert_eq!(panels, ["panel.example.org", "login.example.org"]);
-        assert_eq!(policy.protected_domains(None).unwrap(), ["panel.example.org"]);
+        assert_eq!(
+            policy.protected_domains(None).unwrap(),
+            ["panel.example.org"]
+        );
         policy.panel = "invalid".into();
         assert!(policy.protected_domains(None).is_err());
     }
@@ -831,7 +1039,12 @@ mod tests {
     #[test]
     fn registration_only_on_confirmed_issuance() {
         let aliases = ["www.example.org".to_owned()];
-        for (action, consent) in [("issue", false), ("issue", true), ("test", true), ("renew", true)] {
+        for (action, consent) in [
+            ("issue", false),
+            ("issue", true),
+            ("test", true),
+            ("renew", true),
+        ] {
             let args = certbot_args(action, "example.org", &aliases, consent).unwrap();
             for flag in ["--agree-tos", "--register-unsafely-without-email"] {
                 assert_eq!(args.contains(&flag), action == "issue" && consent);
@@ -842,7 +1055,8 @@ mod tests {
     }
     #[test]
     fn certbot_connection_failure_identifies_firewalls() {
-        let reason = certbot_reason("Detail: Timeout during connect (likely firewall problem)").unwrap();
+        let reason =
+            certbot_reason("Detail: Timeout during connect (likely firewall problem)").unwrap();
         assert!(reason.contains("云防火墙") && reason.contains("TCP 80"));
         assert!(certbot_reason("other error").is_none());
     }
@@ -855,6 +1069,7 @@ mod tests {
             upstream: None,
             enabled: true,
             route: None,
+            nginx: None,
             rules: None,
             bundle: false,
             root: None,
@@ -894,7 +1109,10 @@ mod tests {
         site.force_https = false;
         let dual = render(&site).unwrap();
         assert!(!dual.contains("return 308"));
-        assert_eq!(dual.matches("root /www/wwwroot/web.example.org;").count(), 2);
+        assert_eq!(
+            dual.matches("root /www/wwwroot/web.example.org;").count(),
+            2
+        );
         use shared_443::{DIRECT, LOCAL};
         assert!(dual.contains(DIRECT));
         assert_eq!(dual.replace(DIRECT, LOCAL).replace(LOCAL, DIRECT), dual);

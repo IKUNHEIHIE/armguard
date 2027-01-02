@@ -1,4 +1,4 @@
-import {DockerStats} from './docker-stats'
+import {DockerStats,Stats} from './docker-stats'
 import {JobFeed} from './job-feed'
 import {Feedback,OperationState} from './feedback'
 import {grid,Grid,Rows,Cell} from './query-grid'
@@ -43,7 +43,38 @@ export class Resources implements OnInit,OnDestroy{
   @Input() request!:(data:Blob,path:string)=>Promise<Response>
   @Input() token=''
   @Input() docker=false
-  shell=false
+  detailTab:'概览'|'日志'|'终端'='概览'
+  stateFilter=''
+  readonly snapshot=signal(new Map<string,Stats>())
+  readonly sampleTime=signal('')
+  private async sampleContainers(inv:Inventory){
+    this.snapshot.set(new Map())
+    this.sampleTime.set('')
+    if(document.hidden||!inv.containers.some(c=>c.state==='running'))return
+    this.sampleTime.set('采样中…')
+    try{
+      const {stats}=await this.call<{stats:Stats[]}>('docker','stats')
+      if(this.disposed||this.data()!==inv)return
+      this.snapshot.set(new Map(stats.map(s=>[s.Name,s])))
+      this.sampleTime.set('采样于 '+new Date().toLocaleTimeString())
+    }catch{
+      if(this.data()===inv)this.sampleTime.set('采样失败，请刷新重试')
+    }
+  }
+  stateLabel(state:string){
+    const labels:Record<string,string>={running:'运行中',exited:'已停止',created:'已创建',paused:'已暂停',dead:'异常',restarting:'重启中',removing:'移除中'}
+    return labels[state]??state
+  }
+  health(c:Container){
+    if(c.status?.includes('(unhealthy)'))return '不健康'
+    if(c.status?.includes('(healthy)'))return '健康'
+    if(c.status?.includes('(health: starting)'))return '检查中'
+    return ''
+  }
+  openDetail(tab:'概览'|'日志'|'终端',c:Container){
+    this.detailTab=tab
+    if(tab==='日志'&&this.logText()===null)this.readLogs(c)
+  }
   updateImage=false
   editStart=true
   editMountIndex=-1
@@ -51,9 +82,9 @@ export class Resources implements OnInit,OnDestroy{
   editingContainer=signal<Container|null>(null)
   containerSettings(c:Container){
     if(c.owner.startsWith('compose-')){
-      this.closeContainer();this.tab='Compose';this.editProject(c.owner.slice(8));return
+      this.closeContainer();this.tab='Compose';this.query='';this.editProject(c.owner.slice(8));return
     }
-    this.selected.set(null);this.shell=false;this.updateImage=false;this.editMountIndex=-1
+    this.selected.set(null);this.updateImage=false;this.editMountIndex=-1
     this.act(async()=>{
       const r=await this.call<ContainerSettings>('docker','settings',{id:c.id})
       this.settings.set({...r,cpu:Number((r.cpu/100).toFixed(2))})
@@ -120,14 +151,12 @@ export class Resources implements OnInit,OnDestroy{
     const needle=this.logQuery.trim().toLowerCase(),body=this.logText()||''
     return needle?body.split('\n').filter(line=>line.toLowerCase().includes(needle)).join('\n'):body
   }
-  managed(_c:Container){return true}
-  showContainer(c:Container,logs=false){
+  showContainer(c:Container,tab:'概览'|'日志'|'终端'='概览'){
     this.selected.set(c);this.error.set('');this.logQuery='';this.logText.set(null)
-    if(logs)this.readLogs(c)
+    this.openDetail(tab,c)
   }
-  closeContainer(){this.settings.set(null);this.shell=false;this.selected.set(null);this.logText.set(null);this.error.set('')}
+  closeContainer(){this.settings.set(null);this.selected.set(null);this.logText.set(null);this.error.set('')}
   readLogs(c:Container){
-    if(!this.managed(c))return
     this.act(async()=>{
       const result=await this.call<{logs:string;truncated?:boolean}>('docker','logs',{id:c.id})
       this.logTruncated.set(!!result.truncated)
@@ -277,12 +306,17 @@ export class Resources implements OnInit,OnDestroy{
   get isPostgres(){return this.engine==='pgsql'}
   get counts(){return {total:this.data()?.containers.length??0,running:this.data()?.containers.filter(c=>c.state==='running').length??0,backups:this.stores().reduce((sum,s)=>sum+s.backups.length,0)}}
   get available(){return this.data()?.images.filter(i=>i.size!==null)??[]}
-  get filtered(){return this.data()?.containers.filter(c=>(c.name+' '+c.image).toLowerCase().includes(this.query.toLowerCase()))??[]}
+  get filtered(){
+    const q=this.query.trim().toLowerCase()
+    return this.data()?.containers.filter(c=>
+      (!this.stateFilter||(this.stateFilter==='running')===(c.state==='running'))&&
+      [c.name,c.image,c.id,c.ports].join(' ').toLowerCase().includes(q))??[]
+  }
   get databases(){return this.stores().filter(d=>d.name.toLowerCase().includes(this.query.toLowerCase()))}
   get valid(){return /^[a-z][a-z0-9_]{0,31}$/.test(this.name)}
   get dbValid(){return this.engine==='sqlite'?/^[a-zA-Z0-9_-]{1,48}$/.test(this.name):this.valid}
   ngOnInit(){
-    if(this.docker)this.tabs.set(['容器','镜像','Compose','数据卷','网络','资源监控'])
+    if(this.docker)this.tabs.set(['容器','Compose','镜像','网络','数据卷','资源监控'])
     else this.tabs.set(['MariaDB','PostgreSQL','SQLite'])
     this.switchTo(this.docker?'容器':this.importPath?'SQLite':'MariaDB')
     if(!this.docker&&this.importPath){
@@ -300,7 +334,7 @@ export class Resources implements OnInit,OnDestroy{
   running(name:string){return this.project(name).some(c=>c.state==='running')}
   switchTo(tab:Section){
     if(this.busy())return
-    this.tab=tab;this.query='';this.name='';this.selectedImages=[];this.stores.set([]);this.version.set('')
+    this.tab=tab;this.query='';this.stateFilter='';this.name='';this.selectedImages=[];this.stores.set([]);this.version.set('')
     this.refresh()
   }
   refresh(){if(this.tab==='资源监控'){this.stats?.sample();return}this.act(()=>this.load())}
@@ -308,7 +342,10 @@ export class Resources implements OnInit,OnDestroy{
     if(this.disposed)return
     if(this.docker){
       try{
-        this.data.set(await this.call<Inventory>('docker','list'))
+        const inventory=await this.call<Inventory>('docker','list')
+        if(this.disposed)return
+        this.data.set(inventory)
+        if(this.tab==='容器')void this.sampleContainers(inventory)
         const valid=new Set((this.data()?.images??[]).map(i=>i.image))
         this.selectedImages=this.selectedImages.filter(img=>valid.has(img))
       }
@@ -375,7 +412,7 @@ export class Resources implements OnInit,OnDestroy{
           destination:this.storage==='none'?undefined:this.destination,readonly:this.storage==='bind'&&this.readonly,
           network:this.network||undefined,database_network:this.dbNetwork})
       }
-      this.creating.set(false);this.env='';this.yaml='';this.query='';this.notice.set(this.tab==='Compose'?'项目已部署':'容器已创建')
+      this.creating.set(false);this.env='';this.yaml='';this.query='';this.stateFilter='';this.notice.set(this.tab==='Compose'?'项目已部署':'容器已创建')
       await this.load()
     })
   }
@@ -512,6 +549,8 @@ export class Resources implements OnInit,OnDestroy{
       this.rotate=false;this.access='schema';this.copied.set(false)
     }
   }
+  newDb=false
+  closeNewDb(){this.newDb=false;this.name='';this.error.set('')}
   createDb(){
     if(!this.canCreateDb)return
     this.act(async()=>{
@@ -519,10 +558,17 @@ export class Resources implements OnInit,OnDestroy{
       let info:Connection|null=null
       if(this.engine==='sqlite')await this.api('/databases','POST',{db_name:this.name})
       else info=await this.call<Connection|null>(this.engine,'create',{name:this.name,access:this.withAccount?'schema':undefined})
+      this.newDb=false
       this.created(this.name,info,'已创建')
       await this.load()
     })
   }
+  backupList=signal<string|null>(null)
+  readonly backupSource=computed(()=>this.stores().find(d=>d.name===this.backupList()))
+  showBackups(d:Database){
+    this.notice.set('');this.error.set('');this.backupList.set(d.name)
+  }
+  closeBackups(){this.error.set('');this.notice.set('');this.backupList.set(null)}
   backup(d:Database){
     this.act(async()=>{
       if(this.engine==='sqlite'){
@@ -541,6 +587,14 @@ export class Resources implements OnInit,OnDestroy{
   credentials=signal<Connection|null>(null)
   access='read'
   sql=''
+  sqlMode=false
+  tableSearch=''
+  expanded=false
+  selectedTable=''
+  get filteredTables(){
+    const term=this.tableSearch.trim().toLowerCase()
+    return this.tables().filter(t=>t.toLowerCase().includes(term))
+  }
   readonly grid=signal<Grid|null>(null)
   readonly editing=signal<{table:string;column:string;key:string;id:string;kind:string;original:string;value:string}|null>(null)
   executed=''
@@ -602,6 +656,7 @@ export class Resources implements OnInit,OnDestroy{
   }
   closeTool(){this.grid.set(null);this.editing.set(null);this.credentials.set(null);this.copied.set(false);this.result.set('');this.error.set('');this.tool.set(null)}
   openTool(name:string,kind:'sql'|'account'){
+    this.tableSearch='';this.sqlMode=false;this.expanded=false;this.selectedTable=''
     this.error.set('');this.tables.set([]);this.sql='';this.access='';this.rotate=false;this.tool.set({name,kind})
     if(kind==='account')this.act(async()=>{
       const c=await this.call<Connection>(this.engine,'connection',{name})
@@ -610,10 +665,25 @@ export class Resources implements OnInit,OnDestroy{
     if(kind==='sql')this.act(async()=>{
       const r=await this.select(name)
       this.tables.set(r.tables)
-      if(r.tables.length){this.sql='SELECT * FROM '+r.tables[0]+' LIMIT 50';await this.execute(name,this.sql)}
+      if(r.tables.length){
+        this.selectedTable=r.tables[0]
+        this.sql=this.tableQuery(this.selectedTable)
+        await this.execute(name,this.sql)
+      }
     })
   }
-  pickTable(name:string){this.sql='SELECT * FROM '+name+' LIMIT 50';this.runSql(this.tool()!.name)}
+  private tableQuery(table:string){return 'SELECT * FROM '+table+' LIMIT 50'}
+  pickTable(table:string){
+    if(!table||this.busy()||this.editing())return
+    if(!this.sql||this.sql===this.tableQuery(this.selectedTable))this.sql=this.tableQuery(table)
+    this.selectedTable=table;this.sqlMode=false
+    this.act(()=>this.execute(this.tool()!.name,this.tableQuery(table)))
+  }
+  viewTable(){
+    if(this.busy()||this.editing())return
+    this.sqlMode=false
+    if(this.selectedTable&&(!this.grid()||this.executed!==this.tableQuery(this.selectedTable)))this.pickTable(this.selectedTable)
+  }
   private select(name:string,sql?:string){
     return this.engine==='sqlite'?this.api<Rows>('/databases/'+encodeURIComponent(name)+'/query','POST',{sql})
       :this.call<Rows>(this.engine,sql===undefined?'tables':'query',{name,sql})
@@ -624,7 +694,7 @@ export class Resources implements OnInit,OnDestroy{
     const r=await this.select(name,sql)
     this.executed=sql;this.result.set(r.output);this.grid.set(grid(r))
   }
-  runSql(name:string){if(!this.editing()&&this.sql.trim())this.act(()=>this.execute(name,this.sql))}
+  runSql(name:string){if(!this.busy()&&!this.editing()&&this.sql.trim())this.act(()=>this.execute(name,this.sql))}
   async applyAccount(name:string){
     const disable=this.access==='disable'
     if(!this.access)return
@@ -636,8 +706,9 @@ export class Resources implements OnInit,OnDestroy{
       this.notice.set(disable?'账号已停用':c.password?'请保存新密码':'权限已更新，原密码仍有效')
     })
   }
-  openRestore(d:Database,copy=false){
-    this.setupAccount=true;this.copyMode=copy;this.backupId=d.backups[0]?.id??'';this.target=this.freeName(d.name,copy?'_copy':'_restore');this.error.set('');this.restore.set(d)
+  openRestore(d:Database,copy=false,id?:string){
+    this.closeBackups()
+    this.setupAccount=true;this.copyMode=copy;this.backupId=id??d.backups[0]?.id??'';this.target=this.freeName(d.name,copy?'_copy':'_restore');this.error.set('');this.restore.set(d)
   }
   async ship(d:Database){
     if(!await this.dialogs.confirm('将所选版本上传到管理员配置的加密存储，回读并核对完整性。','上传异地副本？',false))return

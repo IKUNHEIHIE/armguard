@@ -1,9 +1,5 @@
-.proxy-target,.root-field{margin-bottom:16px}
 .https-setting{display:grid;gap:6px;padding:14px 16px;border-radius:16px;background:color-mix(in srgb,var(--accent) 7%,transparent)}
 .https-setting small{line-height:1.6}
-.site-path[matButton]{padding:0 8px;margin-left:-8px;max-width:100%;height:auto;overflow-wrap:anywhere;text-align:left;font-size:13px}
-.site-path svg{width:17px;height:17px;vertical-align:middle;fill:var(--disk);margin-right:6px}
-.entry small{overflow-wrap:anywhere}
 summary{cursor:pointer;color:var(--accent);font-size:13px}
 .site-form .switch{margin:0 0 20px;width:max-content;max-width:100%;flex-wrap:wrap}
 .site-form .inline button[aria-pressed=true]{background:var(--soft);color:var(--accent)}
@@ -26,3 +22,28 @@ summary{cursor:pointer;color:var(--accent);font-size:13px}
 .success{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;background:var(--soft);border-radius:20px;padding:18px 22px;margin-bottom:16px;overflow-wrap:anywhere}
 .success small{display:block;margin-top:5px}
 .legacy{min-height:24vh;resize:vertical;display:block;width:100%;border-radius:9px;color:var(--fg)}
+.tune{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:0 12px;margin-top:20px}
+.site-form small{overflow-wrap:anywhere}
+.site-editor .unsaved{margin-right:auto}
+.site-editor{display:flex;flex-direction:column}
+.site-editor .site-body{display:grid;grid-template-columns:166px minmax(0,1fr);min-height:min(48dvh,460px);flex:1;gap:24px}
+.sections{border-right:1px solid var(--line);padding-right:16px}
+.sections button[matButton]{display:flex;width:100%;justify-content:flex-start;margin-bottom:5px;min-height:40px;border-radius:12px;color:var(--fg)}
+.sections button.chosen[matButton]{color:var(--accent);background:var(--soft)}
+.sections button:disabled{opacity:.45}
+.sections select{display:none}
+.section-body{min-width:0}
+.section-body>p:first-child{margin-top:0}
+.section-body .inline:first-child{margin-top:0;margin-bottom:18px}
+.section-body>.https-setting~button{margin:4px 6px 4px 0}
+.site-editor .section-body details{margin-bottom:20px}
+@media(min-width:701px) and (min-height:580px){
+  .site-editor .sections{align-self:start;position:sticky;top:98px}
+}
+@media(max-width:700px){
+  .site-editor .site-body{display:block}
+  .sections{padding:0;border:0;margin-bottom:20px}
+  .sections button[matButton]{display:none}
+  .sections select{display:block;width:100%;height:44px}
+  .site-form .tune{grid-template-columns:1fr}
+}

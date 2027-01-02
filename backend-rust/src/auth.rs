@@ -104,6 +104,95 @@ fn digest(token: &str) -> Vec<u8> {
     Sha256::digest(token.as_bytes()).to_vec()
 }
 
+// Only the browser's explicit restore request can resume a session. Normal
+// APIs still require a bearer token, never an ambient cookie. Bind the
+// in-memory bearer to the exact origin (cookies do not distinguish ports).
+struct BrowserSession<'a> {
+    origin: &'a str,
+    name: String,
+    secure: bool,
+}
+
+impl<'a> BrowserSession<'a> {
+    fn from_headers(headers: &'a axum::http::HeaderMap) -> Option<Self> {
+        if headers.get("x-mintpanel-session")? != "1"
+            || headers.get("sec-fetch-site").is_some_and(|v| v != "same-origin")
+        {
+            return None;
+        }
+        let origin = headers.get(header::ORIGIN)?.to_str().ok()?;
+        let uri = origin.parse::<axum::http::Uri>().ok()?;
+        let secure = uri.scheme_str()? == "https";
+        if !secure && !(uri.scheme_str()? == "http"
+            && matches!(uri.host()?, "localhost" | "127.0.0.1" | "[::1]"))
+        {
+            return None;
+        }
+        let prefix = if secure { "__Secure-" } else { "" };
+        let port = uri.port_u16().unwrap_or(if secure { 443 } else { 80 });
+        Some(Self { origin, name: format!("{prefix}mp_session_{port}"), secure })
+    }
+
+    fn bearer(&self, seed: &str) -> String {
+        let mut hash = Sha256::new();
+        hash.update(b"mintpanel-browser-v1:");
+        hash.update(seed.as_bytes());
+        hash.update(self.origin.as_bytes());
+        format!("{:x}", hash.finalize())
+    }
+
+    fn read(&self, headers: &axum::http::HeaderMap) -> Option<String> {
+        for value in headers.get_all(header::COOKIE) {
+            for pair in value.to_str().ok()?.split(';') {
+                if let Some((name, seed)) = pair.trim().split_once('=') {
+                    if name == self.name && seed.len() == 64 && seed.bytes().all(|b| b.is_ascii_hexdigit()) {
+                        return Some(self.bearer(seed));
+                    }
+                }
+            }
+        }
+        None
+    }
+
+    fn set(&self, res: &mut Response, seed: &str, ttl: i64) -> Result<()> {
+        let secure = if self.secure { "; Secure" } else { "" };
+        let cookie = format!(
+            "{}={seed}; Path=/api/v1/auth/; HttpOnly{secure}; SameSite=Strict; Max-Age={ttl}",
+            self.name
+        );
+        res.headers_mut().append(header::SET_COOKIE, cookie.parse().map_err(Error::internal)?);
+        Ok(())
+    }
+}
+
+fn signed_out(headers: &axum::http::HeaderMap, key: &[u8]) -> Result<Response> {
+    let mut res = ok(Value::Null)?.into_response();
+    if let Some(browser) = BrowserSession::from_headers(headers) {
+        // Another tab may already have signed in as a different user.
+        if browser.read(headers).is_some_and(|token| digest(&token) == key) {
+            browser.set(&mut res, "", 0)?;
+        }
+    }
+    Ok(res)
+}
+
+pub async fn restore(State(db): State<Db>, headers: axum::http::HeaderMap) -> Api {
+    let Some(token) = BrowserSession::from_headers(&headers).and_then(|b| b.read(&headers)) else {
+        return ok(Value::Null);
+    };
+    let user = match authenticate(&db, &token).await {
+        Ok(user) => user,
+        Err(Error(S::UNAUTHORIZED, _)) => return ok(Value::Null),
+        Err(e) => return Err(e),
+    };
+    let mut public = user.public();
+    if user.role == "admin" {
+        public["initial_password"] = json!(needs_password_change(&db.root));
+    }
+    // Do not issue a new session or renew the cookie on a page load.
+    ok(json!({"token":token,"user":public}))
+}
+
 // Local maintenance only. Never accept credentials on the process command line.
 pub fn reset_admin(root: &std::path::Path) -> Result<()> {
     let mut password = String::new();
@@ -275,7 +364,9 @@ pub async fn login(
         tokio::task::spawn_blocking(move || valid(&h, &input.password).map(|v| (v, h, permit)))
             .await
             .map_err(Error::internal)??;
-    let token = secret();
+    let persistence = BrowserSession::from_headers(&headers);
+    let seed = secret();
+    let token = persistence.as_ref().map_or_else(|| seed.clone(), |b| b.bearer(&seed));
     let user = User {
         id,
         name,
@@ -335,7 +426,11 @@ pub async fn login(
     if public["role"] == "admin" {
         public["initial_password"] = json!(needs_password_change(&db.root));
     }
-    Ok(ok(json!({"token":token,"expires_in":ttl,"user":public}))?.into_response())
+    let mut res = ok(json!({"token":token,"expires_in":ttl,"user":public}))?.into_response();
+    if let Some(browser) = persistence {
+        browser.set(&mut res, &seed, ttl)?;
+    }
+    Ok(res)
 }
 
 pub async fn require_user(
@@ -418,7 +513,12 @@ pub async fn create_viewer(
     ok(Value::Null)
 }
 
-pub async fn logout(State(db): State<Db>, Extension(user): Extension<User>) -> Api {
+pub async fn logout(
+    State(db): State<Db>,
+    Extension(user): Extension<User>,
+    headers: axum::http::HeaderMap,
+) -> Result<Response> {
+    let key = user.digest.clone();
     db.run(move |c| {
         let tx = c.transaction()?;
         tx.execute("DELETE FROM sessions WHERE digest=?", [user.digest])?;
@@ -427,7 +527,7 @@ pub async fn logout(State(db): State<Db>, Extension(user): Extension<User>) -> A
         Ok(())
     })
     .await?;
-    ok(Value::Null)
+    signed_out(&headers, &key)
 }
 
 #[derive(Deserialize)]
@@ -438,8 +538,9 @@ pub struct Change {
 pub async fn change_password(
     State(db): State<Db>,
     Extension(user): Extension<User>,
+    headers: axum::http::HeaderMap,
     Json(change): Json<Change>,
-) -> Api {
+) -> Result<Response> {
     if !(12..=256).contains(&change.new_password.len())
         || change.current_password.len() > 256
         || change.current_password == change.new_password
@@ -484,12 +585,15 @@ pub async fn change_password(
     if initial {
         clear_initial(&db.root);
     }
-    ok(Value::Null)
+    signed_out(&headers, &user.digest)
 }
 
 #[derive(Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
 pub enum SecurityChange {
+    TabTitle {
+        title: String,
+    },
     Policy {
         ttl_minutes: i64,
         max_failures: i64,
@@ -610,10 +714,19 @@ pub async fn update_security(
         if !tx.query_row("SELECT EXISTS(SELECT 1 FROM sessions WHERE digest=? AND expires_at>unixepoch())",[&user.digest],|r|r.get::<_,bool>(0))?{return Err(UNAUTH)}
         match change{
             SecurityChange::Entry{..}=>unreachable!(),
+            SecurityChange::TabTitle{title}=>{
+                let title=title.trim();
+                if title.encode_utf16().count()>48 || title.chars().any(|ch| ch.is_control() ||
+                    matches!(ch, '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}')) {
+                    return Err(Error::invalid("标签页名称限 48 个字符，请勿使用换行或控制字符"))
+                }
+                tx.execute("UPDATE panel_settings SET tab_title=? WHERE singleton=1",[title])?;
+                audit(&tx,&user.name,"tab_title",if title.is_empty() {"default"} else {"custom"},"success")?;
+            }
             SecurityChange::Unban{ip}=>login_guard::manage(&tx,&user.name,&ip,None)?,
             SecurityChange::Trust{ip,enabled}=>login_guard::manage(&tx,&user.name,&ip,Some(enabled))?,
             SecurityChange::Policy{ttl_minutes,max_failures,lock_minutes,single_session}=>{
-                if !(5..=1440).contains(&ttl_minutes)||!(3..=10).contains(&max_failures)||!(1..=60).contains(&lock_minutes){
+                if !(5..=4320).contains(&ttl_minutes)||!(3..=10).contains(&max_failures)||!(1..=60).contains(&lock_minutes){
                     return Err(Error::invalid("安全策略参数超出范围"))
                 }
                 tx.execute("UPDATE security_policy SET ttl_minutes=?,max_failures=?,lock_minutes=?,single_session=? WHERE singleton=1",params![ttl_minutes,max_failures,lock_minutes,single_session])?;

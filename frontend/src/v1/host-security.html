@@ -1,7 +1,8 @@
 <div class="title">
   <h1>安全设置</h1>
-  <div class="switch" role="group" aria-label="安全设置分类">
+  <div class="switch page-tabs" role="group" aria-label="安全设置分类">
     <button matButton="text" [class.chosen]="section()==='firewall'" [attr.aria-pressed]="section()==='firewall'" [disabled]="switchingDisabled" (click)="switchSection('firewall')">系统防火墙</button>
+    <button matButton="text" [class.chosen]="section()==='network'" [attr.aria-pressed]="section()==='network'" [disabled]="switchingDisabled" (click)="switchSection('network')">网络诊断</button>
     <button matButton="text" [class.chosen]="section()==='ssh'" [attr.aria-pressed]="section()==='ssh'" [disabled]="switchingDisabled" (click)="switchSection('ssh')">SSH 管理</button>
   </div>
 </div>
@@ -21,124 +22,106 @@
     }
 
     <article class="fw-bar">
-      <div class="fw-toggles">
+      <div class="fw-controls">
         <div class="toggle-unit">
-          <span>防火墙开关</span>
+          <div><b>系统防火墙</b><small>nftables · {{f.enabled?'已开启':'未开启'}}</small></div>
           <mat-slide-toggle [checked]="f.enabled" [disabled]="busy()" (change)="toggleFirewall($event)" aria-label="防火墙开关"/>
-          <em class="pill" [class.on]="f.enabled">{{f.enabled?'已开启':'未开启'}}</em>
         </div>
-        <span class="v-sep" aria-hidden="true"></span>
         <div class="toggle-unit">
-          <span>禁 ping</span>
+          <div><b>禁 ping</b><small>{{f.block_ping?'已禁 ping':'允许 ping'}}</small></div>
           <mat-slide-toggle [checked]="f.block_ping" [disabled]="busy()" (change)="togglePing($event.checked)" aria-label="禁ping开关"/>
-          <em class="pill" [class.warn]="f.block_ping">{{f.block_ping?'已禁 ping':'允许 ping'}}</em>
         </div>
       </div>
-      <div class="fw-actions">
-        <small class="hint-chip">自动保护：SSH <b>{{f.ssh_port}}</b> · 面板 <b>{{protectedPorts().join('/')}}</b></small>
-        <button matButton="outlined" [disabled]="busy()||!f.installed" (click)="syncFirewall()">同步规则</button>
+      <div class="protected">
+        <small>自动保护端口</small><b>SSH {{f.ssh_port}}</b><b>面板 {{protectedPorts().join(' / ')}}</b>
+      </div>
+      <div class="controls">
         <button matButton="text" [disabled]="busy()" (click)="loadFirewall()">刷新</button>
+        <button matButton="outlined" [disabled]="busy()||!f.installed" (click)="syncFirewall()">同步规则</button>
       </div>
     </article>
 
-    <div class="subbar">
-      <div class="switch" role="group" aria-label="防火墙功能">
-        <button matButton="text" [class.chosen]="fwTab()==='rules'" [attr.aria-pressed]="fwTab()==='rules'" (click)="fwTab.set('rules')">端口规则 ({{f.rules.length}})</button>
-        <button matButton="text" [class.chosen]="fwTab()==='forwards'" [attr.aria-pressed]="fwTab()==='forwards'" (click)="fwTab.set('forwards')">端口转发 ({{f.forwards.length}})</button>
+    <article class="inventory firewall">
+      <div class="title">
+        <div class="switch" role="group" aria-label="防火墙功能">
+          <button matButton="text" [class.chosen]="fwTab()==='rules'" [attr.aria-pressed]="fwTab()==='rules'" (click)="selectTab('rules')">端口规则 <span>{{f.rules.length}}</span></button>
+          <button matButton="text" [class.chosen]="fwTab()==='forwards'" [attr.aria-pressed]="fwTab()==='forwards'" (click)="selectTab('forwards')">端口转发 <span>{{f.forwards.length}}</span></button>
+        </div>
+        @if(fwTab()==='rules'){
+          <button matButton="filled" [disabled]="busy()" (click)="openRuleModal()">添加端口规则</button>
+        }@else{
+          <button matButton="filled" [disabled]="busy()" (click)="openForwardModal()">添加端口转发</button>
+        }
       </div>
       @if(fwTab()==='rules'){
-        <div class="inline">
-          <mat-form-field appearance="outline" subscriptSizing="dynamic" class="search-box">
-            <mat-label>搜索端口、IP 或备注</mat-label>
-            <input matInput type="search" [ngModel]="ruleFilter()" (ngModelChange)="ruleFilter.set($event)">
-          </mat-form-field>
+        <div class="summary-line">
+          <mat-checkbox [checked]="allRulesSelected()" [disabled]="busy()||!filteredRules().length" [indeterminate]="selectedRules().length>0&&!allRulesSelected()" (change)="toggleSelectAllRules($event.checked)" aria-label="全选规则">全选当前结果</mat-checkbox>
           @if(selectedRules().length){
-            <button matButton="outlined" class="danger-btn" [disabled]="busy()" (click)="deleteRules(selectedRules())">批量删除 ({{selectedRules().length}})</button>
+            <button matButton="text" class="danger-btn" [disabled]="busy()" (click)="deleteRules(selectedRules())">批量删除 ({{selectedRules().length}})</button>
           }
-          <button matButton="filled" [disabled]="busy()" (click)="openRuleModal()">添加端口规则</button>
+          <mat-form-field appearance="outline" subscriptSizing="dynamic" class="search">
+            <mat-label>搜索端口、IP 或备注</mat-label>
+            <input matInput type="search" [ngModel]="ruleFilter()" (ngModelChange)="ruleFilter.set($event);selectedRules.set([])">
+          </mat-form-field>
         </div>
+        @if(filteredRules().length){
+          <table class="records rules">
+            <thead><tr><th>端口 / 协议</th><th>策略</th><th>方向</th><th>来源</th><th>备注</th><th>操作</th></tr></thead>
+            <tbody>@for(r of filteredRules();track r.id){
+              <tr>
+                <td><div class="rule-id">
+                  <mat-checkbox [disabled]="busy()" [checked]="selectedRules().includes(r.id)" (change)="toggleSelectRule(r.id)" [aria-label]="'选择规则 '+r.ports"/>
+                  <div><b>{{r.ports==='all'?'全部端口':r.ports}}</b><small>{{r.protocol.toUpperCase()}}</small></div>
+                </div></td>
+                <td data-label="策略"><span class="pill" [class.on]="r.strategy==='allow'" [class.bad]="r.strategy==='deny'">{{r.strategy==='allow'?'放行':'拒绝'}}</span></td>
+                <td data-label="方向">{{r.direction==='in'?'入站':'出站'}}</td>
+                <td data-label="来源" class="mono">{{r.source==='all'?'所有 IP':r.source}}</td>
+                <td data-label="备注" class="muted">{{r.remark||'—'}}</td>
+                <td><div class="row-actions">
+                  <button matButton="text" [disabled]="busy()" (click)="openRuleModal(r)">修改</button>
+                  <button matButton="text" class="danger-btn" [disabled]="busy()" (click)="deleteRules([r.id])">删除</button>
+                </div></td>
+              </tr>
+            }</tbody>
+          </table>
+        }@else{
+          <ag-empty scene="records" [heading]="ruleFilter()?'没有匹配的端口规则':'暂无端口规则'" [hint]="ruleFilter()?'试试更换端口或备注关键词':'点击「添加端口规则」放行或限制指定端口。'"/>
+        }
       }@else{
-        <div class="inline">
-          <mat-form-field appearance="outline" subscriptSizing="dynamic" class="search-box">
+        <div class="summary-line">
+          <span>共 {{filteredForwards().length}} 条转发</span>
+          <mat-form-field appearance="outline" subscriptSizing="dynamic" class="search">
             <mat-label>搜索 IP、端口、方向或备注</mat-label>
             <input matInput type="search" [ngModel]="forwardFilter()" (ngModelChange)="forwardFilter.set($event)">
           </mat-form-field>
-          <button matButton="filled" [disabled]="busy()" (click)="openForwardModal()">添加端口转发</button>
         </div>
-      }
-    </div>
-
-    @if(fwTab()==='rules'){
-      <article class="table-card">
-        @if(filteredRules().length){
-          <div class="table-scroll">
-            <table class="ag-table">
-              <thead>
-                <tr>
-                  <th class="col-check"><mat-checkbox [checked]="allRulesSelected()" [indeterminate]="selectedRules().length>0&&!allRulesSelected()" (change)="toggleSelectAllRules($event.checked)" aria-label="全选规则"/></th>
-                  <th>协议</th><th>端口</th><th>策略</th><th>方向</th><th>来源</th><th>备注</th><th class="col-act">操作</th>
-                </tr>
-              </thead>
-              <tbody>
-                @for(r of filteredRules();track r.id){
-                  <tr>
-                    <td class="col-check"><mat-checkbox [checked]="selectedRules().includes(r.id)" (change)="toggleSelectRule(r.id)" [attr.aria-label]="'选择规则 '+r.ports"/></td>
-                    <td><span class="proto-tag">{{r.protocol.toUpperCase()}}</span></td>
-                    <td class="mono"><b>{{r.ports==='all'?'全部端口':r.ports}}</b></td>
-                    <td><span class="pill" [class.on]="r.strategy==='allow'" [class.bad]="r.strategy==='deny'">{{r.strategy==='allow'?'放行':'拒绝'}}</span></td>
-                    <td>{{r.direction==='in'?'入站':'出站'}}</td>
-                    <td class="mono">{{r.source==='all'?'所有IP':r.source}}</td>
-                    <td class="muted">{{r.remark||'—'}}</td>
-                    <td class="col-act">
-                      <button matButton="text" [disabled]="busy()" (click)="openRuleModal(r)">修改</button>
-                      <button matButton="text" class="danger-btn" [disabled]="busy()" (click)="deleteRules([r.id])">删除</button>
-                    </td>
-                  </tr>
-                }
-              </tbody>
-            </table>
-          </div>
-        }@else{
-          <ag-empty scene="records" [heading]="ruleFilter()?'没有匹配的端口规则':'暂无端口规则'" [hint]="ruleFilter()?'试试更换端口或备注关键词':'点击右上角「添加端口规则」放行或限制指定端口。'"/>
-        }
-      </article>
-    }@else{
-      <article class="table-card">
         @if(f.relay_running===false){
           <p class="alert" role="alert">涉及 IPv6 的转发服务未运行，请检查端口占用后点击「同步规则」。</p>
         }
         @if(filteredForwards().length){
-          <div class="table-scroll">
-            <table class="ag-table">
-              <thead>
-                <tr><th>转发方向</th><th>协议</th><th>入口端口</th><th>目标地址</th><th>类型</th><th>备注</th><th class="col-act">操作</th></tr>
-              </thead>
-              <tbody>
-                @for(fwd of filteredForwards();track fwd.id){
-                  <tr>
-                    <td><span class="pill info">{{direction(fwd)}}</span></td>
-                    <td><span class="proto-tag">{{fwd.protocol.toUpperCase()}}</span></td>
-                    <td class="mono"><b>{{fwd.src_port}}</b></td>
-                    <td class="mono forward-address">{{destination(fwd)}}</td>
-                    <td><span class="pill" [class.on]="local(fwd)">{{local(fwd)?'本机':'远程'}}</span></td>
-                    <td class="muted">{{fwd.remark||'—'}}</td>
-                    <td class="col-act">
-                      <button matButton="text" [disabled]="busy()" (click)="openForwardModal(fwd)">修改</button>
-                      <button matButton="text" class="danger-btn" [disabled]="busy()" (click)="deleteForward(fwd)">删除</button>
-                    </td>
-                  </tr>
-                }
-              </tbody>
-            </table>
-          </div>
+          <table class="records forwards">
+            <thead><tr><th>入口端口 / 协议</th><th>转发方向</th><th>目标地址</th><th>备注</th><th>操作</th></tr></thead>
+            <tbody>@for(fwd of filteredForwards();track fwd.id){
+              <tr>
+                <td><b>{{fwd.src_port}}</b><small>{{fwd.protocol.toUpperCase()}}</small></td>
+                <td data-label="方向"><span class="pill info">{{direction(fwd)}}</span></td>
+                <td data-label="目标地址"><div><span class="mono">{{destination(fwd)}}</span><small>{{local(fwd)?'本机':'远程'}}</small></div></td>
+                <td data-label="备注" class="muted">{{fwd.remark||'—'}}</td>
+                <td><div class="row-actions">
+                  <button matButton="text" [disabled]="busy()" (click)="openForwardModal(fwd)">修改</button>
+                  <button matButton="text" class="danger-btn" [disabled]="busy()" (click)="deleteForward(fwd)">删除</button>
+                </div></td>
+              </tr>
+            }</tbody>
+          </table>
         }@else{
           <ag-empty scene="web" [heading]="forwardFilter()?'没有匹配的转发规则':'暂无端口转发规则'" [hint]="forwardFilter()?'请检查搜索关键词':'选择 IPv4 或 IPv6 入口，将 TCP、UDP 流量转发到本机或远程地址。'"/>
         }
-      </article>
-    }
+      }
+    </article>
   }
 }
-
+@else if(section()==='network'){<ag-network [api]="api" [ports]="fw()?.panel_ports??[]" [ssh]="fw()?.ssh_port??22"/>}
 @else {<ag-ssh-settings [api]="api"/>}
 <!-- Port Rule Modal -->
 @if(ruleModal();as form){

@@ -16,6 +16,11 @@ pub struct SiteCopy {
 }
 fn site_request(domain: String, action: &str) -> Request {
     Request {
+        eab: None,
+        preview: false,
+        confirm: None,
+        version: None,
+        pem: None,
         agree_tos: None,
         domain,
         action: action.into(),

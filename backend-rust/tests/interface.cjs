@@ -30,10 +30,21 @@ async function run(){
       if(['文件','网站','应用商店','设置','监控','安全设置','Docker','数据库','任务','日志'].includes(tab)){
         await page.waitForTimeout(950)
         await shot('desktop-'+tab)
+        if(tab==='监控'){
+          await click('告警规则')
+          await page.locator('ag-monitor .rule-panel input[name=cpu]').waitFor()
+          await click('收起规则')
+          const timeline=page.getByLabel('选择采样时间')
+          if(await timeline.isVisible()){
+            await timeline.press('ArrowLeft')
+            assert.equal(await page.locator('ag-monitor .plot i').count(),4)
+            await click('回到最新')
+          }
+        }
         if(tab==='设置'){
           assert.equal(await page.locator('nav [data-tab="账户"]').count(),0)
-          await click('账户')
-          await page.locator('.password-form').waitFor()
+          await click('基础设置')
+          await page.getByRole('button',{name:'修改密码',exact:true}).waitFor()
           await shot('desktop-账户')
         }
       }
@@ -58,8 +69,8 @@ async function run(){
       await page.waitForTimeout(700)
       if(['任务','日志','文件','网站','应用商店','设置','监控','安全设置','Docker'].includes(tab))await shot('mobile-'+tab)
       if(tab==='设置'){
-        await click('账户')
-        await page.locator('.password-form').waitFor()
+        await click('基础设置')
+        await page.getByRole('button',{name:'修改密码',exact:true}).waitFor()
         await shot('mobile-账户')
       }
       assert.ok(await page.locator('mat-sidenav-content').evaluate(e=>e.scrollWidth<=e.clientWidth+1),tab)

@@ -49,7 +49,7 @@ unset -f curl
 state=/var/lib/armguard-v1
 password=$(<"$state/initial_admin_password")
 entry=$(<"$state/entry_path")
-[[ -n $password && -n $entry && $summary == *"面板地址：https://"*"/$entry"* ]]
+[[ -n $password && -n $entry && $summary == *"本机面板：https://127.0.0.1:"*"/$entry"* ]]
 [[ $summary == *"用户名：admin"* && $summary == *"初始密码：$password"* ]]
 [[ $summary == *"MintPanel $version"* ]]
 unset summary entry

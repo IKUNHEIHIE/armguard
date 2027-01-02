@@ -68,6 +68,16 @@ fn response(reply: Reply) -> Api {
         return Err(Error(status, reason));
     }
     let reason = match reply.code {
+        422 if reply.message.starts_with("证书未")=>"证书验证失败，请检查有效期、域名覆盖和中间证书链",
+        422 if reply.message.starts_with("证书格式")=>"请输入正确的 PEM 证书链和匹配的未加密私钥",
+        409 if reply.message.starts_with("证书由")=>"该证书由 Certbot 或外部链接管理，无法直接覆盖",
+        409 if reply.message.starts_with("证书签名")=>"找不到待签发的 CSR，请重新生成",
+        409 if reply.message.starts_with("证书部署")=>"Nginx 检查失败，已恢复旧证书",
+        409 if reply.message.starts_with("检测到面板外")=>"检测到面板外修改，请先在 Nginx 规则中预览并核对差异",
+        409 if reply.message.starts_with("域名、证书")=>"域名、证书状态或目录已改变，无法仅回退配置",
+        409 if reply.message.starts_with("当前 Nginx")=>"当前 Nginx 版本或模块不支持所选 HTTP 协议",
+        409 if reply.message.starts_with("共享 443")=>"共享 443 仅支持双栈，不能同时启用 HTTP/3",
+        422 if reply.message.starts_with("请检查代理超时")=>"请检查代理超时、监听方式和请求头，不允许变量、保留字段或重复名称",
         422 => "请检查自定义指令和路径规则，不能重复、循环或使用未支持的指令",
         503 => OFFLINE.1,
         400 if reply.message.starts_with("根目录") => "请检查 /www/wwwroot 下的目录、首页和访问权限，不支持链接",
@@ -93,7 +103,16 @@ fn response(reply: Reply) -> Api {
 }
 pub async fn list(State(_db): State<Db>, Extension(user): Extension<User>) -> Api {
     user.admin()?;
+    response(inventory().await?)
+}
+
+async fn inventory()->Result<Reply>{
     let req = Request {
+        eab: None,
+        preview: false,
+        confirm: None,
+        version: None,
+        pem: None,
         agree_tos: None,
         action: "list".into(),
         domain: String::new(),
@@ -112,10 +131,19 @@ pub async fn list(State(_db): State<Db>, Extension(user): Extension<User>) -> Ap
         remark: None,
         assets: None,
     };
-    response(execute(req).await?)
+    execute(req).await
+}
+
+pub async fn earliest_expiry() -> Option<i64> {
+    let reply=inventory().await.ok()?;
+    if reply.code!=0{return None}
+    ["list","panels","standalone"].iter()
+        .filter_map(|key|reply.data[*key].as_array()).flatten()
+        .filter_map(|host| host["certificate"]["expires"].as_i64()).min()
 }
 
 async fn certificate(db: Db, owner: String, req: Request) -> Result<i64> {
+    let renewal = req.action == "renew";
     let (verb, success) = match req.action.as_str() {
         "issue" => ("申请证书", "证书已签发，HTTPS 已启用"),
         "renew" => ("检查续期", "已完成续期检查，仅在到期窗口内更新"),
@@ -130,7 +158,11 @@ async fn certificate(db: Db, owner: String, req: Request) -> Result<i64> {
     }
     .start(db, owner, move |_| async move {
         match execute(req).await {
-            Ok(reply) if reply.code == 0 => Ok(success.to_owned()),
+            Ok(reply) if reply.code == 0 => Ok(match reply.data["renewal_result"]["outcome"].as_str() {
+                Some("renewed") if renewal => "已完成续期检查，证书已换发",
+                Some("unchanged") if renewal => "已完成续期检查，本次未换发证书",
+                _ => success,
+            }.to_owned()),
             Ok(reply) => Err(reply.message),
             Err(e) => Err(e.1.to_owned()),
         }
@@ -166,7 +198,7 @@ pub async fn operate(
         let id = certificate(db, user.name, req).await?;
         return ok(json!({"task_id":id}));
     }
-    if matches!(req.action.as_str(), "read" | "access_log" | "error_log") {
+    if req.preview || matches!(req.action.as_str(), "read" | "access_log" | "error_log" | "history") {
         return response(execute(req).await?);
     }
     let result = tokio::spawn(async move {
@@ -426,7 +458,7 @@ pub async fn admin(
     };
     let is_read_only = (req.op == "xray" && matches!(req.name.as_str(), "status" | "plugin_check" | "plugin_ui" | "inspect" | "releases" | "certs" | "logs" | "node" | "probe"))
         || (req.op == "toolbox" && matches!(req.name.as_str(), "read" | "test" | "bench"))
-        || (req.op == "security_fw" && req.name == "read")
+        || (req.op == "security_fw" && matches!(req.name.as_str(),"read"|"network"|"probe"))
         || (req.op == "security_ssh"
             && matches!(
                 req.name.as_str(),

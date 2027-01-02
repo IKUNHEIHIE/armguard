@@ -1,6 +1,7 @@
 import {Feedback} from './feedback'
 import {DialogIcon} from './dialogs'
 import {EmptyState} from './empty-state'
+import {MatMenuModule} from '@angular/material/menu'
 import {MatSlideToggleModule} from '@angular/material/slide-toggle'
 import {Dialogs,PanelDialog} from './dialogs'
 import {inject} from '@angular/core'
@@ -20,7 +21,7 @@ interface Plan{
 }
 @Component({
  selector:'ag-schedules',standalone:true,
- imports:[Feedback,DialogIcon,EmptyState,MatSlideToggleModule,DatePipe,FormsModule,MatButtonModule,MatFormFieldModule,MatInputModule,PanelDialog],
+ imports:[MatMenuModule,Feedback,DialogIcon,EmptyState,MatSlideToggleModule,DatePipe,FormsModule,MatButtonModule,MatFormFieldModule,MatInputModule,PanelDialog],
  templateUrl:'./schedules.html',styleUrl:'./schedules.scss'
 })
 export class Schedules implements OnInit,OnDestroy{
@@ -33,6 +34,8 @@ export class Schedules implements OnInit,OnDestroy{
  mask=31
  search=''
  filter='all'
+ get activeCount(){return this.plans().filter(p=>p.enabled).length}
+ get failedCount(){return this.plans().filter(p=>this.failed(p)).length}
  get visible(){
    const query=this.search.trim().toLowerCase()
    return this.plans().filter(p=>(this.engines[p.engine]+' '+p.name+' #'+p.id).toLowerCase().includes(query)&&

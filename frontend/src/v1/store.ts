@@ -51,6 +51,13 @@ export class Store implements OnInit,OnDestroy{
   }
   @Input() focusModule?:ModuleName
   readonly state=signal<Status|null>(null)
+  readonly icons={
+    web:'M3 5h18v14H3zM3 9h18M6 7h.2m2.8 0h.2M8 13l-2 2 2 2m8-4 2 2-2 2m-3-5-2 6',
+    mariadb:'M4 6a8 3 0 1 0 16 0 8 3 0 1 0-16 0M4 6v12a8 3 0 0 0 16 0V6M4 12a8 3 0 0 0 16 0',
+    pgsql:'M4 6a8 3 0 1 0 16 0 8 3 0 1 0-16 0M4 6v12c0 2 4 3 8 3M20 6v4M4 12c0 2 4 3 8 3m6-2 4 2v4l-4 2-4-2v-4z',
+    docker:'M12 2 3 7v10l9 5 9-5V7zM3 7l9 5 9-5M12 12v10M7.5 4.5l9 5v4'
+  }
+  readyCount(s:Status){return this.keys.filter(k=>this.status(s,k)==='ready').length}
   readonly statusLabel={external:'已有实例',missing:'未安装',setup:'待接入',stopped:'已停止',ready:'已就绪',repair:'需检查'}
   status(s:Status,k:ModuleName):ModuleState{return s.states?.[k]??(s[k]?'ready':'missing')}
   actionTitle(k:ModuleName){

@@ -1,0 +1,60 @@
+<article class="diagnostic">
+  <h2>端口诊断</h2>
+  <div class="entry-check"><div><small>当前访问地址</small><code>{{browser}}</code></div>
+    <button matButton="text" [disabled]="state.busy()" (click)="checkEntry()">从浏览器测试当前入口</button></div>
+  @if(connectivity()){<p role="status">{{connectivity()}}。仅代表此浏览器到当前入口的连接。</p>}
+  <div class="fields">
+    <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>端口</mat-label><input matInput type="number" min="1" max="65535" [(ngModel)]="port"></mat-form-field>
+    <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>协议</mat-label><select matNativeControl [(ngModel)]="protocol"><option value="tcp">TCP</option><option value="udp">UDP</option></select></mat-form-field>
+    <button matButton="filled" [disabled]="state.busy()" (click)="inspect(false)">检查本机</button>
+    <button matButton="outlined" [disabled]="state.busy()" (click)="inspect(true)">同时检测 DNS 和出口</button>
+  </div>
+  <div class="shortcuts"><small>常用端口</small>
+  @for(p of shortcuts;track p){<button matButton="text" [disabled]="state.busy()" (click)="inspect(false,p)">{{p}}</button>}</div>
+  <p><small>出口检测将解析 example.org 并访问 ipify。实际公网访问还取决于云安全组、NAT、CDN 和客户端网络，请从外网复测。</small></p>
+  <ag-feedback [busy]="state.busy()" [error]="state.error()" [notice]="state.notice()"/>
+  @if(report();as r){
+    <h3>IPv4 与 IPv6 检查结果</h3>
+    <div class="cards">
+      @for(f of r.families;track f.family){
+        <section>
+          <b>IPv{{f.family}} · {{r.port}} / {{r.protocol}}</b>
+          <dl>
+            <dt>监听地址</dt><dd>{{f.listen?(f.listen.join('\n')||'未见独立监听'):'无法读取'}}</dd>
+            <dt>面板规则</dt><dd>{{f.policy}}</dd>
+            <dt>UFW</dt><dd>{{f.ufw?(f.ufw.join('\n')||'未匹配数字端口规则'):'未检测到或无法读取'}}</dd>
+            <dt>默认路由</dt><dd>{{f.route===null?'无法读取':f.route||'主路由表未发现'}}</dd>
+            @if(r.observed){<dt>出口地址</dt><dd>{{(f.family===6?r.observed.ipv6:r.observed.ipv4)||'未检测到'}}</dd>}
+          </dl>
+        </section>
+      }
+    </div>
+    <p>双栈套接字可能只列在 IPv6 下。系统默认允许双栈监听 {{r.dual?'是':'否或未知'}} · Docker {{r.docker?'运行中':'未检测到'}}
+    @if(r.dns!==null){ · DNS {{r.dns?'解析成功':'失败或超时'}}}</p>
+    <small>不同防火墙的规则可能叠加。这里仅显示匹配线索，未修改任何放行策略。请结合默认策略、来源限制和规则顺序判断。</small>
+    <details><summary>查看主机防火墙与封禁状态</summary>
+      <h4>UFW</h4><pre>{{r.ufw||'无数据'}}</pre>
+      <h4>firewalld</h4><pre>{{r.firewalld||'无数据'}}</pre>
+      <h4>nftables 表</h4><pre>{{r.nft||'无数据'}}</pre>
+      <h4>Fail2ban</h4><pre>{{r.fail2ban||'无数据'}}</pre>
+    </details>
+  }
+</article>
+@if(report();as r){
+  <article>
+    <h2>网卡与面板入口</h2>
+    @for(i of r.interfaces;track $index){<div class="items"><b>{{i.name}}</b><code>{{i.ip}}/{{i.prefix}}</code><small>IPv{{i.family}} · {{i.scope}}</small></div>}
+    @empty {<p>未读取到网卡地址</p>}
+    <p>填写确认可达的地址，留空清除。仅用于面板入口提示，不改变监听、防火墙和证书。</p>
+    <div class="fields">
+      <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>指定 IPv4</mat-label><input matInput [(ngModel)]="v4"></mat-form-field>
+      <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>指定 IPv6</mat-label><input matInput [(ngModel)]="v6"></mat-form-field>
+      <button matButton="filled" [disabled]="state.busy()" (click)="save()">保存地址</button>
+    </div>
+    @if(r.https;as https){
+      @for(ip of [r.manual.ipv4,r.manual.ipv6];track $index){
+        @if(ip){<div class="items"><code>{{base(ip,https)}}</code><button matButton="text" [disabled]="state.busy()" (click)="copy(ip,https)">复制完整入口</button></div>}
+      }
+    }
+  </article>
+}

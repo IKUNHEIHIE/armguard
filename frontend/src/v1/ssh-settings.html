@@ -10,7 +10,7 @@
           <mat-slide-toggle [checked]="s.running" [disabled]="busy()" (change)="toggleSshService($event)" aria-label="SSH服务开关"/>
         </div>
         <div class="svc-foot">
-          <small>当前状态：<b>{{s.running?'运行中':'已停止'}}</b> · 端口 <b class="mono">{{s.port}}</b></small>
+          <small>监听端口 <b class="mono">{{s.port}}</b></small>
           <div class="inline">
             <button matButton="outlined" [disabled]="busy()" (click)="restartSshService()">重启</button>
             <button matButton="text" [disabled]="busy()" (click)="loadSsh()">刷新</button>
@@ -22,11 +22,11 @@
         <div class="kpi-pair">
           <div class="kpi ok">
             <strong>{{s.stats.week.success}}</strong>
-            <small>SSH 成功登录 (7天)</small>
+            <small>7 天登录成功</small>
           </div>
           <div class="kpi fail">
             <strong>{{s.stats.week.failed}}</strong>
-            <small>SSH 失败尝试 (7天)</small>
+            <small>7 天登录失败</small>
           </div>
         </div>
         <div class="stat-bars">
@@ -46,17 +46,17 @@
     </section>
 
     <div class="subbar">
-      <div class="switch" role="group" aria-label="SSH管理视图">
+      <div class="switch page-tabs" role="group" aria-label="SSH管理视图">
         <button matButton="text" [class.chosen]="sshTab()==='basic'" [attr.aria-pressed]="sshTab()==='basic'" [disabled]="busy()" (click)="switchSshTab('basic')">基础设置</button>
-        <button matButton="text" [class.chosen]="sshTab()==='accounts'" [attr.aria-pressed]="sshTab()==='accounts'" [disabled]="busy()" (click)="switchSshTab('accounts')">SSH 系统账号管理</button>
-        <button matButton="text" [class.chosen]="sshTab()==='logs'" [attr.aria-pressed]="sshTab()==='logs'" [disabled]="busy()" (click)="switchSshTab('logs')">SSH 登录日志</button>
+        <button matButton="text" [class.chosen]="sshTab()==='accounts'" [attr.aria-pressed]="sshTab()==='accounts'" [disabled]="busy()" (click)="switchSshTab('accounts')">系统账号</button>
+        <button matButton="text" [class.chosen]="sshTab()==='logs'" [attr.aria-pressed]="sshTab()==='logs'" [disabled]="busy()" (click)="switchSshTab('logs')">登录日志</button>
       </div>
     </div>
 
     @if(sshTab()==='basic'){
       <div class="ssh-cards">
         <article class="sec-card">
-          <h3>SSH 基础设置</h3>
+          <h3>登录方式</h3>
           <div class="setting-row">
             <div>
               <b>SSH 密码登录</b>
@@ -71,6 +71,9 @@
             </div>
             <mat-slide-toggle [checked]="s.pubkey_auth" [disabled]="busy()" (change)="updateSshToggle('pubkey_auth',$event)" aria-label="SSH密钥登录"/>
           </div>
+        </article>
+        <article class="sec-card">
+          <h3>服务端口</h3>
           <div class="setting-block">
             <label>SSH 端口</label>
             <div class="input-row">
@@ -81,15 +84,31 @@
                 </button>
               </mat-form-field>
               <button matButton="filled" [disabled]="busy()" (click)="saveSshPort()">保存</button>
-              <small class="hint">当前 SSH 协议所使用的端口，默认为 22；修改后自动同步防火墙与 Fail2ban 规则</small>
+              <small class="hint">修改后自动同步防火墙与 Fail2ban 规则。请保留当前会话，确认新端口可用后再断开。</small>
             </div>
           </div>
         </article>
-
         <article class="sec-card">
-          <h3>Root 设置</h3>
+          <h3>登录防护</h3>
           <div class="setting-block">
-            <label>Root 密码登录设置</label>
+            <label>Fail2ban</label>
+            <div class="input-row">
+              @if(s.fail2ban.installed){
+                <mat-slide-toggle [checked]="s.fail2ban.running" [disabled]="busy()" (change)="toggleFail2ban($event.checked)" aria-label="SSH安全防护开关"/>
+                <button matButton="filled" [disabled]="busy()" (click)="openF2bConfig()">配置</button>
+                <button matButton="outlined" [disabled]="busy()" (click)="openF2bLogs()">封禁与日志 ({{s.fail2ban.currently_banned}})</button>
+              }@else{
+                <button matButton="filled" [disabled]="busy()" (click)="installFail2ban()">安装并启用 Fail2ban</button>
+              }
+              <small class="hint">结合 Fail2ban 自动拦截恶意 IP 的暴力破解行为（默认 {{s.fail2ban.maxretry}} 次失败封禁 {{s.fail2ban.bantime}} 秒）</small>
+            </div>
+          </div>
+        </article>
+        <article class="sec-card root-card">
+          <details>
+            <summary>Root 登录与凭据</summary>
+          <div class="setting-block">
+            <label>Root 登录策略</label>
             <div class="input-row">
               <mat-form-field appearance="outline" subscriptSizing="dynamic" class="policy-field">
                 <select matNativeControl [(ngModel)]="rootPolicy" aria-label="Root登录策略">
@@ -126,29 +145,13 @@
               <small class="hint">推荐使用密钥登录并关闭密码认证，安全性更高</small>
             </div>
           </div>
-        </article>
-
-        <article class="sec-card">
-          <h3>安全功能</h3>
-          <div class="setting-block">
-            <label>SSH 安全防护（Fail2ban）</label>
-            <div class="input-row">
-              @if(s.fail2ban.installed){
-                <mat-slide-toggle [checked]="s.fail2ban.running" [disabled]="busy()" (change)="toggleFail2ban($event.checked)" aria-label="SSH安全防护开关"/>
-                <button matButton="filled" [disabled]="busy()" (click)="openF2bConfig()">配置</button>
-                <button matButton="outlined" [disabled]="busy()" (click)="openF2bLogs()">封禁与日志 ({{s.fail2ban.currently_banned}})</button>
-              }@else{
-                <button matButton="filled" [disabled]="busy()" (click)="installFail2ban()">安装并启用 Fail2ban</button>
-              }
-              <small class="hint">结合 Fail2ban 自动拦截恶意 IP 的暴力破解行为（默认 {{s.fail2ban.maxretry}} 次失败封禁 {{s.fail2ban.bantime}} 秒）</small>
-            </div>
-          </div>
+          </details>
         </article>
       </div>
     }
 
     @if(sshTab()==='accounts'){
-      <article class="table-card">
+      <article class="inventory table-card">
         <div class="card-bar">
           <div>
             <h3>系统登录账号</h3>
@@ -157,32 +160,24 @@
           <button matButton="outlined" [disabled]="busy()" (click)="loadAccounts()">刷新列表</button>
         </div>
         @if(accounts().length){
-          <div class="table-scroll">
-            <table class="ag-table">
-              <thead>
-                <tr><th>用户名</th><th>UID</th><th>主目录</th><th>Shell</th><th>已配置公钥</th><th>状态</th><th class="col-act">操作</th></tr>
-              </thead>
-              <tbody>
-                @for(a of accounts();track a.name){
-                  <tr>
-                    <td class="mono"><b>{{a.name}}</b></td>
-                    <td class="mono">{{a.uid}}</td>
-                    <td class="mono">{{a.home}}</td>
-                    <td class="mono muted">{{a.shell}}</td>
-                    <td><span class="pill info">{{a.keys_count}} 个公钥</span></td>
-                    <td><span class="pill" [class.on]="!a.locked" [class.bad]="a.locked">{{a.locked?'已锁定':'正常'}}</span></td>
-                    <td class="col-act">
+          <table class="records accounts">
+            <thead><tr><th>账号</th><th>主目录 / Shell</th><th>公钥</th><th>状态</th><th>操作</th></tr></thead>
+            <tbody>@for(a of accounts();track a.name){
+              <tr>
+                <td><b>{{a.name}}</b><small>UID {{a.uid}}</small></td>
+                <td data-label="主目录 / Shell"><div class="mono">{{a.home}}<small>{{a.shell}}</small></div></td>
+                <td data-label="公钥">{{a.keys_count}} 个</td>
+                <td data-label="状态"><span class="pill" [class.on]="!a.locked" [class.bad]="a.locked">{{a.locked?'已锁定':'正常'}}</span></td>
+                <td><div class="row-actions">
                       <button matButton="text" [disabled]="busy()" (click)="openAccountKeys(a.name)">管理公钥</button>
                       <button matButton="text" [disabled]="busy()" (click)="openAccountPwd(a.name)">重置密码</button>
                       @if(a.uid!==0){
                         <button matButton="text" [class.danger-btn]="!a.locked" [disabled]="busy()" (click)="toggleLockAccount(a)">{{a.locked?'解锁':'锁定'}}</button>
                       }
-                    </td>
-                  </tr>
-                }
-              </tbody>
-            </table>
-          </div>
+                </div></td>
+              </tr>
+            }</tbody>
+          </table>
         }@else{
           <ag-empty scene="person" heading="未读取到系统账号" hint="点击右上角刷新重试。"/>
         }
@@ -190,7 +185,7 @@
     }
 
     @if(sshTab()==='logs'){
-      <article class="table-card">
+      <article class="inventory table-card">
         <div class="log-filters">
           <div class="switch" role="group" aria-label="登录结果筛选">
             <button matButton="text" [class.chosen]="logStatus()==='all'" (click)="setLogStatus('all')">全部</button>
@@ -215,28 +210,20 @@
         </div>
 
         @if(logs().length){
-          <div class="table-scroll">
-            <table class="ag-table">
-              <thead>
-                <tr><th>时间</th><th>状态</th><th>用户名</th><th>来源 IP</th><th>源端口</th><th>认证方式</th><th class="col-act">操作</th></tr>
-              </thead>
-              <tbody>
-                @for(l of pagedLogs();track $index){
-                  <tr>
-                    <td class="mono">{{l.time}}</td>
-                    <td><span class="pill" [class.on]="l.status==='success'" [class.bad]="l.status==='failed'">{{l.status==='success'?'成功':'失败'}}</span></td>
-                    <td class="mono"><b>{{l.user}}</b></td>
-                    <td class="mono">{{l.ip}}</td>
-                    <td class="mono muted">{{l.port||'—'}}</td>
-                    <td class="muted">{{l.method}}</td>
-                    <td class="col-act">
+          <table class="records logins">
+            <thead><tr><th>用户名 / 时间</th><th>登录结果</th><th>来源 IP / 端口</th><th>认证方式</th><th>操作</th></tr></thead>
+            <tbody>@for(l of pagedLogs();track $index){
+              <tr>
+                <td><b>{{l.user}}</b><small>{{l.time}}</small></td>
+                <td data-label="登录结果"><span class="pill" [class.on]="l.status==='success'" [class.bad]="l.status==='failed'">{{l.status==='success'?'成功':'失败'}}</span></td>
+                <td data-label="来源 IP"><div class="mono">{{l.ip}}<small>端口 {{l.port||'—'}}</small></div></td>
+                <td data-label="认证方式">{{l.method}}</td>
+                <td><div class="row-actions">
                       <button matButton="text" class="danger-btn" [disabled]="busy()" (click)="blockIpFromLog(l.ip)">拉黑 IP</button>
-                    </td>
-                  </tr>
-                }
-              </tbody>
-            </table>
-          </div>
+                </div></td>
+              </tr>
+            }</tbody>
+          </table>
           <mat-paginator [length]="logs().length" [pageIndex]="logPage()" [pageSize]="logPageSize()" [pageSizeOptions]="[15,30,50]" (page)="changeLogPage($event)"/>
         }@else{
           <ag-empty scene="search" heading="暂无符合条件的 SSH 登录记录" hint="可调整时间范围或清空筛选条件后重新查询。"/>

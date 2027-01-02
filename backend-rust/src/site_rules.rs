@@ -96,6 +96,7 @@ mod tests {
     #[test]
     fn validated_site_rules() {
         let mut r = SiteRules {
+            nginx: None,
             directives: "gzip on;\nclient_max_body_size 64m;".into(),
             paths: vec![PathRule {
                 from: "/old.html".into(),

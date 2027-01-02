@@ -1,3 +1,18 @@
+<div class="title file-title">
+  <h1>文件管理</h1>
+  <div class="inline toolbar">
+    <button matButton="text" [disabled]="blocked||busy()" (click)="workspace.emit()" title="工作区导入、导出与发布">工作区</button>
+    @if(!bin){
+      <button matButton="outlined" [disabled]="busy()" [matMenuTriggerFor]="create">新建 ▾</button>
+      <mat-menu #create="matMenu" class="file-actions">
+        <button mat-menu-item (click)="edit('mkdir')">新建目录</button>
+        <button mat-menu-item (click)="newText()">新建文本</button>
+      </mat-menu>
+    <input type="file" #picker hidden multiple [disabled]="busy()" (change)="upload(picker)">
+    <button matButton="filled" [disabled]="busy()||!!transfer.paused()" title="单个文件最大 8 GiB，可暂停续传" (click)="picker.click()"><svg viewBox="0 0 24 24"><path d="M12 16V3m-6 6 6-6 6 6M4 15v5h16v-5"/></svg>上传文件</button>
+    }@else{<button matButton="filled" [disabled]="busy()" (click)="load(path)">返回目录</button>}
+  </div>
+</div>
 <article class="explorer" [class.dragging]="dragging()">
  @if(remote()){
   <ng-template agDialog="远程下载" width="540px" [pending]="busy()" (dismissed)="remote.set(false);source='';error.set('')">
@@ -21,6 +36,7 @@
  }
  @if(dragging()){<div class="drop-hint" role="status">松开上传到 /{{path}}</div>}
  <ag-host-editor [api]="api" [blocked]="busy()" (saved)="saved($event)"/>
+ <div class="explorer-tools">
  <div class="directories" role="group" aria-label="目录标签">
    @for(tab of tabs;track $index){
      <div [class.active]="activeTab===$index">
@@ -33,6 +49,27 @@
    }
    <button matIconButton aria-label="新建目录标签" title="在新标签中打开当前目录" [disabled]="busy()" (click)="switchTab(tabs.length)"><svg viewBox="0 0 24 24"><path d="M12 4v16M4 12h16"/></svg></button>
  </div>
+   <div class="tools">
+     @if(!bin){
+       <button matIconButton aria-label="目录回收站" title="目录回收站" [disabled]="busy()" (click)="load(path,true)">
+         <svg viewBox="0 0 24 24"><path d="M3 6h18M9 6V3h6v3m-10 0 1 15h12l1-15M10 10v7m4-7v7"/></svg>
+       </button>
+       <button matIconButton aria-label="目录工具" title="远程下载与工作区工具" [matMenuTriggerFor]="utilities" [disabled]="busy()">
+         <svg viewBox="0 0 24 24"><path d="M5 12h.1m6.9 0h.1m6.9 0h.1" stroke-width="4"/></svg>
+       </button>
+       <mat-menu #utilities="matMenu" class="file-actions">
+         <button mat-menu-item (click)="error.set('');suggest('');remote.set(true)">远程下载</button>
+         <button mat-menu-item (click)="terminal.emit()">工作区终端</button>
+         @if(sourceName){<button mat-menu-item (click)="fromWorkspace()">从工作区复制</button>}
+       </mat-menu>
+     }
+   <div class="view" role="group" aria-label="文件视图">
+     <button matIconButton aria-label="列表视图" [attr.aria-pressed]="!grid()" (click)="grid.set(false)"><svg viewBox="0 0 24 24"><path d="M4 5h1m4 0h11M4 12h1m4 0h11M4 19h1m4 0h11"/></svg></button>
+     <button matIconButton aria-label="网格视图" [attr.aria-pressed]="grid()" (click)="grid.set(true)"><svg viewBox="0 0 24 24"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z"/></svg></button>
+   </div>
+ </div>
+ </div>
+ <div class="location">
  <div class="pathbar">
    <button matIconButton aria-label="上一级" [disabled]="busy()||(!path&&!bin)" (click)="up()"><svg viewBox="0 0 24 24"><path d="M20 12H4m7-7-7 7 7 7"/></svg></button>
    @if(address!==null){
@@ -47,23 +84,10 @@
     <button matIconButton aria-label="输入路径" title="输入路径" (click)="editPath()" [disabled]="busy()"><svg viewBox="0 0 24 24"><path d="M3 20l1-5L16 3l5 5-12 12zM13 6l5 5"/></svg></button>
    }
    <button matIconButton aria-label="刷新目录" [disabled]="busy()" (click)="reload()"><svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2 6m2-13v7h-7"/></svg></button>
-   <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>搜索此目录 · / 聚焦，回车确认</mat-label><input matInput type="search" [(ngModel)]="query" (keydown.enter)="find()" (search)="find()"></mat-form-field>
-   <button matButton="text" [disabled]="busy()" (click)="find()">搜索</button>
- </div>
- <div class="tools">
-   @if(!bin){
-    <input type="file" #picker hidden multiple [disabled]="busy()" (change)="upload(picker)">
-    <button matButton="filled" [disabled]="busy()||!!transfer.paused()" title="单个文件最大 8 GiB，可暂停续传" (click)="picker.click()"><svg viewBox="0 0 24 24"><path d="M12 16V3m-6 6 6-6 6 6M4 15v5h16v-5"/></svg>上传文件</button>
-    <button matButton="outlined" [disabled]="busy()" (click)="error.set('');suggest('');remote.set(true)">远程下载</button>
-    <button matButton="outlined" [disabled]="busy()" (click)="edit('mkdir')">新建目录</button>
-    <button matButton="outlined" [disabled]="busy()" (click)="newText()">新建文本</button>
-    <button matButton="text" [disabled]="busy()" (click)="terminal.emit()" aria-label="打开工作区终端">工作区终端</button>
-    @if(sourceName){<button matButton="text" [disabled]="busy()" (click)="fromWorkspace()">从工作区复制</button>}
-   }
-   <button class="bin" matButton="outlined" [disabled]="busy()" (click)="load(path,!bin)">{{bin?'返回目录':'目录回收站'}}</button>
-   <div class="view" role="group" aria-label="文件视图">
-     <button matIconButton aria-label="列表视图" [attr.aria-pressed]="!grid()" (click)="grid.set(false)"><svg viewBox="0 0 24 24"><path d="M4 5h1m4 0h11M4 12h1m4 0h11M4 19h1m4 0h11"/></svg></button>
-     <button matIconButton aria-label="网格视图" [attr.aria-pressed]="grid()" (click)="grid.set(true)"><svg viewBox="0 0 24 24"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z"/></svg></button>
+   </div>
+   <div class="file-search">
+     <input type="search" placeholder="搜索此目录" title="按 / 聚焦，回车搜索" aria-label="搜索此目录" [(ngModel)]="query" (keydown.enter)="find()" (search)="find()">
+     <button matIconButton aria-label="搜索" [disabled]="busy()" (click)="find()"><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg></button>
    </div>
  </div>
  @if(clipboard;as c){@if(!bin){
@@ -123,27 +147,25 @@
  <ag-feedback [busy]="busy()&&!batch()&&!transfer.meter()" [error]="mode()||permission()||archive()?'':error()" [notice]="note()" label="宿主机操作中"/>
  @if(page();as p){
   @if(bin){<p>回收站只显示本目录移除的项目。可在恢复时改名，已有文件不会被覆盖。</p>}
-  <div class="meta">
-    <span>{{bin?'目录回收站':'宿主机'}} · {{visible().length}} 项</span>
-    @if(chosen.size){
-      <button matButton="text" (click)="chosen.clear()" [disabled]="busy()">取消选择 · {{chosen.size}}</button>
+  @if(chosen.size){
+    <div class="selection" role="group" aria-label="批量操作">
+      <b>已选 {{chosen.size}} 项</b>
       <button matButton="text" [disabled]="busy()" (click)="clip(false)">复制</button>
       <button matButton="text" [disabled]="busy()" (click)="clip(true)">剪切</button>
       <button matButton="text" [disabled]="busy()" (click)="compress(false)">压缩</button>
       <button matButton="text" class="danger" [disabled]="busy()" (click)="removeSelected()">批量移除</button>
-    }
-    @if(offset||p.truncated){
-      <span>第 {{offset/pageSize+1}} 页 · 按当前页排序</span>
-      <button matButton="text" [disabled]="busy()||!offset" (click)="load(path,bin,offset-pageSize)">上一页</button>
-      <button matButton="text" [disabled]="busy()||!p.truncated" (click)="load(path,bin,offset+pageSize)">下一页</button>
-    }
-  </div>
-  <div class="row-grid heading">
+      <button matButton="text" [disabled]="busy()" (click)="chosen.clear()">取消选择</button>
+    </div>
+  }
+  @if(filter()){
+    <div class="filtered">搜索 “{{filter()}}”<button matButton="text" [disabled]="busy()" (click)="query='';find()">清除搜索</button></div>
+  }
+  <div class="row-grid heading" [class.tile-heading]="grid()">
     @if(!bin){<input type="checkbox" aria-label="全选当前页" [checked]="!!selectable().length&&chosen.size===selectable().length" [indeterminate]="!!chosen.size&&chosen.size<selectable().length" (change)="selectAll()" [disabled]="busy()||!selectable().length">}@else{<span></span>}
     @for(k of columns;track k.key){
       <button [class]="k.key" (click)="sort(k.key)" [attr.aria-label]="'按'+k.label+'排序'">{{k.label}} <span>{{order()===k.key?(desc()?'↓':'↑'):'↕'}}</span></button>
     }
-    <span>操作</span>
+    <span>{{grid()?'':'操作'}}</span>
   </div>
   <div [class.tiles]="grid()">
   @for(f of visible();track f.id||f.name){
@@ -152,7 +174,7 @@
     <div class="entry row-grid" (contextmenu)="contextMenu($event,f)" [class.checked]="chosen.has(f.name)">
       @if(!bin){<input type="checkbox" [attr.aria-label]="'选择 '+f.name" [checked]="chosen.has(f.name)" [disabled]="busy()||!movable(f)" (change)="choose(f.name)">}@else{<span></span>}
       <button class="filename" [disabled]="busy()||bin||blocked||(normal&&f.size>1048576&&!imageType(f))" (click)="open(f)" [title]="f.link||f.name">
-        <svg viewBox="0 0 24 24" [attr.data-type]="f.kind" aria-hidden="true"><path [attr.d]="art[f.kind]"/></svg>
+        <svg viewBox="0 0 24 24" [attr.data-type]="f.kind" [attr.data-format]="fileFormat(f)" aria-hidden="true"><path [attr.d]="art[fileFormat(f)]"/></svg>
         <span><b>{{f.name}}</b>
         @if(f.kind==='link'){<small>→ {{f.link||'目标不存在'}}</small>}
         @else if(blocked){<small>系统设备</small>}
@@ -184,10 +206,19 @@
    @else{<ag-empty scene="folder" heading="目录为空" hint="上传文件或新建目录。"/>}
   }}
   </div>
+  <div class="meta">
+    <span>{{bin?'回收站':'当前页'}} · {{directoryCount()}} 个目录 · {{visible().length-directoryCount()}} 个文件及链接</span>
+    @if(offset||p.truncated){
+      <span>第 {{offset/pageSize+1}} 页 · 按当前页排序</span>
+      <button matButton="text" [disabled]="busy()||!offset" (click)="load(path,bin,offset-pageSize)">上一页</button>
+      <button matButton="text" [disabled]="busy()||!p.truncated" (click)="load(path,bin,offset+pageSize)">下一页</button>
+    }
+  </div>
   <span id="host-context" class="context-target" #context="matMenuTrigger" [matMenuTriggerFor]="actions"></span>
   <mat-menu #actions="matMenu" class="file-actions">
     <ng-template matMenuContent let-f="file">
       @if(f.kind==='file'){
+       <button mat-menu-item (click)="download(f)">下载文件</button>
        @if(imageType(f)){<button mat-menu-item (click)="open(f)">预览图片</button>}
        @else if(f.size<=1048576){<button mat-menu-item (click)="open(f)">编辑</button>}
        @if(f.name.toLowerCase().endsWith('.zip')){<button mat-menu-item (click)="compress(true,f)">解压</button>}

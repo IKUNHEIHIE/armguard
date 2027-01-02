@@ -52,6 +52,12 @@ export class Toolbox implements OnInit{
     {id:'mirror',label:'镜像源',desc:'APT 软件源切换与测速',tone:'azure',icon:'M12 3v12m0 0l-4-4m4 4l4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2'},
   ]
 
+  readonly groups=[
+    {label:'网络设置',ids:['dns','hosts']},
+    {label:'系统配置',ids:['tz','passwd']},
+    {label:'存储与内存',ids:['swap','ramdisk']},
+    {label:'软件源管理',ids:['mirror']}
+  ].map(group=>({label:group.label,items:this.tools.filter(t=>group.ids.includes(t.id))}))
   active=signal<ToolId>('dns')
   overview=signal<Overview|null>(null)
 

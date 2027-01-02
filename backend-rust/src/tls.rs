@@ -1,13 +1,6 @@
 //! Native HTTPS listener for direct IP/domain panel access with self-signed or CA certificates.
 use rustls_pki_types::{pem::PemObject, CertificateDer, PrivateKeyDer};
-use std::{
-    fs,
-    io,
-    net::SocketAddr,
-    path::Path,
-    sync::Arc,
-    time::Duration,
-};
+use std::{io, net::SocketAddr, path::Path, sync::Arc, time::Duration};
 use tokio::{
     net::{TcpListener, TcpStream},
     sync::{mpsc, Semaphore},
@@ -62,13 +55,26 @@ fn load_server_config(cert_path: &Path, key_path: &Path) -> io::Result<Arc<Serve
     Ok(Arc::new(cfg))
 }
 
-async fn bind_public_tcp(port: u16) -> io::Result<TcpListener> {
-    let dual_stack = fs::read_to_string("/proc/sys/net/ipv6/bindv6only")
-        .ok()
-        .is_some_and(|v| v.trim() == "0");
-    if dual_stack {
-        if let Ok(listener) = TcpListener::bind(("::", port)).await {
-            return Ok(listener);
+async fn bind_public_tcp(port: u16, family: &str) -> io::Result<TcpListener> {
+    use nix::sys::socket::{setsockopt, sockopt::Ipv6V6Only};
+    use tokio::net::TcpSocket;
+    if !matches!(family, "auto" | "ipv4" | "ipv6" | "dual") {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "invalid HTTPS address family",
+        ));
+    }
+    if family != "ipv4" {
+        let bind = || -> io::Result<TcpListener> {
+            let socket = TcpSocket::new_v6()?;
+            setsockopt(&socket, Ipv6V6Only, &(family == "ipv6"))?;
+            socket.set_reuseaddr(true)?;
+            socket.bind(([0u16; 8], port).into())?;
+            socket.listen(128)
+        };
+        match bind() {
+            Err(e) if family == "auto" && e.kind() != io::ErrorKind::AddrInUse => (),
+            result => return result,
         }
     }
     TcpListener::bind(("0.0.0.0", port)).await
@@ -77,7 +83,8 @@ async fn bind_public_tcp(port: u16) -> io::Result<TcpListener> {
 impl TlsListener {
     pub async fn bind(port: u16, cert_path: &Path, key_path: &Path) -> io::Result<Self> {
         let cfg = load_server_config(cert_path, key_path)?;
-        let tcp = bind_public_tcp(port).await?;
+        let family = std::env::var("ARMGUARD_HTTPS_FAMILY").unwrap_or_else(|_| "auto".into());
+        let tcp = bind_public_tcp(port, &family).await?;
         let local_addr = tcp.local_addr()?;
         let acceptor = TlsAcceptor::from(cfg);
         let (tx, rx) = mpsc::channel(MAX_INFLIGHT_HANDSHAKES);
@@ -100,7 +107,9 @@ impl TlsListener {
                 let tx = tx.clone();
                 tokio::spawn(async move {
                     let _permit = permit;
-                    if let Ok(Ok(tls_stream)) = timeout(HANDSHAKE_TIMEOUT, acceptor.accept(stream)).await {
+                    if let Ok(Ok(tls_stream)) =
+                        timeout(HANDSHAKE_TIMEOUT, acceptor.accept(stream)).await
+                    {
                         let _ = tx.send((tls_stream, addr)).await;
                     }
                 });
@@ -134,7 +143,32 @@ impl axum::serve::Listener for TlsListener {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::process::Command;
+    use std::{fs, process::Command};
+
+    #[tokio::test]
+    async fn explicit_listener_families() {
+        assert!(bind_public_tcp(0, "bad").await.is_err());
+        assert!(bind_public_tcp(0, "ipv4")
+            .await
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .is_ipv4());
+        if std::net::TcpListener::bind("[::1]:0").is_err() {
+            return;
+        }
+        for family in ["ipv6", "dual"] {
+            let socket = bind_public_tcp(0, family).await.unwrap();
+            let port = socket.local_addr().unwrap().port();
+            assert!(tokio::net::TcpStream::connect(("::1", port)).await.is_ok());
+            assert_eq!(
+                tokio::net::TcpStream::connect(("127.0.0.1", port))
+                    .await
+                    .is_ok(),
+                family == "dual"
+            );
+        }
+    }
 
     #[tokio::test]
     async fn loads_self_signed_ecdsa_ip_cert_and_binds_listener() {

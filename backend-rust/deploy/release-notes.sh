@@ -22,12 +22,15 @@ cat <<EOF
 
 MintPanel（薄荷面板，原 ArmGuard）采用 Rust 后端和内嵌 Angular Material 界面，核心服务无需 Node.js 或 Docker。
 
-### IPv6 与双向端口转发
+### 1.5.0 主要变化
 
-- 在「安全设置 → 系统防火墙 → 端口转发」选择 IPv4 或 IPv6 入口，填写端口和目标 IP。面板自动识别转发方向，支持 TCP、UDP 和 TCP/UDP。
-- 原有 IPv4 规则继续生效。两种 IP 类型可分别使用同一端口，支持检测端口占用和本机转发循环。转发服务启动失败时会恢复原配置。
-- 涉及 IPv6 的规则共用一个按需运行的进程。修改中转地址或端口会让相关连接重连。回退到旧版前，先移除涉及 IPv6 的规则。[查看示例](https://github.com/$repo/blob/$tag/backend-rust/GUIDE.md#端口转发)
-- MintPanel 1.4.2 用户可在「设置 → 版本更新」检查更新并选择「在线升级」，完成后重新加载面板。此版本附带 Xray 管理插件 1.5.1 的离线包，已安装的插件继续保留原版本。
+- 主机概览和监控支持查看同一时刻的资源用量。网站、数据库、Docker、文件、应用商店、任务、安全、终端与日志页面重新排版，改善小屏操作。
+- 安全设置新增网络诊断，可分别检查 IPv4 和 IPv6 的监听、路由及防火墙。面板 HTTPS 支持选择地址族。
+- Nginx 配置支持差异预览、外部修改保护和历史回退。证书中心支持导入、复用、CSR、自签名和 ZeroSSL，显示托管证书续期结果及失败恢复通知。
+- 基础设置支持自定义浏览器标签名。新安装默认登录有效期为三天，关闭浏览器后可在有效期内恢复。升级沿用原策略，可设置 5 至 4320 分钟。
+- 升级前请备份面板和业务数据。MintPanel 1.4.3 用户可在「设置 → 版本更新」在线升级。数据库将迁移至版本 12，已安装的插件保持原版本，离线包附带 Xray 管理插件 1.5.2。
+
+[完整变更记录](https://github.com/$repo/blob/$tag/CHANGELOG.md) · [使用手册](https://github.com/$repo/blob/$tag/backend-rust/GUIDE.md)
 
 ### 从 ArmGuard 升级
 
@@ -45,7 +48,7 @@ MintPanel（薄荷面板，原 ArmGuard）采用 Rust 后端和内嵌 Angular Ma
 (d=\$(mktemp -d) && f="\$d/setup.sh" && trap 'rm -f "\$f"; rmdir "\$d"' EXIT && curl -qfsSL --proto '=https' --proto-redir '=https' --max-time 90 '$base/$setup' -o "\$f" && echo "$installer_sha  \$f" | sha256sum -c - && bash "\$f" install)
 \`\`\`
 
-请保存终端显示的完整 HTTPS 地址和初始密码。首次访问请核对自签证书指纹，按需在云安全组中向自己的 IP 放行对应端口。管理员首次登录成功后，\`sudo mintpanel info\` 不再显示密码。登录后请到「设置 → 账户」修改密码。
+请保存终端显示的完整 HTTPS 地址和初始密码。首次访问请核对自签证书指纹，按需在云安全组中向自己的 IP 放行对应端口。管理员首次登录成功后，\`sudo mintpanel info\` 不再显示密码。登录后请到「设置 → 基础设置」修改密码。
 
 ### 一键升级 ArmGuard 或 MintPanel 1.x
 
@@ -55,7 +58,7 @@ MintPanel（薄荷面板，原 ArmGuard）采用 Rust 后端和内嵌 Angular Ma
 sudo armguard check-update '$base/$archive' $sha && sudo armguard update '$base/$archive' $sha
 \`\`\`
 
-升级后用 \`mintpanel --version\` 确认版本，并运行 \`sudo mintpanel doctor\` 检查服务。面板数据库结构仍为 11，独立安装的 Xray 管理插件保留原版本。
+升级后用 \`mintpanel --version\` 确认版本，并运行 \`sudo mintpanel doctor\` 检查服务。面板数据库结构升级至 12，独立安装的 Xray 管理插件保留原版本。
 
 [用户手册](https://github.com/$repo/blob/$tag/backend-rust/GUIDE.md) · [离线安装包]($base/$archive) · [SHA-256]($base/$archive.sha256)
 EOF

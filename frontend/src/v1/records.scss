@@ -40,7 +40,8 @@ th{color:var(--muted);background:var(--bg);font-size:13px;font-weight:600}
 .record-info code{display:block;border-radius:14px;background:var(--bg);padding:14px;white-space:pre-wrap;overflow-wrap:anywhere;user-select:all}
 .record-info p{margin-bottom:6px}
 @media(max-width:1050px){
-  table,thead,tbody,tr,td,th{display:block}
+ .jobs{
+  :is(table,thead,tbody,tr,td,th){display:block}
   .record{height:auto;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px 10px;padding:14px 2px;border-bottom:1px solid var(--line)}
   td,th{padding:0;border:0;width:auto!important;text-align:left}
   td.mat-column-state{grid-column:2;grid-row:1;text-align:right}
@@ -53,10 +54,85 @@ th{color:var(--muted);background:var(--bg);font-size:13px;font-weight:600}
   th:not(.mat-column-time){display:none}
   th.mat-column-time{background:transparent;padding:6px 0}
 }
+}
 @media(max-width:600px){
   .filters{display:grid;grid-template-columns:minmax(0,1fr) auto;width:100%;gap:15px 10px}
   mat-form-field:first-child{grid-column:1/-1}
   mat-form-field,mat-form-field+mat-form-field{width:100%}
   .record-open{gap:8px}
   .record-icon{width:32px;height:32px}
+}
+.record-panel.jobs{border-radius:18px}
+.jobs h2{font-size:17px;margin:0}
+.stage-summary{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:12px}
+.stage-summary small{margin-right:10px}
+.stage-summary button[matButton]{background:var(--soft);font-size:13px;padding-inline:12px}
+.stage-summary button[matButton].failed{color:var(--danger);background:var(--rose)}
+.stage-summary button[aria-pressed=true]{outline:1px solid currentColor}
+@media(max-width:600px){.record-panel.jobs{padding:14px 12px}}
+
+.audit{container:audit / inline-size;border-radius:18px;padding:20px 22px 10px}
+.audit>.title{gap:12px}
+.audit-tools mat-form-field{width:270px}
+.audit-summary{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;min-height:36px;margin:10px 0;color:var(--muted);font-size:13px;font-variant-numeric:tabular-nums}
+.audit-summary .order{margin-left:auto}
+.audit-summary button[matButton]{padding-inline:8px;font-size:13px;min-width:0}
+.audit-summary .action-filter{background:var(--soft);max-width:100%;overflow-wrap:anywhere}
+.action-filter span{margin-left:5px;font-size:16px}
+.audit table{margin:0}
+.audit :is(th,td){padding:12px 10px;font-size:14px}
+.audit th{font-size:13px;border-bottom:0}
+.audit .mat-mdc-header-row{height:42px}
+.audit .mat-column-title{width:26%;padding-left:14px}
+.audit .mat-column-user{width:13%}
+.audit .mat-column-time{width:126px;font-size:13px}
+.audit .mat-column-state{width:96px;text-align:left}
+.audit .mat-column-inspect{width:76px;text-align:right;padding-right:16px}
+.mat-column-inspect button[matButton]{min-width:0;font-size:14px;padding-inline:0}
+.audit .record-open:after{display:none}
+.audit .record-icon{width:34px;height:34px;border-radius:10px}
+.audit .caption small{margin-top:2px}
+.audit-time{color:var(--muted);display:block;margin-top:3px}
+.audit .summary{font:13px/1.55 ui-monospace,monospace;color:var(--muted)}
+.audit .status{padding:4px 9px}
+.audit .status[data-state=blocked],.audit-info .status[data-state=blocked]{color:var(--caution);background:var(--amber)}
+.audit .record:hover,.audit .record:focus-within{background:color-mix(in srgb,var(--soft) 45%,transparent)}
+.record-info dl{display:grid;grid-template-columns:80px minmax(0,1fr);gap:0;margin:12px 0}
+.record-info dt,.record-info dd{display:flex;align-items:center;border-bottom:1px solid var(--line);padding:12px 0}
+.record-info dd{margin:0;font-size:14px;font-weight:500;overflow-wrap:anywhere;min-width:0}
+.record-info .action-code{font:13px/1.55 ui-monospace,monospace;user-select:all;min-width:0}
+.record-info code{max-height:32dvh;overflow:auto;line-height:1.6}
+.browse{display:flex;align-items:center;justify-content:space-between;gap:6px;margin:16px 0}
+.browse button[matButton]{padding-inline:8px;min-width:0}
+@container audit (max-width:800px){
+ .audit .mat-mdc-table{display:block}
+ .audit .mat-mdc-header-row{height:auto;display:block;background:none}
+ .audit th:not(.mat-column-time){display:none}
+ .audit th.mat-column-time{display:block;background:none;padding:2px 0 12px}
+ .audit .record{display:grid;height:auto;gap:9px;align-items:center;grid-template-columns:minmax(0,1fr) auto;border:1px solid var(--line);border-radius:14px;padding:14px 14px 5px;margin-bottom:12px}
+ .audit .record td{display:block;border:0;width:auto;padding:0}
+ .audit td.mat-column-title{grid-area:1/1}
+ .audit td.mat-column-state{grid-area:1/2;text-align:right}
+ .audit td.mat-column-detail{grid-column:1/-1}
+ .audit td.mat-column-detail.blank{display:none}
+ .audit .record .mat-column-user{grid-column:1/-1;font-size:13px}
+ .audit .actor::before{content:'用户';color:var(--muted);margin-right:12px}
+ .audit td.mat-column-time{grid-column:1;grid-row:4;color:var(--muted)}
+ .audit td.mat-column-inspect{grid-column:2;grid-row:4}
+ .audit .audit-time{display:inline;margin-left:6px}
+ .audit .summary{background:var(--bg);padding:7px 10px;border-radius:8px}
+ .audit .record-open{gap:8px}
+ .audit .record-icon{width:30px;height:30px}
+ .audit .caption small{font-size:11px}
+ .audit .audit-summary{margin-bottom:0}
+ .audit-summary .order{display:none}
+}
+@container audit (max-width:620px){
+ .audit-tools .switch,.audit-tools mat-form-field{width:100%}
+ .audit-tools .switch button[matButton]{flex:1;min-width:0;padding-inline:3px;font-size:13px}
+ .audit-summary{gap:4px 8px}
+}
+@media(max-width:600px){
+ .audit{padding:14px 10px 6px}
+ .record-info dl{grid-template-columns:72px minmax(0,1fr)}
 }

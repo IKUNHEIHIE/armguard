@@ -67,7 +67,16 @@ pub struct FirewallState {
     pub forwards: Vec<ForwardRule>,
 }
 
+#[path = "firewall/network.rs"]
+pub(crate) mod network;
 pub(super) fn handle(r: Admin) -> Result<Value> {
+    if matches!(r.name.as_str(),"network"|"probe"){
+        return network::report(&r.target,&r.scope,r.name=="probe")
+    }
+    if r.name=="addresses"{
+        let _lock=lock_rules()?;
+        return network::save(r.content.as_deref().ok_or(BAD)?)
+    }
     if r.name == "allow_panel" {
         ensure_port_allowed(
             r.target.parse().map_err(|_| BAD)?,

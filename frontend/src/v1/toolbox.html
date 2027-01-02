@@ -5,7 +5,10 @@
       @if(overview();as o){<small>{{o.os_name||'Linux 主机'}}</small>}
     </div>
     <div class="rail-list" role="tablist">
-      @for(t of tools;track t.id){
+      @for(g of groups;track g.label){
+        <div class="tool-group">
+          <span class="group-label">{{g.label}}</span>
+          @for(t of g.items;track t.id){
         <button type="button" class="rail-item" role="tab" [attr.aria-selected]="active()===t.id" [class.active]="active()===t.id" [disabled]="busy()" (click)="select(t.id)">
           <span class="badge" [attr.data-tone]="t.tone" aria-hidden="true">
             <svg viewBox="0 0 24 24"><path [attr.d]="t.icon"/></svg>
@@ -15,6 +18,8 @@
             <small>{{summary(t.id)||t.desc}}</small>
           </span>
         </button>
+          }
+        </div>
       }
     </div>
   </aside>

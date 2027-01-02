@@ -1,33 +1,42 @@
-.install-banner{margin-top:16px;padding:18px 22px;border-radius:22px;background:var(--amber);color:var(--caution);display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
+.install-banner{margin-top:16px;padding:18px 22px;border-radius:18px;background:var(--amber);color:var(--caution);display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
 .install-banner b{display:block;font-size:15px}
 .install-banner p{margin:4px 0 0;font-size:13px;opacity:.92}
 
-.fw-bar{margin-top:16px;padding:16px 22px;border-radius:22px;display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
-.fw-toggles{display:flex;align-items:center;gap:18px;flex-wrap:wrap}
-.toggle-unit{display:flex;align-items:center;gap:10px;font-size:14px;font-weight:550}
-.v-sep{width:1px;height:22px;background:var(--line)}
-.fw-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
-.hint-chip{padding:4px 12px;border-radius:99px;background:var(--bg);color:var(--muted);font-size:12px}
-.hint-chip b{color:var(--fg)}
-
+:host{display:block;container:security / inline-size}
+.fw-bar,.fw-controls,.toggle-unit,.protected,.rule-id{display:flex;align-items:center}
+.fw-bar{margin:0 0 16px;flex-wrap:wrap;gap:20px;padding:18px 22px;border-radius:18px}
+.fw-controls{gap:22px}
+.toggle-unit{gap:16px;font-size:14px}
+.toggle-unit small,.protected small{display:block;color:var(--muted);margin-top:4px}
+.toggle-unit+.toggle-unit{padding-left:22px;border-left:1px solid var(--line)}
+.protected{flex-wrap:wrap;gap:4px 12px;font-size:13px;overflow-wrap:anywhere}
+.protected small{width:100%;margin:0}
+.fw-bar .controls{margin-left:auto}
+.install-banner{margin:0 0 16px}
+.firewall .title{margin-bottom:14px}
+.firewall .summary-line{gap:6px}
+.firewall .search{margin-left:auto;width:min(275px,100%)}
+.rules th:first-child{width:21%}
+.rules th:nth-child(2),.rules th:nth-child(3){width:85px}
+.rule-id{gap:6px}
+.rule-id mat-checkbox{flex:none}
+.forwards th:nth-child(2){width:148px}
+.forwards th:nth-child(3){width:25%}
+.records th:last-child{width:144px}
+.records .mono{font-size:13px}
+.accounts th:nth-child(3),.accounts th:nth-child(4){width:80px}
+.accounts th:last-child{width:256px}
+.logins th:nth-child(3){width:27%}
+.logins th:nth-child(2){width:104px}
+.logins th:last-child{width:115px}
 .subbar{margin-top:18px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
 .search-box{width:240px;max-width:100%}
 .days-field{width:130px}
 
-.table-card{margin-top:14px;padding:16px 20px;border-radius:22px}
+.table-card{margin-top:14px;padding:16px 20px;border-radius:18px}
 .card-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:14px}
 .card-bar h3{margin:0;font-size:16px}
 .card-bar small{color:var(--muted);font-size:12px}
-.table-scroll{overflow-x:auto}
-.ag-table{width:100%;border-collapse:collapse;font-size:13.5px}
-.ag-table th{text-align:left;padding:10px 12px;color:var(--muted);font-weight:550;font-size:12.5px;border-bottom:1px solid var(--line);white-space:nowrap}
-.ag-table td{padding:11px 12px;border-bottom:1px solid var(--line);vertical-align:middle}
-.ag-table tbody tr:last-child td{border-bottom:0}
-.ag-table tbody tr:hover td{background:color-mix(in srgb,var(--soft) 45%,transparent)}
-.col-check{width:42px;padding-right:4px!important}
-.col-act{text-align:right;white-space:nowrap}
-
-.proto-tag{display:inline-block;padding:2px 9px;border-radius:8px;background:var(--bg);border:1px solid var(--line);font:600 11.5px ui-monospace,Consolas,monospace;color:var(--fg)}
 .pill{display:inline-flex;align-items:center;padding:2px 10px;border-radius:99px;font-size:12px;font-style:normal;font-weight:580;background:var(--bg);color:var(--muted);white-space:nowrap}
 .pill.on{background:var(--mint);color:var(--success)}
 .pill.bad{background:var(--rose);color:var(--danger)}
@@ -38,8 +47,8 @@
 .muted{color:var(--muted)}
 
 /* SSH overview hero */
-.ssh-hero{margin-top:16px;display:grid;grid-template-columns:minmax(260px,340px) minmax(0,1fr);gap:16px}
-.ssh-svc-card,.ssh-stat-card{margin-top:0!important;padding:20px 22px;border-radius:22px;display:flex;flex-direction:column;justify-content:space-between;gap:14px}
+.ssh-hero{margin-top:0;display:grid;grid-template-columns:minmax(260px,1fr) minmax(0,1.8fr);gap:16px}
+.ssh-svc-card,.ssh-stat-card{margin-top:0!important;padding:20px 22px;border-radius:18px;display:flex;flex-direction:column;justify-content:space-between;gap:14px}
 .svc-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
 .svc-head h2{margin:0 0 8px;font-size:17px}
 .svc-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding-top:10px;border-top:1px solid var(--line)}
@@ -48,14 +57,14 @@
 
 .ssh-stat-card{flex-direction:row;align-items:center;gap:22px}
 .kpi-pair{display:flex;gap:12px;flex:none}
-.kpi{min-width:118px;padding:14px 16px;border-radius:16px;text-align:center}
+.kpi{min-width:0;padding:14px 16px;border-radius:16px;text-align:center}
 .kpi strong{display:block;font-size:24px;font-weight:700;line-height:1.2}
 .kpi small{display:block;margin-top:4px;font-size:12px}
 .kpi.ok{background:var(--soft);color:var(--accent)}
 .kpi.fail{background:var(--rose);color:var(--danger)}
 
-.stat-bars{flex:1;min-width:180px;display:flex;flex-direction:column;gap:10px}
-.bar-row{display:grid;grid-template-columns:34px minmax(0,1fr) 74px;align-items:center;gap:10px;font-size:12.5px}
+.stat-bars{flex:1;min-width:0;display:flex;flex-direction:column;gap:10px}
+.bar-row{display:grid;grid-template-columns:34px minmax(0,1fr) auto;align-items:center;gap:10px;font-size:12.5px}
 .bar-label{color:var(--muted)}
 .bar-track{height:8px;border-radius:99px;background:var(--bg);overflow:hidden;display:flex}
 .seg-ok{background:var(--accent);height:100%}
@@ -65,8 +74,15 @@
 .num-fail{color:var(--danger)}
 
 /* SSH settings cards */
-.ssh-cards{margin-top:14px;display:flex;flex-direction:column;gap:16px}
-.sec-card{margin-top:0!important;padding:22px 24px;border-radius:22px;display:flex;flex-direction:column;gap:18px}
+.ssh-cards{margin-top:16px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.ssh-cards .sec-card:nth-child(n+3){grid-column:1/-1}
+.sec-card summary{cursor:pointer;font-weight:600}
+.root-card details[open] summary{margin-bottom:18px}
+.root-card .setting-block+.setting-block{padding-top:16px;margin-top:16px;border-top:1px solid var(--line)}
+.input-row small{flex-basis:100%}
+.log-filters .inline{flex-wrap:wrap;min-width:0}
+mat-paginator{background:transparent}
+.sec-card{margin-top:0!important;padding:20px 22px;border-radius:18px;display:flex;flex-direction:column;gap:18px}
 .sec-card h3{margin:0;font-size:15.5px;font-weight:620;padding-bottom:12px;border-bottom:1px solid var(--line)}
 .setting-row{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:4px 0}
 .setting-row b{display:block;font-size:14px;font-weight:580}
@@ -112,10 +128,35 @@
 .key-meta code{font-size:12px;color:var(--fg)}
 .key-meta small{font-size:11.5px;color:var(--muted);overflow-wrap:anywhere}
 
-@media(max-width:960px){
+@container security (max-width:910px){
+  .fw-bar{gap:16px}
+  .fw-controls{width:100%;justify-content:flex-start}
+  .toggle-unit{flex:1;justify-content:space-between}
+  .ssh-stat-card{gap:15px}
+  .kpi{padding:10px}
+}
+@container security (max-width:780px){
+  .ssh-cards{grid-template-columns:minmax(0,1fr)}
+  .ssh-cards .sec-card{grid-column:auto}
+  .kpi-pair{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .kpi{overflow-wrap:anywhere}
   .ssh-hero{grid-template-columns:1fr}
   .ssh-stat-card{flex-direction:column;align-items:stretch}
-  .kpi-pair{display:grid;grid-template-columns:repeat(2,1fr)}
+  .kpi-pair{display:grid}
+}
+@container security (max-width:570px){
+  .fw-controls{flex-direction:column;gap:14px}
+  .toggle-unit{width:100%}
+  .toggle-unit+.toggle-unit{border:0;border-top:1px solid var(--line);padding:12px 0 0}
+  .fw-bar .controls{margin-left:auto}
+  .firewall .title{gap:12px}
+  .fw-bar,.ssh-svc-card,.ssh-stat-card{padding:15px}
+  .firewall .search{width:100%}
+  .firewall .title>button{margin-left:auto}
+  .accounts .row-actions button[matButton]{padding-inline:4px;font-size:13px}
+  .log-filters .inline{width:100%}
+  .log-filters .days-field,.log-filters .search-box{width:100%}
+  .bar-nums{gap:6px}
 }
 @media(max-width:600px){
   .dialog-grid{grid-template-columns:1fr}

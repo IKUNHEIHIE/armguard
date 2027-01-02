@@ -2,20 +2,25 @@ import {Component,HostListener,Input,OnDestroy,OnInit,signal} from '@angular/cor
 import {MatProgressBarModule} from '@angular/material/progress-bar'
 import {EmptyState} from './empty-state'
 
-interface Stats {Name:string;CPUPerc:string;MemUsage:string;MemPerc:string;NetIO:string;BlockIO:string;PIDs:string}
+export interface Stats {Name:string;CPUPerc:string;MemUsage:string;MemPerc:string;NetIO:string;BlockIO:string;PIDs:string}
 
 @Component({
   selector:'ag-docker-stats',standalone:true,imports:[MatProgressBarModule,EmptyState],
-  styles:'.entry mat-progress-bar{margin-top:8px}',
+  styles:'mat-progress-bar{margin-top:6px} th:first-child{width:22%} th:nth-child(2){width:12%} th:nth-child(3){width:26%}',
   template:`
       @if(failed()){<p role="alert" class="alert">采样失败，稍后自动重试</p>}
-      <p>运行中的容器 · 每次采样后 5 秒刷新 · {{sampled()||'正在采样…'}}</p>
-      @for(m of metrics();track m.Name){
-        <div class="entry"><div><b>{{m.Name}}</b><small>{{m.PIDs}} 个进程</small></div>
-          <div>CPU {{m.CPUPerc}}<small>内存 {{m.MemUsage}} · {{m.MemPerc}}</small><mat-progress-bar aria-label="内存占比" mode="determinate" [value]="+m.MemPerc.replace('%','')"/></div>
-          <div><small>网络收发 {{m.NetIO}}</small><small>磁盘读写 {{m.BlockIO}}</small></div>
-        </div>
-      }@empty{ @if(sampled()){<ag-empty scene="box" heading="暂无运行中的容器" hint="启动容器后即可查看资源占用。"/>} }
+      <div class="summary-line"><span class="dot">运行中 {{metrics().length}}</span><span>每 5 秒刷新</span><span>{{sampled()||'正在采样…'}}</span></div>
+      @if(metrics().length){
+        <table class="records"><thead><tr><th>容器名称</th><th>CPU</th><th>内存用量 / 上限</th><th>网络收发</th><th>磁盘读写</th></tr></thead>
+          <tbody>@for(m of metrics();track m.Name){
+            <tr><td><b>{{m.Name}}</b><small>{{m.PIDs}} 个进程</small></td>
+              <td data-label="CPU">{{m.CPUPerc}}</td>
+              <td data-label="内存"><div>{{m.MemUsage}}<small>{{m.MemPerc}}</small><mat-progress-bar aria-label="内存占比" mode="determinate" [value]="+m.MemPerc.replace('%','')"/></div></td>
+              <td data-label="网络收发">{{m.NetIO}}</td><td data-label="磁盘读写" style="text-align:right">{{m.BlockIO}}</td>
+            </tr>
+          }</tbody>
+        </table>
+      }@else if(sampled()){<ag-empty scene="box" heading="暂无运行中的容器" hint="启动容器后即可查看资源占用。"/>}
   `
 })
 export class DockerStats implements OnInit,OnDestroy{

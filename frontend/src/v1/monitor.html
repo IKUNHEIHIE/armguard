@@ -1,69 +1,79 @@
-<div class="title"><h1>监控与告警</h1><div class="inline toolbar">
-  @for(h of [1,24,168];track h){<button matButton="outlined" [class.selected]="hours===h" [attr.aria-pressed]="hours===h" [disabled]="!!pending()||busy()" (click)="refresh(h,true)">{{h===1?'近 1 小时':h===24?'近 24 小时':'近 7 天'}}</button>}
-</div></div>
+<div class="title monitor-title">
+  <h1>监控与告警</h1>
+  <div class="switch page-tabs" role="group" aria-label="监控时间范围">
+    @for(h of [1,24,168];track h){
+      <button matButton="text" [class.chosen]="hours===h" [attr.aria-pressed]="hours===h" [disabled]="!!pending()||busy()" (click)="refresh(h,true)">{{h===1?'近 1 小时':h===24?'近 24 小时':'近 7 天'}}</button>
+    }
+  </div>
+  <button matButton="outlined" [disabled]="!data()||busy()" [attr.aria-expanded]="editing()" (click)="editing.set(!editing())">{{editing()?'收起规则':'告警规则'}}</button>
+</div>
 <ag-feedback [busy]="busy()||!!pending()||(!data()&&!error())" [error]="error()" [notice]="notice()" [label]="busy()?'正在保存告警规则':'读取监控历史'"/>
 @if(data();as d){
  @let g=graph();
  @let c=cursor();
  @let sample=c.point;
  @let format=hours===1?'HH:mm:ss':'MM-dd HH:mm';
- @if(g.samples.length){
-  <div class="timeline">
+ @if(editing()){
+   <article class="rule-panel">
+     <h2>告警规则</h2>
+     <p>连续两次达到阈值时提醒一次，回落 3 个百分点后发送恢复通知。修改后请逐项保存。</p>
+     <div class="rule-list">
+       @for(r of rules;track r.metric){
+         <form #form="ngForm" (ngSubmit)="update(r)">
+           <mat-slide-toggle name="enabled" [(ngModel)]="r.enabled" [disabled]="busy()">{{names[r.metric]}}</mat-slide-toggle>
+           <mat-form-field appearance="outline" subscriptSizing="dynamic">
+             <mat-label>使用率阈值 %</mat-label>
+             <input matInput required type="number" min="1" max="100" [name]="r.metric" [(ngModel)]="r.threshold" [disabled]="busy()">
+           </mat-form-field>
+           <button matButton="outlined" [disabled]="busy()||!!pending()||form.invalid">保存{{names[r.metric]}}规则</button>
+         </form>
+       }
+     </div>
+   </article>
+ }
+ @if(alarms().length){
+   <div class="alarm" role="status">
+     <b>当前告警</b>
+     @for(rule of alarms();track rule.metric){<span>{{names[rule.metric]}} · 阈值 {{rule.threshold}}%</span>}
+   </div>
+ }
+ @if(sample){
+  <article class="timeline">
     <div class="title">
-      <b>{{c.active?'选中':'最新'}} · {{sample.at*1000|date:format}}</b>
+      <b>{{inspected()!=null?'已选中':c.active?'查看中':'最新'}} · {{sample.at*1000|date:format}}</b>
       <small>{{hours===1?'15 秒采样':hours===24?'5 分钟均值':'30 分钟均值'}} · {{g.samples.length}} 个数据点</small>
-      <button matButton="text" [disabled]="!c.active" (click)="inspected.set(null)">回到最新</button>
+      <button matButton="text" [disabled]="inspected()==null" (click)="latest()">回到最新</button>
     </div>
     @if(g.samples.length>1){
       <input type="range" min="0" #timeline [max]="g.samples.length-1" [value]="c.index" (input)="inspect(timeline.valueAsNumber)" aria-label="选择采样时间" [attr.aria-valuetext]="sample.at*1000|date:format">
-      <div class="title"><small>{{g.start*1000|date:format}}</small><small>拖动查看历史</small><small>{{g.end*1000|date:format}}</small></div>
+      <div class="title endpoints"><small>{{c.start*1000|date:format}}</small><small>拖动时间轴或点选曲线，对照同一时刻</small><small>{{c.end*1000|date:format}}</small></div>
     }
-  </div>
-  <section class="graphs">
-  @for(r of d.rules;track r.metric){
-   @let series=g[r.metric];
-   @let value=sample[r.metric];
-   <article [attr.data-metric]="r.metric">
-    <div class="title"><h2>{{names[r.metric]}}</h2><span class="status" [class.warn]="r.active" [class.off]="!r.enabled">{{!r.enabled?'告警已关':r.active?'当前告警':'当前正常'}}</span></div>
-    <strong>{{(value|number:'1.0-1')??'—'}}@if(value!=null){<span>%</span>}</strong>
-    <small>区间峰值 {{series.peak==null?'—':(series.peak|number:'1.0-1')+'%'}} · 阈值 {{r.threshold}}%</small>
-    <div class="chart">
-     <svg viewBox="0 0 600 150" preserveAspectRatio="none" role="img" [attr.aria-label]="names[r.metric]+' 使用率趋势'">
-      <defs><linearGradient [attr.id]="'shade-'+r.metric" x1="0" y1="0" x2="0" y2="1"><stop stop-color="currentColor" stop-opacity=".23"/><stop offset="1" stop-color="currentColor" stop-opacity=".02"/></linearGradient></defs>
-      <path d="M0 0H600M0 37.5H600M0 75H600M0 112.5H600M0 150H600" stroke="var(--line)" stroke-dasharray="7 5"/>
-      @if(r.enabled){<path [attr.d]="'M0 '+(150-r.threshold*1.5)+'H600'" stroke="var(--threshold)" stroke-dasharray="5 4" vector-effect="non-scaling-stroke"/>}
-      <path [attr.d]="series.area" [attr.fill]="'url(#shade-'+r.metric+')'"/>
-      <path class="line" [attr.d]="series.line"/>
-     </svg>
-     @if(c.active){<i [style.left.%]="c.x"></i>}
-     @if(value!=null){<em [style.left.%]="c.x" [style.bottom.%]="value"></em>}
-    </div>
-    <div class="title"><small>{{g.start*1000|date:format}}</small><small>{{g.end*1000|date:format}}</small></div>
-   </article>
-  }
-  </section>
-  <article class="network">
-   <div class="title"><h2>网络吞吐</h2><div class="rates"><b>↓ 接收 {{rate(sample.rx)}}</b><b>↑ 发送 {{rate(sample.tx)}}</b></div></div>
-   <div class="chart">
-    <svg viewBox="0 0 600 150" preserveAspectRatio="none" role="img" aria-label="网络接收和发送速率">
-      <path d="M0 0H600M0 50H600M0 100H600M0 150H600" stroke="var(--line)" stroke-dasharray="4 4"/>
-      <path class="line" [attr.d]="g.rx.line"/>
-      <path class="line tx" [attr.d]="g.tx.line"/>
-    </svg>
-    @if(c.active){<i [style.left.%]="c.x"></i>}
-    @if(sample.rx!=null){<em [style.left.%]="c.x" [style.bottom.%]="100*sample.rx/g.scale"></em>}
-    @if(sample.tx!=null){<em class="tx" [style.left.%]="c.x" [style.bottom.%]="100*sample.tx/g.scale"></em>}
-   </div>
-   <div class="title"><small>{{g.start*1000|date:format}}</small><small>上限 {{rate(g.scale)}}</small><small>{{g.end*1000|date:format}}</small></div>
   </article>
+  <section class="graphs" aria-label="资源监控">
+    @for(r of d.rules;track r.metric){
+      @let series=g[r.metric];
+      @let value=sample[r.metric];
+      <article [attr.data-metric]="r.metric">
+        <div class="title">
+          <h2>{{r.metric==='cpu'?'CPU 使用率':names[r.metric]+'使用率'}}</h2>
+          <span class="state" [class.alerting]="r.active&&r.enabled" [class.off]="!r.enabled||series.peak==null">{{!r.enabled?'告警已关':r.active?'当前告警':series.peak==null?'暂无数据':'当前正常'}}</span>
+        </div>
+        <div class="readout">
+          <strong>{{(value|number:'1.0-1')??'—'}}@if(value!=null){<span>%</span>}</strong>
+          <small>{{hours===1?'区间峰值':'均值峰值'}} {{series.peak==null?'—':(series.peak|number:'1.0-1')+'%'}}</small>
+          @if(r.enabled){<small class="threshold">阈值 {{r.threshold}}%</small>}
+        </div>
+        <ag-trend-chart [label]="names[r.metric]+' 使用率趋势'" [format]="format" [lines]="[series]" [cursor]="c" [threshold]="r.enabled?r.threshold:null" (preview)="preview.set($event)" (pick)="pin($event)"/>
+      </article>
+    }
+    <article class="network">
+      <div class="title"><h2>网络吞吐</h2><small>{{sample.at*1000|date:format}}</small></div>
+      <div class="readout rates">
+        <div><span>↓ 接收</span> <b>{{rate(sample.rx)}}</b></div>
+        <div><span>↑ 发送</span> <b>{{rate(sample.tx)}}</b></div>
+      </div>
+      <ag-trend-chart label="网络接收和发送速率" [format]="format" [lines]="g.network" [cursor]="c" [network]="true" [scale]="g.scale" (preview)="preview.set($event)" (pick)="pin($event)"/>
+    </article>
+  </section>
  }@else{<ag-empty scene="clock" heading="等待首次采样" hint="每 15 秒自动更新。"/>}
- <article><h2>告警规则</h2><p>连续两次达到阈值时提醒一次，回落 3 个百分点后发送恢复通知。修改后请逐项保存。</p>
- @for(r of rules;track r.metric){
-  <form class="entry" #form="ngForm" (ngSubmit)="update(r)">
-   <mat-slide-toggle name="enabled" [(ngModel)]="r.enabled">{{names[r.metric]}}</mat-slide-toggle>
-   <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>使用率阈值 %</mat-label><input matInput required type="number" min="1" max="100" [name]="r.metric" [(ngModel)]="r.threshold"></mat-form-field>
-   <button matButton="outlined" [disabled]="busy()||form.invalid">保存{{names[r.metric]}}规则</button>
-  </form>
- }
- </article>
 }

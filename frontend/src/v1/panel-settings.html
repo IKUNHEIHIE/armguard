@@ -1,7 +1,7 @@
-<div class="title">
-  <h1>{{admin?'系统与面板设置':'账户设置'}}</h1>
+<div class="settings-top">
+  <h1>{{admin?'面板设置':'账户设置'}}</h1>
   @if(admin){
-    <div class="switch" role="group" aria-label="设置分类">
+    <div class="categories" role="group" aria-label="设置分类">
       @for(name of tabs;track name){
         <button matButton="text" [class.chosen]="tab===name" [attr.aria-pressed]="tab===name"
           [disabled]="busy()||pending" (click)="sectionChange.emit(name)">{{name}}</button>
@@ -9,65 +9,121 @@
     </div>
   }
 </div>
-<ng-content/>
-@if(admin&&tab==='系统工具'){
-  <ag-toolbox [api]="api"/>
+@if(admin&&(tab==='基础设置'||tab==='版本更新')){
+  <ag-feedback [busy]="busy()" [error]="configuring()?'':error()" [notice]="note()" label="处理面板设置"/>
 }
-@if(admin&&tab==='登录安全'){
-  <ag-security [api]="api"/>
-}
-@if(admin&&(tab==='访问设置'||tab==='版本更新')){
-  <ag-feedback [busy]="busy()" [error]="error()" [notice]="note()" label="处理面板设置"/>
-  @if(tab==='访问设置'){
-    <div class="layout">
-      <article>
-        <div class="title"><h2>当前访问</h2><button matButton="text" (click)="load()" [disabled]="busy()">刷新</button></div>
-        <b class="target">{{current}}</b>
-        @if(info();as s){
-          <p>受保护的面板域名</p><b>{{s.panel||s.entry?.domain||'尚未配置'}}@if(s.panel&&s.entry&&s.entry.domain!==s.panel){、{{s.entry.domain}}}</b>
-          <p>本机面板端口 {{s.port||'未启用'}} · 终端端口 {{s.terminal||'未启用'}}</p>
-          @if(s.entry;as e){<p>附加入口</p><a class="target" [href]="url(e)" rel="noopener noreferrer" target="_blank">{{url(e)}} ↗</a>}
+@if(tab==='基础设置'){
+  <article class="group">
+    <div class="group-head">
+      <h2><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h4m4 0h10M3 17h10m4 0h4M7 4h4v6H7zM13 14h4v6h-4z"/></svg>面板个性化</h2>
+    </div>
+    @if(admin){
+      <form class="setting name-row" (ngSubmit)="saveTitle()">
+        <div><label for="tab-name">标签页名称</label><small id="tab-hint">登录页可见，勿填敏感信息。留空恢复默认。</small></div>
+        <div class="name-controls">
+          <mat-form-field appearance="outline" subscriptSizing="dynamic">
+            <input matInput id="tab-name" name="tabTitle" aria-describedby="tab-hint" autocomplete="off" maxlength="48" [placeholder]="defaultTitle" [(ngModel)]="tabTitle" [disabled]="busy()">
+          </mat-form-field>
+          <button matButton="filled" [disabled]="busy()||pending||tabTitle.trim()===savedTitle">保存名称</button>
+        </div>
+      </form>
+    }
+    <div class="setting">
+      <div><b>外观主题</b><small>仅在当前浏览器生效</small></div>
+      <div class="themes" role="group" aria-label="外观主题">
+        @for(t of themes;track t.id){
+          <button type="button" [attr.aria-pressed]="theme===t.id" (click)="themeChange.emit(t.id)">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path [attr.d]="t.icon"/></svg>{{t.label}}
+          </button>
         }
-      </article>
+      </div>
+    </div>
+  </article>
+  <article class="group">
+    <div class="group-head"><h2><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21v-2c0-7 16-7 16 0v2"/></svg>账户信息</h2></div>
+    <div class="setting">
+      <b>用户名</b><span class="value">{{username}}</span>
+      <span class="badge">{{admin?'管理员':'只读账号'}}</span>
+    </div>
+    <div class="setting"><b>主机名称</b><span class="value mono">{{hostname||'暂未获取'}}</span></div>
+    <div class="setting"><b>登录密码</b><span class="value dots" aria-hidden="true">••••••••</span>
+      <button matButton="outlined" [disabled]="pending" (click)="editPassword.emit()">修改密码</button>
+    </div>
+  </article>
+  @if(admin){
+    <article class="group">
+      <div class="group-head">
+        <h2><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c-5 5-5 13 0 18 5-5 5-13 0-18Z"/></svg>面板访问</h2>
+        <button matButton="text" [disabled]="busy()" (click)="load()">刷新</button>
+      </div>
+      <div class="setting">
+        <b>当前地址</b><span class="value mono selectable">{{current}}</span>
+        <button matButton="outlined" (click)="copyAddress()" [disabled]="busy()">复制地址</button>
+      </div>
       @if(info();as s){
-        <form (ngSubmit)="apply()">
-          <h2>附加 HTTPS 入口</h2>
-          @if(s.nginx){
-            <p>保留原访问地址。使用已解析到本机、且在 /etc/letsencrypt/live/ 下已有匹配证书的专用域名。</p>
-            <div class="address">
+        <div class="setting"><b>服务端口</b><span class="value">面板 {{s.port||'未启用'}}　·　终端 {{s.terminal||'未启用'}}</span></div>
+        <div class="setting"><b>受保护的域名</b><span class="value">{{s.panel||s.entry?.domain||'尚未配置'}}@if(s.panel&&s.entry&&s.entry.domain!==s.panel){、{{s.entry.domain}}}</span></div>
+        <div class="setting">
+          <b>附加 HTTPS 入口</b>
+          @if(s.entry;as e){<a class="value mono" [href]="url(e)" rel="noopener noreferrer" target="_blank">{{url(e)}} ↗</a>}
+          @else{<span class="value muted">{{s.nginx?'未启用':'请先安装并启动 Nginx'}}</span>}
+          <button matButton="outlined" [disabled]="!s.nginx||busy()" (click)="configure(true)">{{s.entry?'修改入口':'配置入口'}}</button>
+        </div>
+        @if(configuring()){
+          <ng-template agDialog="附加 HTTPS 入口" [pending]="busy()" (dismissed)="configure(false)">
+            <form class="settings-dialog" (ngSubmit)="apply()">
+              <h2><ag-dialog-icon kind="security"/>附加 HTTPS 入口</h2>
+              <p>原地址会保留。请使用已解析到本机并在 /etc/letsencrypt/live/ 下有匹配证书的专用域名。</p>
+              <ag-feedback [error]="error()" [busy]="busy()"/>
               <mat-form-field appearance="outline"><mat-label>访问域名</mat-label><input matInput name="host" required spellcheck="false" [(ngModel)]="domain" [disabled]="busy()"></mat-form-field>
               <mat-form-field appearance="outline"><mat-label>HTTPS 端口</mat-label><input matInput name="port" required type="number" min="1024" max="65535" [(ngModel)]="port" [disabled]="busy()"></mat-form-field>
-            </div>
-            <small>不会自动更改防火墙和云安全组。端口冲突或本机 HTTPS 检查失败会回退。</small>
-            <div class="controls">
-              @if(s.entry){<button type="button" matButton="text" class="danger" [disabled]="busy()" (click)="apply(true)">移除附加入口</button>}
-              <button matButton="filled" [disabled]="busy()||!domain.trim()||!port">保存入口</button>
-            </div>
-          }@else{<p>请先在应用商店安装并启动 Nginx。</p>}
-        </form>
-      }
-    </div>
-  }@else{
-    <article>
-      <h2>MintPanel {{info()?.version}}</h2>
-      <p>手动检查时读取 GitHub 最新正式版。确认升级后将再次核验版本和校验值。</p>
-      <div class="inline"><button matButton="filled" [disabled]="busy()" (click)="check()">检查更新</button>
-      <a matButton="outlined" href="https://github.com/IKUNHEIHIE/MintPanel/releases" target="_blank" rel="noopener noreferrer">发布记录 ↗</a></div>
-      @if(progress();as s){
-        @if(s.state==='running'){<p role="status">正在升级 {{s.version}}，面板可能短暂断开，请稍候…</p><mat-progress-bar mode="indeterminate"/>}
-        @if(s.state==='failed'){<p role="alert">上次升级 {{s.version}} 未完成。请核对当前版本，使用 sudo journalctl -u armguard-online-update 查看原因。</p>}
-        @if(s.state==='success'){<p>上次升级已完成 · {{s.version}} <a href="/">重新加载面板</a></p>}
-      }
-      @if(release();as r){
-        <p class="notice" role="status">最新正式版 {{r.version}} · {{r.newer?'可升级':'无需升级'}}</p>
-        @if(r.newer&&r.url&&r.hash){
-          <p>升级前自动校验安装包和保存快照。新版本启动检查失败时自动恢复。</p>
-          <button matButton="filled" [disabled]="busy()||progress()?.state==='running'" (click)="upgrade(r)">在线升级</button>
-          <p>也可以在 SSH 中手动执行以下命令。</p>
-          <pre>sudo mintpanel check-update {{r.url}} {{r.hash}}</pre>
-          <pre>sudo mintpanel update {{r.url}} {{r.hash}}</pre>
+              <small>不会自动更改防火墙和云安全组。端口冲突或本机 HTTPS 检查失败会回退。</small>
+              <div class="controls">
+                @if(s.entry){<button type="button" matButton="text" class="danger" [disabled]="busy()" (click)="apply(true)">移除附加入口</button>}
+                <button type="button" matButton="outlined" [disabled]="busy()" (click)="configure(false)">取消</button>
+                <button matButton="filled" [disabled]="busy()||!domain.trim()||!port">保存入口</button>
+              </div>
+            </form>
+          </ng-template>
         }
       }
     </article>
   }
+}
+@if(admin&&tab==='登录安全'){<ag-security [api]="api"/>}
+@if(admin&&tab==='系统工具'){<ag-toolbox [api]="api"/>}
+@if(admin&&tab==='版本更新'){
+  <article class="group">
+    <div class="group-head">
+      <h2><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V3m-5 5 5-5 5 5M4 15v5h16v-5"/></svg>版本信息</h2>
+      <a matButton="text" href="https://github.com/IKUNHEIHIE/MintPanel/releases" target="_blank" rel="noopener noreferrer">更新日志 ↗</a>
+    </div>
+    <div class="setting"><b>当前版本</b><span class="value">MintPanel {{info()?.version||'—'}}</span></div>
+    <div class="setting">
+      <b>最新正式版</b><span class="value">{{release()?.version||'尚未检查'}}</span>
+      <button matButton="outlined" [disabled]="busy()||progress()?.state==='running'" (click)="check()">检查更新</button>
+    </div>
+    <div class="setting">
+      <b>更新状态</b>
+      @if(progress()?.state==='running'){
+        <div class="value" role="status">正在升级 {{progress()?.version}}，面板可能短暂断开<mat-progress-bar mode="indeterminate"/></div>
+      }@else if(release();as r){
+        <span class="value" role="status">{{r.newer?'可升级至 '+r.version:'无需升级'}}</span>
+        @if(r.newer&&r.url&&r.hash){
+          <button matButton="filled" [disabled]="busy()" (click)="upgrade(r)">在线升级</button>
+        }
+      }@else{<span class="value muted">点击「检查更新」获取 GitHub 正式版</span>}
+    </div>
+    @if(progress();as s){
+      @if(s.state==='failed'){<p role="alert" class="alert">上次升级 {{s.version}} 未完成。请核对当前版本，使用 sudo journalctl -u armguard-online-update 查看原因。</p>}
+      @if(s.state==='success'){<p>上次升级已完成 · {{s.version}} <a href="/">重新加载面板</a></p>}
+    }
+    @if(release();as r){
+      @if(r.newer&&r.url&&r.hash){
+        <p>升级前自动校验安装包和保存快照。新版本启动检查失败时自动恢复。</p>
+        <details><summary>通过 SSH 手动升级</summary><pre>sudo mintpanel check-update {{r.url}} {{r.hash}}
+sudo mintpanel update {{r.url}} {{r.hash}}</pre></details>
+      }
+    }
+  </article>
 }

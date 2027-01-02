@@ -30,6 +30,9 @@ def send(path, channel, event, data):
     name = config.get('name', 'MintPanel')
     if event == 'backup_failed':
         text = '计划备份失败 · {} · 计划 #{} · 任务 #{}'.format(data['engine'], data['schedule'], data['job'])
+    elif event in ('renewal_failed', 'renewal_recovered'):
+        state = '失败，请检查证书中心' if event == 'renewal_failed' else '已恢复'
+        text = f"{data['domain']} · SSL 证书续期{state}"
     elif event == 'test':
         text = '通知测试'
     else:

@@ -1,41 +1,56 @@
-<article>
- <div class="title"><h2>备份计划 · {{plans().length}}</h2>
-  <div class="buttons"><button matButton="outlined" [disabled]="busy()" (click)="refresh()">刷新</button>
-  <button matButton="filled" (click)="open()" [disabled]="busy()">新建计划</button></div>
+<article class="inventory">
+ <div class="title"><h2>备份计划</h2>
+  <div class="controls">
+   <button matButton="outlined" [disabled]="busy()" (click)="refresh()">刷新</button>
+   <button matButton="filled" (click)="open()" [disabled]="busy()">新建计划</button>
+  </div>
  </div>
  @if(plans().length){
-  <div class="inline filters">
+  <div class="summary-line">
+   <span>共 {{plans().length}} 项</span><span class="dot">已启用 {{activeCount}}</span>
+   <span class="dot paused">已暂停 {{plans().length-activeCount}}</span>
+   @if(failedCount){<span class="failed">上次失败 {{failedCount}}</span>}
+   <div class="plan-filters">
     <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>搜索名称或编号</mat-label><input type="search" matInput [(ngModel)]="search"></mat-form-field>
-    <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>计划状态</mat-label>
-      <select matNativeControl [(ngModel)]="filter"><option value="all">全部计划</option><option value="active">已启用</option><option value="paused">已暂停</option><option value="failed">上次失败</option></select>
-    </mat-form-field>
+    <select aria-label="计划状态" [(ngModel)]="filter"><option value="all">全部计划</option><option value="active">已启用</option><option value="paused">已暂停</option><option value="failed">上次失败</option></select>
+   </div>
   </div>
  }
  <ag-feedback [busy]="busy()" [error]="editing()?'':error()" [notice]="notice()" label="处理备份计划"/>
- @for(p of visible;track p.id){
-  <div class="plan">
-   <div><b>{{p.name||'面板数据库'}}</b><small>{{engines[p.engine]}} · #{{p.id}} · {{p.offsite?'本地 + 加密异地':'仅本地'}}</small>
-    <small>{{p.keep?'保留 '+p.keep+' 份':'保留全部'}} · 已登记 {{p.tracked}} 份</small></div>
-   <div><b>{{summary(p)}}</b><small>下次执行 · {{p.enabled?(p.next_at*1000|date:'MM-dd HH:mm'):'已暂停'}}</small>
-    <small>{{p.finished?'上次执行 · '+(p.finished*1000|date:'MM-dd HH:mm'):'尚无执行记录'}}</small></div>
-   <span class="status" [class.warn]="failed(p)||!p.enabled">{{status(p)}}</span>
-   <div class="buttons">
-    <button matButton="tonal" [disabled]="busy()||p.running||p.manual" (click)="change('run',p.id)">执行一次</button>
-    <button matButton="outlined" [disabled]="busy()||p.running||p.manual" (click)="open(p)">编辑</button>
-    <button matButton="text" [disabled]="busy()||p.running||p.manual" (click)="change(p.enabled?'pause':'resume',p.id)">{{p.enabled?'暂停':'启用'}}</button>
-    <button matButton="text" (click)="backups.emit({engine:p.engine,name:p.name})">查看备份</button>
-    <button matButton="text" class="danger" [disabled]="busy()||p.running||p.manual" (click)="change('remove',p.id)">删除</button>
-   </div>
-   @if(p.detail){<small class="detail" [class.danger]="failed(p)">{{p.detail}}</small>}
-  </div>
- }@empty{@if(loaded()&&!error()){
+ @if(visible.length){
+  <table class="records"><thead><tr><th>备份目标</th><th>执行周期</th><th>状态</th><th>操作</th></tr></thead>
+   <tbody>@for(p of visible;track p.id){
+    @let locked=busy()||p.running||p.manual;
+    <tr class="plan">
+     <td><b>{{p.name||'面板数据库'}}</b><small>{{engines[p.engine]}} · #{{p.id}} · {{p.offsite?'本地 + 加密异地':'仅本地'}}</small>
+       <small>{{p.keep?'保留 '+p.keep+' 份':'保留全部'}} · 已登记 {{p.tracked}} 份</small></td>
+     <td data-label="执行周期"><div>{{summary(p)}}<small>下次执行 · {{p.enabled?(p.next_at*1000|date:'MM-dd HH:mm'):'已暂停'}}</small></div></td>
+     <td data-label="状态"><div>
+       <span class="dot" [class.paused]="!p.enabled" [class.failed]="failed(p)">{{status(p)}}</span>
+       <small>{{p.finished?'上次 · '+(p.finished*1000|date:'MM-dd HH:mm'):'尚无记录'}}</small>
+       @if(p.detail){<details [open]="failed(p)"><summary>执行详情</summary><small [class.failed]="failed(p)">{{p.detail}}</small></details>}
+     </div></td>
+     <td><div class="row-actions">
+       <button matButton="text" [disabled]="locked" (click)="change('run',p.id)">执行一次</button>
+       <button matButton="text" [disabled]="locked" (click)="open(p)">编辑</button>
+       <button matIconButton [disabled]="busy()" [matMenuTriggerFor]="actions" [attr.aria-label]="'计划 '+p.id+' 更多操作'">⋯</button>
+       <mat-menu #actions="matMenu" class="file-actions">
+         <button mat-menu-item (click)="backups.emit({engine:p.engine,name:p.name})">查看备份</button>
+         <button mat-menu-item [disabled]="locked" (click)="change(p.enabled?'pause':'resume',p.id)">{{p.enabled?'暂停':'启用'}}</button>
+         <button mat-menu-item class="danger" [disabled]="locked" (click)="change('remove',p.id)">删除</button>
+       </mat-menu>
+     </div></td>
+    </tr>
+   }</tbody>
+  </table>
+ }@else if(loaded()&&!error()){
    @if(plans().length){<ag-empty scene="search" heading="没有匹配的计划" action="清除筛选" (proceed)="filter='all';search=''"/>}
    @else{<ag-empty scene="clock" heading="还没有备份计划" hint="选择网站、面板或数据库，按天、按周或定时备份。" action="新建备份计划" (proceed)="open()"/>}
- }}
- @if(plans().length){<p>执行记录和下次执行均按浏览器本地时间显示。执行一次沿用保留策略，不改变排期或暂停状态。</p>}
+ }
+ @if(plans().length){<small class="footnote">上次和下次执行时间按浏览器本地时区显示。执行一次沿用保留策略，不改变排期或暂停状态。</small>}
 </article>
 @if(editing()){
- <ng-template agDialog="备份计划" width="550px" [pending]="busy()" (dismissed)="editing.set(false);error.set('')"><form #editor="ngForm" (ngSubmit)="save()">
+ <ng-template agDialog="备份计划" width="550px" [pending]="busy()" (dismissed)="editing.set(false);error.set('')"><form class="schedule-dialog" #editor="ngForm" (ngSubmit)="save()">
   <h2><ag-dialog-icon kind="clock"/>{{id?'编辑计划 #'+id:'新建备份计划'}}</h2>
   <mat-form-field appearance="outline"><mat-label>备份目标</mat-label>
    <select matNativeControl name="engine" [(ngModel)]="engine" [disabled]="!!id||busy()" (change)="loadTargets()">

@@ -28,13 +28,17 @@
             <span class="symbol">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path [attr.d]="e.active?'M12 8v5m0 3v.1M10.3 4.5 2.7 18a1.8 1.8 0 0 0 1.6 2.6h15.4a1.8 1.8 0 0 0 1.6-2.6L13.7 4.5a2 2 0 0 0-3.4 0Z':'m5 12 4 4 10-10'"/></svg>
             </span>
-            <div><strong>{{names[e.metric]}} · {{e.metric==='login_ban'?'连续登录失败':!e.active?'恢复正常':e.metric==='xray_renew'?'失败':e.metric==='xray_expiry'?'请检查':'超过阈值'}}</strong>
+            <div><strong>{{names[e.metric]}} · {{e.metric==='login_ban'?'连续登录失败':!e.active?'恢复正常':e.metric==='xray_renew'||e.metric==='web_renew'?'失败':e.metric==='xray_expiry'||e.metric==='web_expiry'?'请检查':'超过阈值'}}</strong>
               @if(!e.seen){<i aria-label="未读" role="img"></i>}
               @if(e.metric==='login_ban'){<small style="overflow-wrap:anywhere">{{e.source_ip}}</small>}
               <small>{{e.at*1000|date:'yyyy-MM-dd HH:mm:ss'}}</small>
             </div>
             @if(e.metric==='login_ban'){
               <div class="value"><b>限制 {{e.value}} 分钟</b><small>设置 · 登录安全</small></div>
+            }@else if(e.metric==='web_renew'){
+              <div class="value"><b>{{e.domain}}</b><small>网站 · 证书中心</small></div>
+            }@else if(e.metric==='web_expiry'){
+              <div class="value">@if(e.active){<b>{{e.value<0?'已过期':'最早到期还剩 '+e.value+' 天'}}</b>}<small>网站 · 证书中心</small></div>
             }@else if(e.metric==='xray_expiry'||e.metric==='xray_renew'){
               <div class="value">@if(e.active&&e.metric==='xray_expiry'){<b>{{e.value<0?'已过期':'剩余 '+e.value+' 天'}}</b>}<small>应用商店 · Xray</small></div>
             }@else{

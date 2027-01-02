@@ -8,9 +8,9 @@ import {MatFormFieldModule} from '@angular/material/form-field'
 import {MatProgressBarModule} from '@angular/material/progress-bar'
 import {Security} from './security'
 import {Toolbox} from './toolbox'
-import {Dialogs} from './dialogs'
+import {DialogIcon,Dialogs,PanelDialog} from './dialogs'
 
-const sections=['系统工具','账户','登录安全','访问设置','版本更新'] as const
+const sections=['基础设置','登录安全','系统工具','版本更新'] as const
 export type SettingsSection=typeof sections[number]
 
 interface Entry{domain:string;port:number;revision:string}
@@ -19,32 +19,55 @@ interface Release{version:string;newer:boolean;url?:string;hash?:string}
 
 @Component({
   selector:'ag-panel-settings',standalone:true,
-  imports:[Feedback,FormsModule,MatButtonModule,MatInputModule,MatFormFieldModule,MatProgressBarModule,Security,Toolbox],
+  imports:[Feedback,PanelDialog,DialogIcon,FormsModule,MatButtonModule,MatInputModule,MatFormFieldModule,MatProgressBarModule,Security,Toolbox],
   templateUrl:'./panel-settings.html',
-  styles:[`
-    .switch{flex-wrap:wrap}
-    [hidden]{display:none!important}
-    .layout{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px}
-    article,form{overflow-wrap:anywhere}
-    .layout form{max-width:none;width:100%;box-sizing:border-box}
-    .target{display:block;margin:8px 0 18px;color:var(--accent);font-size:18px;font-weight:600}
-    .address{display:grid;grid-template-columns:minmax(0,1fr) 130px;gap:12px}
-    mat-form-field{min-width:0}
-    pre{background:var(--bg);color:var(--fg);padding:14px;border-radius:14px;white-space:pre-wrap;word-break:break-all;user-select:all}
-    @media(max-width:920px){.layout{grid-template-columns:1fr}}
-    @media(max-width:500px){.address{grid-template-columns:1fr}}
-    @media(max-width:400px){.switch button[matButton]{flex:1 0 29%}}
-  `]
+  styleUrls:['./settings-groups.scss','./panel-settings.scss']
 })
 export class PanelSettings{
   @Input({required:true}) feed!:JobFeed
   @Input({required:true}) api!:<T>(url:string,method?:string,body?:unknown)=>Promise<T>
   readonly current=location.origin
+  readonly defaultTitle='MintPanel · 薄荷面板'
+  savedTitle=document.title===this.defaultTitle?'':document.title
+  tabTitle=this.savedTitle
+  saveTitle(){
+    const title=this.tabTitle.trim()
+    if(!this.admin||title===this.savedTitle||title.length>48)return
+    return this.act(async()=>{
+      await this.api('/security','POST',{action:'tab_title',title})
+      this.savedTitle=this.tabTitle=title
+      document.title=title||this.defaultTitle
+      this.note.set(title?'标签页名称已保存':'已恢复默认标签页名称')
+    })
+  }
   readonly tabs=sections
   @Input({required:true}) admin!:boolean
   @Input() pending=false
   @Output() sectionChange=new EventEmitter<SettingsSection>()
-  tab:SettingsSection='系统工具'
+  tab:SettingsSection='基础设置'
+  @Input({required:true}) username=''
+  @Input({required:true}) hostname=''
+  @Input({required:true}) theme=''
+  @Output() themeChange=new EventEmitter<string>()
+  @Output() editPassword=new EventEmitter<void>()
+  readonly themes=[
+    {id:'light',label:'浅色',icon:'M12 1v2m0 18v2M1 12h2m18 0h2M4 4l1.5 1.5m13 13L20 20M20 4l-1.5 1.5m-13 13L4 20M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0'},
+    {id:'dark',label:'深色',icon:'M20.5 14A9 9 0 0 1 10 3.5 9 9 0 1 0 20.5 14Z'},
+    {id:'system',label:'跟随系统',icon:'M3 4h18v13H3zM8 21h8m-4-4v4'}
+  ]
+  readonly configuring=signal(false)
+  configure(open:boolean){
+    this.error.set('');this.note.set('')
+    this.domain=this.info()?.entry?.domain||this.info()?.panel||''
+    this.port=this.info()?.entry?.port||8443
+    this.configuring.set(open)
+  }
+  copyAddress(){
+    this.act(async()=>{
+      try{await navigator.clipboard.writeText(this.current);this.note.set('已复制当前地址')}
+      catch{throw Error('无法复制，请手动选择当前地址')}
+    })
+  }
   readonly info=signal<Access|null>(null)
   readonly release=signal<Release|null>(null)
   readonly busy=signal(false)
@@ -94,7 +117,7 @@ export class PanelSettings{
     this.watchController?.abort()
     this.tab=name;this.error.set('');this.note.set('')
     if(name==='版本更新')void this.watch()
-    if((name==='访问设置'||name==='版本更新')&&!this.info())this.load()
+    if(this.admin&&(name==='基础设置'||name==='版本更新')&&!this.info())this.load()
   }
   private async act(fn:()=>Promise<void>){
     if(this.busy())return
@@ -112,7 +135,7 @@ export class PanelSettings{
   async apply(remove=false){
     const entry=this.info()?.entry
     const name=this.domain.trim().toLowerCase(),port=this.port
-    if(entry&&this.url(entry)===this.current){
+    if(entry&&new URL(this.url(entry)).origin===this.current){
       this.error.set('当前正通过附加入口访问，请从原地址登录后修改。');return
     }
     if(!remove&&(!name||!Number.isInteger(port)||port<1024||port>65535)){
@@ -123,6 +146,7 @@ export class PanelSettings{
     await this.act(async()=>{
       await this.api('/admin','POST',{op:'panel_access',scope:remove?'remove':'save',revision:entry?.revision,name:remove?'':name,target:remove?'':String(port)})
       await this.read()
+      this.configuring.set(false)
       this.note.set(remove?'附加入口已移除':'本机 HTTPS 检查通过，请在新标签中验证外部访问。')
     })
   }

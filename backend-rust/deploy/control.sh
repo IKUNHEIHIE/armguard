@@ -91,24 +91,16 @@ valid_entry_slug() {
 }
 
 detect_ips() {
-    pub_ip=''
-    lan_ip=''
-    local ip_url cand addr
-    for ip_url in https://api.ipify.org https://icanhazip.com https://ifconfig.me/ip; do
-        cand=$(curl -q -4 -fsS --connect-timeout 2 --max-time 3 "$ip_url" 2>/dev/null | tr -d '[:space:]' || true)
-        if [[ $cand =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]]; then
-            pub_ip=$cand
-            break
-        fi
-    done
-    for addr in $(hostname -I 2>/dev/null || true); do
-        if [[ $addr =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ && $addr != 127.* && $addr != 172.17.* && $addr != 172.18.* ]]; then
-            lan_ip=$addr
-            break
-        fi
-    done
+    network=$("$base/armguard-web" --addresses) || network=''
+    family=auto
+    local settings
+    settings=$(systemctl show "$unit" -p Environment --value 2>/dev/null || true)
+    if [[ $settings =~ ARMGUARD_HTTPS_FAMILY=(ipv4|ipv6|auto|dual) ]]; then family=${BASH_REMATCH[1]}; fi
 }
-
+https_ok() {
+    curl -q -kfs --noproxy '*' --max-time 3 "https://127.0.0.1:$1/healthz" >/dev/null ||
+        curl -q -gkfs --noproxy '*' --max-time 3 "https://[::1]:$1/healthz" >/dev/null
+}
 show_info() {
     refresh_ports
     detect_ips
@@ -122,15 +114,22 @@ show_info() {
     echo "=================================================="
     echo "运行状态：${state_active:-unknown}"
     if [[ -n $https_port ]]; then
-        if [[ -n $pub_ip ]]; then
-            echo "公网面板：https://$pub_ip:$https_port$suffix"
-        fi
-        if [[ -n $lan_ip && $lan_ip != "$pub_ip" ]]; then
-            echo "内网面板：https://$lan_ip:$https_port$suffix"
-        fi
-        if [[ -z $pub_ip && -z $lan_ip ]]; then
-            echo "面板地址：https://127.0.0.1:$https_port$suffix"
-        fi
+        local kind addr label
+        while IFS='=' read -r kind addr; do
+            [[ -n $addr ]] || continue
+            [[ $family == ipv4 && $kind == *6 || $family == ipv6 && $kind == *4 ]] && continue
+            if [[ $kind == *6 ]]; then addr="[$addr]";fi
+            case $kind in
+                manual*) label=指定入口 ;;
+                exit*) label=出口候选 ;;
+                lan*) label=网卡地址 ;;
+                *) continue ;;
+            esac
+            echo "$label：https://$addr:$https_port$suffix"
+        done <<< "$network"
+        if [[ $family == ipv6 ]]; then addr='[::1]';else addr=127.0.0.1;fi
+        echo "本机面板：https://$addr:$https_port$suffix"
+        echo "HTTPS 监听：$family · 出口候选不保证可从公网进入，请核对 NAT 和防火墙。"
         echo "面板端口：$https_port (HTTPS)"
     else
         echo "本机面板：http://127.0.0.1:$port"
@@ -154,7 +153,7 @@ change_port() {
     refresh_ports
     [[ -f $service ]] || die "未找到服务文件 $service"
     if [[ -z $https_port ]]; then
-        [[ -f $state/tls/panel.crt && -f $state/tls/panel.key ]] || die '当前实例未启用内置 HTTPS 端口（可能使用 Nginx 反向代理，请在面板「设置 → 访问设置」修改）。'
+        [[ -f $state/tls/panel.crt && -f $state/tls/panel.key ]] || die '当前实例未启用内置 HTTPS 端口（可能使用 Nginx 反向代理，请在面板「设置 → 基础设置」修改）。'
     fi
     local new_port=${1:-}
     if [[ -z $new_port ]]; then
@@ -195,7 +194,7 @@ PY
         systemctl restart "$unit" || return 1
         for _ in {1..10}; do
             sleep 1
-            if curl -q -kfs --max-time 3 "https://127.0.0.1:$new_port/healthz" >/dev/null 2>&1; then
+            if https_ok "$new_port" 2>&1; then
                 return 0
             fi
         done

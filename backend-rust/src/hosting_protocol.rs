@@ -43,6 +43,25 @@ pub struct Admin {
 pub struct SiteRules {
     pub directives: String,
     pub paths: Vec<PathRule>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub nginx: Option<NginxOptions>,
+}
+
+#[derive(Clone, Default, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct NginxOptions {
+    pub connect: Option<u16>,
+    pub read: Option<u16>,
+    pub send: Option<u16>,
+    pub buffering: Option<bool>,
+    pub request_buffering: Option<bool>,
+    pub http2: bool,
+    pub http3: bool,
+    pub ipv4_only: bool,
+    pub ipv6_only: bool,
+    pub include: bool,
+    pub request_headers: String,
+    pub response_headers: String,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -56,6 +75,16 @@ pub struct PathRule {
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Request {
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub preview: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub confirm: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub eab: Option<ExternalAccount>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pem: Option<CertificateInput>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub agree_tos: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -82,12 +111,77 @@ pub struct Request {
     pub assets: Option<crate::static_site::Assets>,
 }
 
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ExternalAccount {
+    pub kid: String,
+    pub hmac: String,
+    pub email: String,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CertificateInput {
+    #[serde(default)]
+    pub standalone: bool,
+    pub serial: Option<String>,
+    #[serde(default)]
+    pub chain: String,
+    #[serde(default)]
+    pub key: String,
+    #[serde(default)]
+    pub source: String,
+}
+
 impl Request {
     pub fn certificate_job(&self) -> bool {
         matches!(self.action.as_str(), "issue" | "renew" | "test")
     }
 
     pub fn valid(&self) -> bool {
+        if self.preview
+            && !matches!(
+                self.action.as_str(),
+                "update" | "create" | "rules" | "toggle" | "remove" | "force_https" | "rollback"
+            )
+        {
+            return false;
+        }
+        if self.version.is_some() != (self.action == "rollback")
+            || self.pem.is_some()
+                && !matches!(
+                    self.action.as_str(),
+                    "import" | "reuse" | "sign_csr" | "self_signed" | "csr"
+                )
+            || self.pem.as_ref().is_some_and(|p| {
+                p.chain.len() > 65536 || p.key.len() > 16384 || p.source.len() > 200
+            })
+        {
+            return false;
+        }
+        if let Some(eab) = &self.eab {
+            let valid = |v: &str| {
+                (1..=512).contains(&v.len())
+                    && v.bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b"_-=+/".contains(&b))
+            };
+            if self.action != "issue"
+                || self.agree_tos != Some(true)
+                || !valid(&eab.kid)
+                || !valid(&eab.hmac)
+                || eab.email.len() > 254
+                || !eab
+                    .email
+                    .split_once('@')
+                    .is_some_and(|(name, host)| !name.is_empty() && domain_valid(host))
+                || !eab
+                    .email
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"@.+_-".contains(&b))
+            {
+                return false;
+            }
+        }
         if self.agree_tos.is_some() && self.action != "issue" {
             return false;
         }
@@ -135,6 +229,13 @@ impl Request {
                 "create"
                     | "update"
                     | "rules"
+                    | "history"
+                    | "rollback"
+                    | "import"
+                    | "reuse"
+                    | "self_signed"
+                    | "csr"
+                    | "sign_csr"
                     | "toggle"
                     | "force_https"
                     | "remove"

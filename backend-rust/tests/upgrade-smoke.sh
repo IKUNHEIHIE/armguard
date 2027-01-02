@@ -6,7 +6,7 @@ cd "$(dirname "$0")/.."
 version=$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml)
 old=$(cat /opt/armguard-v1/VERSION)
 case "$old" in
-    "$version"|1.4.2|1.4.1|1.4.0|1.3.0|1.3.0-beta.1|1.3.0-alpha.[23]|1.2.[01]|1.1.0|1.0.0|1.0.0-alpha.12|1.0.0-beta.[1-3]|1.0.0-rc.[1-5]) ;;
+    "$version"|1.4.3|1.4.2|1.4.1|1.4.0|1.3.0|1.3.0-beta.1|1.3.0-alpha.[23]|1.2.[01]|1.1.0|1.0.0|1.0.0-alpha.12|1.0.0-beta.[1-3]|1.0.0-rc.[1-5]) ;;
     *) [[ $old =~ ^1\.1\.0-rc\.[1-9][0-9]*$ ]] ;;
 esac
 checks=(--upgrade)
@@ -94,10 +94,10 @@ test "$pid" = "$(systemctl show -p MainPID --value armguard-v1)"
 verify_old
 if [[ $old == 1.3.0 ]]; then
     [[ ! -e /usr/local/bin/mintpanel && ! -L /usr/local/bin/mintpanel ]]
-elif [[ $old == 1.4.[0-2] ]]; then
+elif [[ $old == 1.4.[0-3] ]]; then
     [[ $(mintpanel --version) == "MintPanel $old" ]]
 fi
-if [[ $old == 1.3.0 || $old == 1.4.[0-2] ]]; then
+if [[ $old == 1.3.0 || $old == 1.4.[0-3] ]]; then
     armguard check-update "$file" "$(cut -d ' ' -f1 "$file.sha256")"
 fi
 armguard update "$file" "$(cut -d ' ' -f1 "$file.sha256")"
@@ -111,8 +111,8 @@ AG_TEST_PASSWORD="$AG_TEST_PASSWORD" python3 -B ../tests/installed.py "$version"
 python3 -I - "$state/panel.sqlite3" <<'PY'
 import sqlite3, sys
 with sqlite3.connect("file:" + sys.argv[1] + "?mode=ro", uri=True) as db:
-    assert db.execute("PRAGMA user_version").fetchone() == (11,)
+    assert db.execute("PRAGMA user_version").fetchone() == (12,)
     assert not db.execute("SELECT count(*) FROM login_sources").fetchone()[0]
     assert "retry_job" in {col[1] for col in db.execute("PRAGMA table_info(schedules)")}
-print("PASS schema 11 and schedule retry field")
+print("PASS schema 12 and schedule retry field")
 PY

@@ -34,12 +34,24 @@ export class HostFiles implements OnInit,OnDestroy{
  @Input() sourceName=''
  @Input() sourceText=''
  @Output() publish=new EventEmitter<string>()
+ @Input() blocked=false
+ @Output() workspace=new EventEmitter<void>()
  @Output() terminal=new EventEmitter<void>()
  readonly art={
    dir:'M2 6a2 2 0 0 1 2-2h5l3 3h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2zM2 10h20',
    file:'M5 2h9l5 5v15H5zM14 2v6h5M9 12h6m-6 4h4',
    link:'M10 7l2-2a5 5 0 0 1 7 7l-2 2M7 10l-2 2a5 5 0 0 0 7 7l2-2M8 16l8-8',
+   image:'M3 4h18v16H3zM4 17l5-6 4 4 2-2 5 5M15 8h1v1h-1z',
+   archive:'M5 2h14v20H5zM11 2v3h2v3h-2v3h2v3h-2v3h2',
+   code:'M8 8l-5 4 5 4m8-8 5 4-5 4M14 4l-4 16',
    special:'M4 5h16v14H4zM8 10l3 2-3 2m5 0h3'
+ }
+ fileFormat(f:Entry){
+   if(f.kind!=='file')return f.kind
+   if(/\.(jpg|jpeg|webp|png|gif|avif|svg)$/i.test(f.name))return 'image'
+   if(/\.(zip|tar|gz|bz2|7z|xz|rar)$/i.test(f.name))return 'archive'
+   if(/\.(sh|py|json|js|ts|html|css|conf|toml|ya?ml|xml|php)$/i.test(f.name))return 'code'
+   return 'file'
  }
  readonly columns:{key:Column;label:string}[]=[{key:'name',label:'文件名'},{key:'mode',label:'权限 / 所有者'},{key:'size',label:'大小'},{key:'modified',label:'修改时间'}]
  titles={mkdir:'新建宿主机目录',rename:'重命名',recover:'恢复宿主机项目'}
@@ -163,6 +175,7 @@ export class HostFiles implements OnInit,OnDestroy{
  })
  private readonly systemDirs=new Set(['etc','usr','root','boot','sys','dev','proc','run','var','lib','lib64','sbin','bin','tmp','srv','home','opt'])
  movable(f:Entry){return f.kind!=='special'&&(!!this.path||!this.systemDirs.has(f.name))}
+ directoryCount=computed(()=>this.visible().filter(f=>f.dir).length)
  selectable=computed(()=>this.visible().filter(f=>this.movable(f)))
  chosen=new Set<string>()
  choose(name:string){if(!this.chosen.delete(name))this.chosen.add(name)}
@@ -250,6 +263,12 @@ export class HostFiles implements OnInit,OnDestroy{
   requestAnimationFrame(()=>{
     const trail=document.querySelector('ag-host .trail')
     if(trail)trail.scrollLeft=trail.scrollWidth
+    const active=document.querySelector<HTMLElement>('ag-host .directories .active')
+    const strip=active?.parentElement
+    if(active&&strip){
+      const left=active.getBoundingClientRect().left-strip.getBoundingClientRect().left
+      strip.scrollLeft+=left<0?left:Math.max(0,left+active.offsetWidth-strip.clientWidth)
+    }
   })
  }
  load(path:string,bin=false,offset=0){this.act(()=>this.list(path,bin,offset))}

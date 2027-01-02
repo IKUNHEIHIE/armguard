@@ -7,33 +7,35 @@ import type {FitAddon} from '@xterm/addon-fit'
 @Component({
   selector:'ag-terminal-session',standalone:true,imports:[MatButtonModule,MatCardModule],
   template:`
-    <div class="title terminal-heading">
-      <span class="label">{{container?'容器 Shell':'Bash '+number}}</span>
-      @if(local){
-        <div class="inline toolbar">
-          <span role="status" [class]="ready()?'status':'warn status'">{{status()}}</span>
-          <button matButton="outlined" [disabled]="!ready()" (click)="clear()">清屏</button>
-          @if(retrying()){<button matButton="text" (click)="stop()">取消重连</button>}
-          @else if(active()){<button matButton="outlined" class="danger" (click)="stop()">断开</button>}
-          @else if(ended()){<button matButton="outlined" (click)="connect()">重新连接</button>}
-        </div>
-      }
-    </div>
     @if(local){
-      <div class="console" [class.expanded]="expanded()" [style.height.px]="expanded()?viewportHeight():null">
+      <div class="console" [class.embedded]="!!container" [class.expanded]="expanded()" [style.height.px]="expanded()?viewportHeight():null">
         <div class="top">
-          <span class="session"><i [class.online]="ready()"></i>{{container?'sh':'Bash'}} <span>{{ready()?dimensions():status()}}</span></span>
-          <button matIconButton aria-label="缩小字号" [disabled]="font()<=11" (click)="zoom(-1)">−</button>
-          <span class="size">{{font()}}</span>
-          <button matIconButton aria-label="增大字号" [disabled]="font()>=24" (click)="zoom(1)">+</button>
-          <button matIconButton [attr.aria-label]="expanded()?'退出全屏':'全屏'" (click)="expand()">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path [attr.d]="expanded()?'M9 3v6H3m12-6v6h6M3 15h6v6m6 0v-6h6':'M9 3H3v6m12-6h6v6M3 15v6h6m6 0h6v-6'"/></svg>
-          </button>
-          @if(expanded()){
+          <div class="session">
+            <b>{{container?'容器 · sh':'Bash '+number}}</b>
+            <span role="status" [class.online]="ready()">{{status()}}</span>
+            @if(ready()){<span class="dimensions" title="列数 × 行数">{{dimensions()}}</span>}
+          </div>
+          <div class="tools">
+            <div class="zoom" role="group" aria-label="终端字号">
+              <button matIconButton aria-label="缩小字号" title="缩小字号" [disabled]="font()<=11" (click)="zoom(-1)">−</button>
+              <span class="size">{{font()}}</span>
+              <button matIconButton aria-label="增大字号" title="增大字号" [disabled]="font()>=24" (click)="zoom(1)">+</button>
+            </div>
+            <button matIconButton aria-label="清屏" title="清屏" [disabled]="!ready()" (click)="clear()">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 16 11-12 6 6-10 11H8l-4-4zM9 11l6 6m-5 4h11"/></svg>
+            </button>
+            <button matIconButton [attr.aria-label]="expanded()?'退出全屏':'全屏'" [title]="expanded()?'退出全屏 · Esc':'全屏'" (click)="expand()">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path [attr.d]="expanded()?'M9 3v6H3m12-6v6h6M3 15h6v6m6 0v-6h6':'M9 3H3v6m12-6h6v6M3 15v6h6m6 0h6v-6'"/></svg>
+            </button>
+          </div>
+          <div class="connection-action">
             @if(retrying()){<button matButton="text" (click)="stop()">取消重连</button>}
-          @else if(active()){<button matButton="text" (click)="stop()">断开</button>}
-            @else if(ended()){<button matButton="text" (click)="connect()">重新连接</button>}
-          }
+            @else if(active()){
+              <button matButton="text" class="disconnect" (click)="stop()">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v9m-5-6a8 8 0 1 0 10 0"/></svg>断开
+              </button>
+            }@else if(ended()){<button matButton="text" (click)="connect()">重新连接</button>}
+          </div>
         </div>
         <div class="screen" #screen></div>
         <div class="keys" role="group" aria-label="终端快捷键">
@@ -41,9 +43,15 @@ import type {FitAddon} from '@xterm/addon-fit'
           @for(key of keys;track key.name){
             <button type="button" [disabled]="!ready()" (click)="press(key.code)">{{key.name}}</button>
           }
+          @if(!container){<small>Alt + 1 / 2 切换会话</small>}
         </div>
       </div>
-      @if(container){<p>直接操作容器内的 /bin/sh，会话最长约 4 分钟。使用 exit 退出。</p>}@else{<p>从工作区启动 Bash。隔离不可用时使用面板服务账号。切换标签保留进程，离开页面或闲置 15 分钟结束会话。网络中断后最多重试三次，每次重连都会新建会话。</p>}
+      @if(container){<p>直接操作容器内的 /bin/sh，会话最长约 4 分钟。使用 exit 退出。</p>}@else{
+        <details class="session-help">
+          <summary>会话说明 <span>离开页面或闲置 15 分钟将结束会话</span></summary>
+          <p>从工作区启动 Bash。隔离不可用时使用面板服务账号。切换终端标签保留进程，网络中断后最多重试三次，每次重连都会新建会话。</p>
+        </details>
+      }
     }@else{
       <mat-card appearance="outlined" class="dashboard-card">
         <mat-card-header><mat-card-title>请使用 HTTPS 或 SSH 隧道</mat-card-title></mat-card-header>
@@ -83,7 +91,7 @@ export class TerminalSession implements OnDestroy {
   }
   readonly dimensions=signal('')
   readonly font=signal(Math.min(24,Math.max(11,Number(localStorage.getItem('ag.terminal.font'))||14)))
-  readonly keys=[{name:'Tab',code:'\t'},{name:'Esc',code:'\x1b'},{name:'↑',code:'\x1b[A'},{name:'↓',code:'\x1b[B'},{name:'←',code:'\x1b[D'},{name:'→',code:'\x1b[C'},{name:'Ctrl+L',code:'\x0c'}]
+  readonly keys=[{name:'Ctrl+L',code:'\x0c'},{name:'Tab',code:'\t'},{name:'Esc',code:'\x1b'},{name:'↑',code:'\x1b[A'},{name:'↓',code:'\x1b[B'},{name:'←',code:'\x1b[D'},{name:'→',code:'\x1b[C'}]
   readonly ended=signal(false)
   private frame=0
   private focusNext=false
@@ -161,7 +169,7 @@ export class TerminalSession implements OnDestroy {
       if(id!==this.generation)return
       this.terminal?.dispose()
       const term=this.terminal=new Terminal({fontSize:this.font(),cursorBlink:false,scrollback:1500,
-        theme:{background:'#101f1d',foreground:'#e9faf3',cursor:'#74e6bc'}})
+        theme:{background:'#10201e',foreground:'#e5f4ef',cursor:'#77ebc6',selectionBackground:'#396057'}})
       this.fit=new FitAddon()
       term.loadAddon(this.fit)
       term.open(this.screen.nativeElement)

@@ -1,1 +1,18 @@
-.backups-head{margin-top:26px;padding-top:20px;border-top:1px solid var(--line)}.backups-head h2{margin:0;font-size:18px}article:not(.backup-dialog),.toolbar{margin-top:16px}.entry{display:flex;justify-content:space-between;align-items:center;overflow-wrap:anywhere;flex-wrap:wrap;gap:12px}.entry>div{min-width:0}code{display:block;overflow-wrap:anywhere;user-select:all;padding:12px;background:var(--bg);margin-bottom:20px}
+.inventory>.title{margin-bottom:16px}
+.inventory>.title .controls{margin-left:auto}
+.copy-filters{display:flex;align-items:center;gap:10px;margin-left:auto}
+.copy-filters select{min-width:0;font:inherit;background:var(--paper);color:var(--fg);border:1px solid var(--line);border-radius:10px;padding:9px}
+.setup{margin:16px 0}
+.setup h2{font-size:17px}
+.versions th:nth-child(2){width:24%}
+.versions th:nth-child(3){width:16%}
+.records th:last-child{width:245px}
+mat-paginator{background:transparent}
+.footnote{display:block}
+@container inventory (max-width:620px){
+ .copy-filters{width:100%;margin-left:0}
+ .copy-filters mat-form-field{flex:1;min-width:0}
+ .copy-filters select{max-width:45%;padding-inline:4px}
+ .row-actions button[matButton]{padding-inline:5px;font-size:13px}
+}
+code{display:block;overflow-wrap:anywhere;user-select:all;padding:12px;background:var(--bg);margin-bottom:20px}

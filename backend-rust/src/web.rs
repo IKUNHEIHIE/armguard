@@ -3,10 +3,23 @@ use axum::{http::header, routing::get, Router};
 const ASSETS: &[(&str, &str, &[u8])] = include!(concat!(env!("OUT_DIR"), "/assets.rs"));
 const SPA_ROUTES: &[&str] = include!(concat!(env!("OUT_DIR"), "/spa_routes.rs"));
 
-pub fn routes() -> Router {
+async fn index(db: &crate::db::Db, content: &'static [u8]) -> axum::body::Body {
+    let title = db.run(|c| {
+        Ok(c.query_row("SELECT tab_title FROM panel_settings WHERE singleton=1", [], |r| r.get::<_, String>(0))?)
+    }).await.unwrap_or_default();
+    if title.is_empty() {
+        return content.into();
+    }
+    let escaped = title.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
+    String::from_utf8_lossy(content)
+        .replacen("<title>MintPanel · 薄荷面板</title>", &format!("<title>{escaped}</title>"), 1)
+        .into()
+}
+
+pub fn routes() -> Router<crate::db::Db> {
     let mut app = Router::new();
     for &(path, content_type, content) in ASSETS {
-        let serve = get(move |headers: axum::http::HeaderMap| async move {
+        let serve = get(move |axum::extract::State(db): axum::extract::State<crate::db::Db>, headers: axum::http::HeaderMap| async move {
             let local = headers
                 .get(header::HOST)
                 .and_then(|v| v.to_str().ok())
@@ -24,7 +37,7 @@ pub fn routes() -> Router {
                         },
                     ),
                 ],
-                content,
+                if path == "/" { index(&db, content).await } else { content.into() },
             )
         });
         if path == "/" {

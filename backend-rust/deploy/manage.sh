@@ -25,7 +25,7 @@ remove_brand_cli() {
 if [[ $unit == armguard-v1 ]]; then
     admin_units=(armguard-admin.socket armguard-admin@.service)
 fi
-modules=(initialize.sh install-plugin.sh install-native.sh install-maintenance.sh install-web.sh install-ops.sh install-data.sh configure-vault.sh docker-inventory.sh armguard-ops-sysusers.conf armguard-web.socket armguard-web@.service armguard-ops.socket armguard-ops@.service armguard-inventory.service armguard-inventory.timer web-include.conf renew-nginx.sh ops-policy.example.json)
+modules=(initialize.sh install-plugin.sh install-native.sh install-maintenance.sh install-web.sh install-ops.sh install-data.sh configure-vault.sh docker-inventory.sh armguard-ops-sysusers.conf armguard-web.socket armguard-web@.service armguard-ops.socket armguard-ops@.service armguard-inventory.service armguard-inventory.timer web-include.conf renew-nginx.sh renew-status.sh ops-policy.example.json)
 tools=(observe.py control.sh manage.sh setup.sh restore-panel.sh notify.example.json notify.py)
 action=${1:-help}
 # Drop-ins are retained by systemd. Read their effective port for checks instead of
@@ -152,7 +152,7 @@ import sqlite3,sys
 c=sqlite3.connect('file:'+sys.argv[1]+'?mode=ro',uri=True)
 if c.execute('PRAGMA quick_check').fetchone()!=('ok',): sys.exit('Database check failed')
 version=c.execute('PRAGMA user_version').fetchone()[0]
-if not 1<=version<=11:sys.exit('Unsupported database schema. Check the installed version.')
+if not 1<=version<=12:sys.exit('Unsupported database schema. Check the installed version.')
 if version>=2 and c.execute("SELECT count(*) FROM jobs WHERE stage IN ('queued','running') AND NOT (id=? AND kind='panel_update' AND stage='running' AND detail=?)", (sys.argv[2],sys.argv[3])).fetchone()[0]:sys.exit('Wait for active jobs')
 if version>=8 and c.execute('SELECT count(*) FROM schedules WHERE manual=1').fetchone()[0]:sys.exit('Wait for pending manual schedules')
 PY
@@ -235,7 +235,7 @@ healthy() {
            curl -fs --max-time 3 "http://127.0.0.1:$port/healthz" >/dev/null &&
            curl -fs --max-time 3 "http://127.0.0.1:$port/" | grep -q ag-console &&
            [[ $(curl -s -o /dev/null -w '%{http_code}' --max-time 3 "http://127.0.0.1:$port/api/v1/system/info") == 401 ]] &&
-           [[ -z $https_port || $(curl -k -s -o /dev/null -w '%{http_code}' --max-time 3 "https://127.0.0.1:$https_port/healthz") == 200 ]]; then return 0; fi
+           { [[ -z $https_port ]] || curl -q -kfs --noproxy "*" --max-time 3 "https://127.0.0.1:$https_port/healthz" >/dev/null || curl -q -gkfs --noproxy "*" --max-time 3 "https://[::1]:$https_port/healthz" >/dev/null; }; then return 0; fi
     done
     return 1
 }
@@ -388,6 +388,9 @@ install -m0644 VERSION "$base/VERSION"
 if [[ $unit == armguard-v1 ]];then
     install -d -m0700 "$base/modules"
     for part in "${modules[@]}"; do install -m0600 "deploy/$part" "$base/modules/$part";done
+    if [[ -d /etc/letsencrypt/renewal-hooks && -f /etc/armguard-v1/web.json ]];then
+        install -D -m0755 deploy/renew-status.sh /etc/letsencrypt/renewal-hooks/post/armguard-status
+    fi
     install -m0700 "armguard-xray-$arch" "$base/modules/armguard-xray"
     sha256sum "$base/modules/armguard-xray" > "$base/modules/armguard-xray.sha256"
     if [[ -f /var/lib/armguard-xray/enabled && ! -x $base/plugins/armguard-xray ]]; then
@@ -415,8 +418,6 @@ else
         install -m0644 "deploy/$item" "/etc/systemd/system/$item"
     done
     install -m0644 deploy/armguard-v1.service "$service"
-    public_ip=''
-    lan_ip=''
     entry_path=''
     if [[ $action == install ]]; then
         install -d -m0700 -o ag-panel -g ag-panel "$state" "$state/tls"
@@ -434,26 +435,15 @@ else
             chown ag-panel:ag-panel "$state/entry_path"
             chmod 0600 "$state/entry_path"
         fi
-        for ip_url in https://api.ipify.org https://icanhazip.com https://ifconfig.me/ip; do
-            cand=$(curl -q -4 -fsS --connect-timeout 2 --max-time 4 "$ip_url" 2>/dev/null | tr -d '[:space:]' || true)
-            if [[ $cand =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]]; then
-                public_ip=$cand
-                break
-            fi
-        done
-        san='IP:127.0.0.1,DNS:localhost'
-        if [[ -n $public_ip ]]; then
-            san="$san,IP:$public_ip"
-        fi
-        for addr in $(hostname -I 2>/dev/null || true); do
-            [[ $addr == 127.* || $addr == ::1 || $addr == fe80:* || $addr == *%* ]] && continue
-            if [[ -z $lan_ip && $addr =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ && $addr != 172.17.* && $addr != 172.18.* ]]; then
-                lan_ip=$addr
-            fi
-            if [[ $san != *"IP:$addr"* ]]; then
-                san="$san,IP:$addr"
-            fi
-        done
+        family=${ARMGUARD_HTTPS_FAMILY:-auto}
+        case $family in auto|dual|ipv4|ipv6) ;; *) die 'ARMGUARD_HTTPS_FAMILY 应为 auto、dual、ipv4 或 ipv6' ;; esac
+        network=$("$base/armguard-web" --install-addresses) || die '请核对公网地址参数'
+        san='IP:127.0.0.1,IP:::1,DNS:localhost'
+        while IFS='=' read -r kind addr; do
+            [[ -n $addr ]] || continue
+            [[ $family == ipv4 && $kind == *6 || $family == ipv6 && $kind == *4 ]] && continue
+            [[ ,$san, == *",IP:$addr,"* ]] || san="$san,IP:$addr"
+        done <<< "$network"
         openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 3650 \
             -subj '/CN=MintPanel' \
             -addext "subjectAltName=$san" \
@@ -464,16 +454,18 @@ else
         chown ag-panel:ag-panel "$state/tls/panel.key" "$state/tls/panel.crt"
         chmod 0600 "$state/tls/panel.key"
         chmod 0644 "$state/tls/panel.crt"
-        sed -i "/^Environment=ARMGUARD_PORT=/a Environment=ARMGUARD_HTTPS_PORT=$https_port\nEnvironment=ARMGUARD_TLS_CERT=$state/tls/panel.crt\nEnvironment=ARMGUARD_TLS_KEY=$state/tls/panel.key" "$service"
+        sed -i "/^Environment=ARMGUARD_PORT=/a Environment=ARMGUARD_HTTPS_FAMILY=$family\nEnvironment=ARMGUARD_HTTPS_PORT=$https_port\nEnvironment=ARMGUARD_TLS_CERT=$state/tls/panel.crt\nEnvironment=ARMGUARD_TLS_KEY=$state/tls/panel.key" "$service"
     fi
     if [[ $action == upgrade ]]; then
         # Preserve ports and TLS paths set in service files, without carrying
         # obsolete service hardening, ExecStart or arbitrary shell text forward.
-        for key in ARMGUARD_PORT ARMGUARD_PREVIEW_PORT ARMGUARD_TERMINAL_PORT ARMGUARD_TERMINAL_ORIGIN ARMGUARD_HTTPS_PORT ARMGUARD_TLS_CERT ARMGUARD_TLS_KEY; do
+        for key in ARMGUARD_PORT ARMGUARD_PREVIEW_PORT ARMGUARD_TERMINAL_PORT ARMGUARD_TERMINAL_ORIGIN ARMGUARD_HTTPS_FAMILY ARMGUARD_HTTPS_PORT ARMGUARD_TLS_CERT ARMGUARD_TLS_KEY; do
             old=$(sed -n "s/^Environment=$key=//p" "$snapshot/unit" | tail -n1)
             [[ -n $old ]] || continue
             if [[ $key == ARMGUARD_TERMINAL_ORIGIN ]];then
                 [[ $old =~ ^http://127\.0\.0\.1:[0-9]{1,5}$ ]] || continue
+            elif [[ $key == ARMGUARD_HTTPS_FAMILY ]];then
+                [[ $old =~ ^(auto|dual|ipv4|ipv6)$ ]] || continue
             elif [[ $key == ARMGUARD_TLS_CERT || $key == ARMGUARD_TLS_KEY ]];then
                 [[ $old =~ ^/(var/lib/armguard-v1|etc)/[a-zA-Z0-9._/-]+$ ]] || continue
             else
@@ -508,8 +500,22 @@ if [[ $action == install ]]; then
     echo
     echo "MintPanel $(cat "$base/VERSION") 安装完成"
     if [[ -n $https_port ]]; then
-        address=${public_ip:-${lan_ip:-127.0.0.1}}
-        echo "面板地址：https://$address:$https_port${entry_path:+/$entry_path}"
+        suffix=${entry_path:+/$entry_path}
+        while IFS='=' read -r kind addr; do
+            [[ -n $addr ]] || continue
+            [[ $family == ipv4 && $kind == *6 || $family == ipv6 && $kind == *4 ]] && continue
+            if [[ $kind == *6 ]]; then addr="[$addr]";fi
+            case $kind in
+                manual*) label=指定入口 ;;
+                exit*) label=出口候选 ;;
+                lan*) label=网卡地址 ;;
+                *) continue ;;
+            esac
+            echo "$label：https://$addr:$https_port$suffix"
+        done <<< "$network"
+        if [[ $family == ipv6 ]]; then addr='[::1]';else addr=127.0.0.1;fi
+        echo "本机面板：https://$addr:$https_port$suffix"
+        echo "HTTPS 监听：$family · 出口候选不保证可从公网进入，请核对 NAT 和防火墙。"
     else
         echo "面板地址：http://127.0.0.1:$port"
     fi
@@ -522,9 +528,7 @@ if [[ $action == install ]]; then
             echo "请保存密码，首次登录成功后不再显示。"
         fi
     fi
-    if [[ -n $https_port && -z ${public_ip:-} ]]; then
-        echo "未检测到公网 IP，外网访问请将地址中的 IP 换成服务器公网 IP。"
-    fi
+
 else
     echo "MintPanel $(cat "$base/VERSION") 已启动，服务状态正常。"
     echo "请刷新浏览器。原有账号保持不变。回退命令：sudo ${cli##*/} rollback ${snapshot##*/}"

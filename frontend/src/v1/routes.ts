@@ -3,7 +3,7 @@ import manifest from './routes.json'
 
 export const paths = manifest.paths
 export type Tab = keyof typeof paths
-export type Destination = Tab | '账户'
+export type Destination = Tab | '基础设置'
 export const accountPath = '/' + paths['设置'] + '?tab=account'
 const pages = Object.keys(paths) as Tab[]
 const aliases = manifest.aliases as Record<string, Tab>
@@ -21,7 +21,7 @@ export const routes: Routes = [
 
 export function pageAt(url: string): Destination {
   const [path, query] = url.split('#', 1)[0].split('?', 2)
-  if (path === '/account' || (path === '/' + paths['设置'] && new URLSearchParams(query).get('tab') === 'account')) return '账户'
+  if (path === '/account' || (path === '/' + paths['设置'] && new URLSearchParams(query).get('tab') === 'account')) return '基础设置'
   const slug = path.replace(/^\/+/, '')
   if (slug && aliases[slug]) return aliases[slug]
   return pages.find(t => '/' + paths[t] === path) ?? '概览'

@@ -12,10 +12,10 @@
   .shortcuts button:is(:hover,:focus-visible) .mdc-button__label span{transform:translate(2px,-2px)}
 }
 @media(hover:hover){
-  .ag-page div.entry:hover,.ag-page .plan:hover{background:color-mix(in srgb,var(--soft) 50%,transparent)}
+  .ag-page div.entry:hover{background:color-mix(in srgb,var(--soft) 50%,transparent)}
 }
-.ag-page div.entry,.ag-page .plan{padding-inline:10px;margin-inline:-10px}
-.ag-page .entry:focus-within,.ag-page .plan:focus-within{background:var(--bg)}
+.ag-page div.entry{padding-inline:10px;margin-inline:-10px}
+.ag-page .entry:focus-within{background:var(--bg)}
 .ag-page mat-paginator{background:transparent;color:var(--muted);letter-spacing:0;font-variant-numeric:tabular-nums}
 .ag-page .mat-mdc-paginator-container{padding-top:10px}
 .ag-page .mat-mdc-paginator-range-actions{flex-wrap:wrap}

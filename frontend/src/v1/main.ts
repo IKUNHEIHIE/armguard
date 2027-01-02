@@ -7,7 +7,8 @@ import {Notifications,Inbox} from './notifications'
 import {PanelSettings,type SettingsSection} from './panel-settings'
 import {Store,type ModuleName} from './store'
 import {computed,inject} from '@angular/core'
-import {plotTrend,Reading} from './trend'
+import {plotTrend,Reading,sampleCursor,rate} from './trend'
+import {TrendChart} from './trend-chart'
 import {MatSidenavModule} from '@angular/material/sidenav'
 import {MatToolbarModule} from '@angular/material/toolbar'
 import {MatInputModule} from '@angular/material/input'
@@ -25,7 +26,7 @@ import { TerminalView } from './terminal'
 import { Component, HostListener, OnDestroy, ViewChild, signal } from '@angular/core'
 import { bootstrapApplication } from '@angular/platform-browser'
 import { FormsModule } from '@angular/forms'
-import { DatePipe } from '@angular/common'
+import { DatePipe,DecimalPipe } from '@angular/common'
 import type { SystemInfo, RealtimeMonitorData } from './system-types'
 
 interface SetupState {initial:boolean; backup:boolean; vault:boolean; modules:null|{web:boolean;docker:boolean;mariadb:boolean;pgsql:boolean;running:boolean}}
@@ -39,8 +40,10 @@ import {NavigationEnd,provideRouter,Router} from '@angular/router'
 import {routes,paths,pageAt,accountPath,type Tab,type Destination} from './routes'
 import {HostFiles} from './host'
 import {HostSecurity} from './host-security'
+type TaskView='plans'|'backups'|'history'
+
 @Component({
-  selector:'ag-console', standalone:true, imports:[Feedback,TaskCenter,DialogIcon,EmptyState,HostFiles,HostSecurity,Backups,Monitor,Notifications,PanelSettings,Store,FormsModule, DatePipe, TerminalView, Websites, Resources, MatCardModule, MatButtonModule, Schedules, MatToolbarModule, MatSidenavModule, MatFormFieldModule, MatInputModule, MatProgressBarModule, PanelDialog, Records],
+  selector:'ag-console', standalone:true, imports:[Feedback,TaskCenter,DialogIcon,EmptyState,HostFiles,HostSecurity,Backups,Monitor,Notifications,PanelSettings,Store,FormsModule, DatePipe, DecimalPipe, TrendChart, TerminalView, Websites, Resources, MatCardModule, MatButtonModule, Schedules, MatToolbarModule, MatSidenavModule, MatFormFieldModule, MatInputModule, MatProgressBarModule, PanelDialog, Records],
   templateUrl:'./console.html'
 })
 class Console implements OnDestroy {
@@ -73,10 +76,22 @@ class Console implements OnDestroy {
   }
   token = ''
   user = signal<User|null>(null)
+  readonly restoring=signal(true)
+  async ngOnInit(){
+    try{
+      const result=await this.api<{token:string,user:User}|null>('/auth/restore','POST')
+      if(result?.token&&result.user)this.enter(result)
+    }catch{
+      this.error.set('无法恢复登录状态，请刷新重试或重新登录')
+    }finally{this.restoring.set(false)}
+  }
   host = signal<SystemInfo|null>(null)
   data = signal<RealtimeMonitorData|null>(null)
   private history=signal<Reading[]>([])
   private lastOverviewAt=0
+  readonly rate=rate
+  readonly trendTime=signal<number|null>(null)
+  readonly overviewCursor=computed(()=>sampleCursor(this.trend().points,this.trendTime()))
   readonly trend=computed(()=>{
     const d=this.data()
     const history=this.history()
@@ -85,7 +100,20 @@ class Console implements OnDestroy {
       {at:now,cpu:d.cpu.percent,memory:d.memory.percent}]:history
     return plotTrend(points,this.user()?.role==='admin'?30:6)
   })
-  dark=signal(localStorage.getItem('ag.theme')==='dark')
+  private readonly systemTheme=window.matchMedia('(prefers-color-scheme: dark)')
+  readonly theme=signal(localStorage.getItem('ag.theme')||'light')
+  readonly dark=signal(this.theme()==='system'?this.systemTheme.matches:this.theme()==='dark')
+  private readonly applyTheme=()=>{
+    this.dark.set(this.theme()==='system'?this.systemTheme.matches:this.theme()==='dark')
+    document.documentElement.classList.toggle('night',this.dark())
+  }
+  setTheme(mode:string){
+    this.theme.set(mode);localStorage.setItem('ag.theme',mode);this.applyTheme()
+  }
+  readonly editingPassword=signal(false)
+  passwordDialog(open:boolean){
+    this.clearPasswordForm();this.error.set('');this.editingPassword.set(open)
+  }
   readonly loginHost=location.host
   loginHelp=signal(false)
   puzzle=signal<LoginPuzzle|null>(null)
@@ -93,7 +121,7 @@ class Console implements OnDestroy {
   capsLock=signal(false)
   private resumeGuideFor=''
   reveal=signal(false)
-  toggleTheme(){ this.dark.update(v=>!v);document.documentElement.classList.toggle('night',this.dark());localStorage.setItem('ag.theme',this.dark()?'dark':'light') }
+  toggleTheme(){this.setTheme(this.dark()?'light':'dark')}
   uptime(seconds:number){return Math.floor(seconds/86400)+' 天 '+Math.floor(seconds%86400/3600)+' 小时 '+Math.floor(seconds%3600/60)+' 分钟'}
   readonly icons:Record<Destination,string>={
     '概览':'M3 3h7v8H3zM14 3h7v5h-7zM14 12h7v9h-7zM3 15h7v6H3z',
@@ -108,7 +136,7 @@ class Console implements OnDestroy {
     '安全设置':'M12 2 3 6v6q0 7 9 10 9-3 9-10V6zM8 12l3 3 5-6',
     '日志':'M5 2h10l4 4v16H5zM9 9h6M9 13h6M9 17h4',
     '设置':'M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6',
-    '账户':'M16 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0M4 21v-2c0-7 16-7 16 0v2'
+    '基础设置':'M16 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0M4 21v-2c0-7 16-7 16 0v2'
   }
   readonly feed=new JobFeed(()=>this.api('/tasks'),()=>this.user()?.role==='admin',
     ()=>!!this.center?.opened()||this.tab()==='任务'&&this.taskView==='history',id=>this.api('/tasks/'+id))
@@ -142,33 +170,33 @@ class Console implements OnDestroy {
     }
     this.open(target)
   })
-  settingsSection:SettingsSection='系统工具'
+  settingsSection:SettingsSection='基础设置'
   get destination():Destination{
-    return this.tab()==='设置'&&this.settingsSection==='账户'?'账户':this.tab()
+    return this.tab()==='设置'&&this.settingsSection==='基础设置'?'基础设置':this.tab()
   }
   private pageFor(target:Destination):Tab{
-    return target==='账户'?'设置':target
+    return target==='基础设置'?'设置':target
   }
   private activate(target:Destination){
     const tab=this.pageFor(target)
     this.tab.set(this.tabs.includes(tab)?tab:'概览')
-    this.settingsSection=target==='账户'||this.user()?.role==='readonly'?'账户':'系统工具'
+    this.settingsSection='基础设置'
   }
   selectSettings(section:SettingsSection){
     if(this.busy()||this.user()?.role!=='admin')return
-    if(this.settingsSection==='账户'&&section!=='账户')this.clearPasswordForm()
+    if(this.settingsSection==='基础设置'&&section!=='基础设置')this.clearPasswordForm()
     this.settingsSection=section
     this.error.set('');this.message.set('')
     this.syncPath()
   }
   private clearPasswordForm(){
-    this.password='';this.newPassword='';this.repeatPassword=''
+    this.editingPassword.set(false);this.password='';this.newPassword='';this.repeatPassword=''
   }
   private syncPath(replaceUrl=false){
-    const path=this.destination==='账户'?accountPath:'/'+paths[this.tab()]
+    const path=this.destination==='基础设置'?accountPath:'/'+paths[this.tab()]
     if(this.router.url!==path)void this.router.navigateByUrl(path,{replaceUrl})
   }
-  constructor(){document.documentElement.classList.toggle('night',this.dark())}
+  constructor(){this.applyTheme();this.systemTheme.addEventListener('change',this.applyTheme)}
   @HostListener('window:resize')
   resize(){
     const small=innerWidth<=900
@@ -244,7 +272,7 @@ class Console implements OnDestroy {
     const t=this.token
     let r:Response
     try{r=await fetch('/api/v1'+path,{method,cache:'no-store',signal:AbortSignal.timeout(path==='/copies'||path==='/admin'&&['zip','copy','extract','remote_download','toolbox','security_fw','security_ssh','xray'].includes((body as {op?:string})?.op??'')||path==='/operations'||path.startsWith('/vault')||path==='/files/batch'||path.endsWith('/transfer')?270000:path==='/websites'||path==='/setup'||path==='/admin'?30000:10000),
-      headers:{'Content-Type':'application/json',...(t?{Authorization:'Bearer '+t}:{})},
+      headers:{'Content-Type':'application/json',...(path.startsWith('/auth/')?{'X-MintPanel-Session':'1'}:{}),...(t?{Authorization:'Bearer '+t}:{})},
       body:body===undefined?undefined:JSON.stringify(body)})}
     catch(e){
       if(t!==this.token)throw Error('会话已变更')
@@ -292,19 +320,22 @@ class Console implements OnDestroy {
         }
         throw e
       }
-      this.puzzle.set(null);this.slide.set(0)
-      this.otp='';this.password='';this.reveal.set(false);this.token=result.token;this.user.set(result.user)
-      this.drawer.set(!this.compact())
-      this.activate(pageAt(this.router.url))
-      this.hostDirectory='';this.workspaceSource='';this.bindPort=null
-      this.moduleTarget=undefined;this.resourcePreset=undefined;this.taskView='backups'
-      this.syncPath(true)
-      void this.feed.refresh()
-      this.refresh(++this.generation)
-      this.guide.set(!!result.user.initial_password||this.resumeGuideFor===result.user.username)
-      this.resumeGuideFor='';this.capsLock.set(false);this.loginHelp.set(false)
-      if(this.guide())void this.inspectSetup()
+      this.enter(result)
     })
+  }
+  private enter(result:{token:string,user:User}){
+    this.puzzle.set(null);this.slide.set(0)
+    this.otp='';this.password='';this.reveal.set(false);this.token=result.token;this.user.set(result.user)
+    this.drawer.set(!this.compact())
+    this.activate(pageAt(this.router.url))
+    this.hostDirectory='';this.workspaceSource='';this.bindPort=null
+    this.moduleTarget=undefined;this.resourcePreset=undefined;this.taskView='plans'
+    this.syncPath(true)
+    void this.feed.refresh()
+    this.refresh(++this.generation)
+    this.guide.set(!!result.user.initial_password||this.resumeGuideFor===result.user.username)
+    this.resumeGuideFor='';this.capsLock.set(false);this.loginHelp.set(false)
+    if(this.guide())void this.inspectSetup()
   }
   async logout(){
     if(!await this.leaveHost()||!await this.discard())return
@@ -319,13 +350,13 @@ class Console implements OnDestroy {
     this.generation++;clearTimeout(this.refreshTimer)
     this.dialogs.closeAll();this.clearPasswordForm();this.message.set('');this.drawer.set(false)
     this.otp='';this.token=''; this.user.set(null)
-    this.host.set(null);this.data.set(null);this.history.set([]);this.lastOverviewAt=0;this.files.set([])
+    this.host.set(null);this.data.set(null);this.history.set([]);this.trendTime.set(null);this.lastOverviewAt=0;this.files.set([])
     this.hostMode.set(true);this.selected=[];this.findText='';this.filter.set('');this.removed.set([]);this.recycle.set(false);this.dialog.set(null);this.transfer.set('')
     if(!expired||!this.dirty)this.directory.set('')
     if(!expired||!this.dirty)this.clearEditor()
     this.error.set(expired?'登录已过期，请重新登录':'')
   }
-  ngOnDestroy(){this.feed.reset();this.navigation.unsubscribe();this.generation++;clearTimeout(this.refreshTimer)}
+  ngOnDestroy(){this.systemTheme.removeEventListener('change',this.applyTheme);this.feed.reset();this.navigation.unsubscribe();this.generation++;clearTimeout(this.refreshTimer)}
   inbox=signal<Inbox|null>(null)
   noticeFailed=signal(false)
   private lastNotice=-1
@@ -356,7 +387,7 @@ class Console implements OnDestroy {
       try{
       if(last<0||localStorage.getItem('ag-notify')!=='yes'||!('Notification' in window)||Notification.permission!=='granted')return
       for(const e of events.filter(e=>!e.seen&&e.id>last&&e.id>this.seenThrough).slice(0,3))
-        new Notification('MintPanel · '+names[e.metric],{body:e.metric==='login_ban'?'已暂停该来源登录 '+e.value+' 分钟，请查看登录安全':e.metric.startsWith('xray_')?(e.active?'请在应用商店检查 Xray 证书':'已恢复'):(e.active?'告警':'已恢复')+' · '+e.value.toFixed(1)+'%',tag:'ag-'+e.metric})
+        new Notification('MintPanel · '+names[e.metric],{body:e.metric==='web_renew'?e.domain+(e.active?' 续期失败，请检查证书中心':' 续期已恢复'):e.metric==='web_expiry'?(e.active?'最早到期还剩 '+e.value+' 天':'已恢复'):e.metric==='login_ban'?'已暂停该来源登录 '+e.value+' 分钟，请查看登录安全':e.metric.startsWith('xray_')?(e.active?'请在应用商店检查 Xray 证书':'已恢复'):(e.active?'告警':'已恢复')+' · '+e.value.toFixed(1)+'%',tag:'ag-'+e.metric+(e.domain??'')})
       }catch{/* Browser notifications are optional. */}
     }catch{if(request===this.noticeRequest)this.noticeFailed.set(true)}
   }
@@ -403,11 +434,11 @@ class Console implements OnDestroy {
     '概览':'主机 资源 仪表盘 入门 设置向导 dashboard','监控':'CPU 内存 历史 告警规则','文件':'宿主机 上传 下载 编辑器 回收站 ZIP',
     '网站':'Nginx 域名 证书 SSL HTTPS','应用商店':'应用 安装 Nginx Docker MariaDB PostgreSQL PGSQL','Docker':'容器 网络 镜像 数据卷 Compose',
     '数据库':'MariaDB PostgreSQL SQLite SQL 迁移','终端':'SSH Shell',
-    '任务':'计划 定时 备份 恢复 副本 异地 迁入 迁移 执行记录','安全设置':'防火墙 端口 规则 转发 禁ping SSH 密码 密钥 Root 账号 登录日志 Fail2ban 拉黑 安全','日志':'审计 操作记录','设置':'面板安全 二次验证 会话 账号 域名 端口 更新 DNS Swap 虚拟内存 时区 系统密码 内存盘 hosts 镜像源 APT 工具箱','账户':'修改密码 账号设置 主题 登录'
+    '任务':'计划 定时 备份 恢复 副本 异地 迁入 迁移 执行记录','安全设置':'防火墙 端口 规则 转发 禁ping SSH 密码 密钥 Root 账号 登录日志 Fail2ban 拉黑 安全','日志':'审计 操作记录','设置':'面板安全 二次验证 会话 账号 域名 端口 更新 DNS Swap 虚拟内存 时区 系统密码 内存盘 hosts 镜像源 APT 工具箱','基础设置':'账户 修改密码 账号设置 主题 登录 访问设置 域名 HTTPS 标签页 名称 标题'
   }
   get matches(){
     const q=this.searchText.trim().toLowerCase()
-    const items:Destination[]=this.user()?.role==='readonly'?['概览','账户']:[...this.tabs,'账户']
+    const items:Destination[]=this.user()?.role==='readonly'?['概览','基础设置']:[...this.tabs,'基础设置']
     return items.filter(t=>(t+' '+this.keywords[t]).toLowerCase().includes(q))
   }
   showSearch(){
@@ -430,25 +461,25 @@ class Console implements OnDestroy {
   workspaceSource=''
   hostDirectory=''
   isDatabase(name:string){return /\.(db|sqlite|sqlite3)$/i.test(name)}
-  taskView:'backups'|'history'='backups'
+  taskView:TaskView='plans'
   resourcePreset?:{engine:string;name:string}
   moduleTarget?:ModuleName
   openStore(name:ModuleName){
     this.open('应用商店',null,'',undefined,name)
   }
-  openTasks(view:'backups'|'history',preset?:{engine:string;name:string}){
+  openTasks(view:TaskView,preset?:{engine:string;name:string}){
     this.open('任务',null,'',preset,undefined,view)
   }
-  open(target:Destination,port:number|null=null,directory='',preset?:{engine:string;name:string},moduleTarget?:ModuleName,view:'backups'|'history'='backups'){
+  open(target:Destination,port:number|null=null,directory='',preset?:{engine:string;name:string},moduleTarget?:ModuleName,view:TaskView='plans'){
     const t=this.pageFor(target)
     if(!this.tabs.includes(t))return
     this.act(async()=>{
       if(t!=='文件'&&!await this.leaveHost()){this.syncPath(true);return}
       if(this.compact())this.drawer.set(false)
-      if(this.destination==='账户'&&target!=='账户')this.clearPasswordForm()
+      if(this.destination==='基础设置'&&target!=='基础设置')this.clearPasswordForm()
       this.hostDirectory=t==='文件'?directory.replace(/^\/+/, ''):''
       if(t==='文件'&&(this.hostDirectory||this.tab()!=='文件'))this.hostMode.set(true)
-      this.taskView=view;this.resourcePreset=preset;this.moduleTarget=moduleTarget
+      this.taskView=view;this.resourcePreset=preset;this.moduleTarget=moduleTarget;this.trendTime.set(null)
       if(view==='history')void this.feed.refresh()
       this.bindPort=port;this.workspaceSource=directory;this.activate(target);this.syncPath();document.querySelector('mat-sidenav-content')?.scrollTo(0,0)
       clearTimeout(this.refreshTimer)
@@ -457,8 +488,9 @@ class Console implements OnDestroy {
       if(t==='概览'&&this.guide())void this.inspectSetup()
     })
   }
-  showTaskView(view:'backups'|'history',preset?:{engine:string;name:string}){
+  showTaskView(view:TaskView,preset?:{engine:string;name:string}){
     this.taskView=view;this.resourcePreset=preset
+    document.querySelector('mat-sidenav-content')?.scrollTo(0,0)
     if(view==='history')void this.feed.refresh()
     clearTimeout(this.refreshTimer)
     void this.refresh(++this.generation)

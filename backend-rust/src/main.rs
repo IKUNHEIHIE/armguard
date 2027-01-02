@@ -15,6 +15,7 @@ mod jobs;
 mod login_guard;
 mod metrics;
 mod monitor;
+mod renewals;
 mod notify;
 mod operations;
 mod ops_protocol;
@@ -265,9 +266,10 @@ async fn main() -> error::Result<()> {
         .route("/healthz", get(health))
         .with_state(rx)
         .route("/api/v1/auth/login", axum::routing::post(auth::login))
+        .route("/api/v1/auth/restore", axum::routing::post(auth::restore))
         .merge(protected)
-        .with_state(db.clone())
         .merge(web::routes())
+        .with_state(db.clone())
         .layer(axum::extract::DefaultBodyLimit::max(64 * 1024))
         .layer(axum::middleware::map_response(
             |mut res: axum::response::Response| async move {

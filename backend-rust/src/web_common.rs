@@ -25,6 +25,9 @@ struct Site {
     route: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     rules: Option<protocol::SiteRules>,
+    // Old plugins reject unknown keys in rules, but allow new site metadata.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    nginx: Option<protocol::NginxOptions>,
     #[serde(default)]
     bundle: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]

@@ -1,10 +1,9 @@
 import {Feedback} from './feedback'
 import {DialogIcon,Dialogs,PanelDialog} from './dialogs'
-import {EmptyState} from './empty-state'
 import {Component,Input,OnInit,inject,signal} from '@angular/core'
 import {DatePipe} from '@angular/common'
 import {FormsModule} from '@angular/forms'
-import {MatSlideToggleModule} from '@angular/material/slide-toggle'
+import {MatSlideToggleModule,MatSlideToggleChange} from '@angular/material/slide-toggle'
 import {MatButtonModule} from '@angular/material/button'
 import {MatInputModule} from '@angular/material/input'
 import {MatFormFieldModule} from '@angular/material/form-field'
@@ -16,8 +15,8 @@ interface Info extends Policy{totp:boolean;entry_path:string|null;devices:Device
 
 @Component({
   selector:'ag-security',standalone:true,
-  imports:[Feedback,DialogIcon,EmptyState,DatePipe,FormsModule,MatSlideToggleModule,MatButtonModule,MatInputModule,MatFormFieldModule,PanelDialog],
-  templateUrl:'./security.html',styleUrl:'./security.scss'
+  imports:[Feedback,DialogIcon,DatePipe,FormsModule,MatSlideToggleModule,MatButtonModule,MatInputModule,MatFormFieldModule,PanelDialog],
+  templateUrl:'./security.html',styleUrls:['./settings-groups.scss','./security.scss']
 })
 export class Security implements OnInit{
   @Input({required:true}) api!:<T>(url:string,method?:string,body?:unknown)=>Promise<T>
@@ -35,6 +34,23 @@ export class Security implements OnInit{
   recovery=''
 
   draft!:Policy
+  editing=signal<'entry'|'policy'|''>('')
+  edit(mode:'entry'|'policy'|''){
+    const s=this.info()
+    if(!s)return
+    this.draft={ttl_minutes:s.ttl_minutes,max_failures:s.max_failures,lock_minutes:s.lock_minutes,single_session:s.single_session}
+    this.entryDraft=s.entry_path||''
+    this.error.set('')
+    this.editing.set(mode)
+  }
+  duration(minutes:number){
+    return minutes%1440===0?minutes/1440+' 天':minutes%60===0?minutes/60+' 小时':minutes+' 分钟'
+  }
+  async toggleSingle(event:MatSlideToggleChange){
+    event.source.checked=this.info()!.single_session
+    this.draft.single_session=event.checked
+    try{await this.save()}finally{this.draft.single_session=this.info()!.single_session}
+  }
   entryDraft=''
   trustedIp=''
   username=''
@@ -103,6 +119,7 @@ export class Security implements OnInit{
         this.entryDraft=info.entry_path||''
       }
       this.info.set(info);this.notice.set(message)
+      if(data&&'action' in data&&(data.action==='entry'||data.action==='policy'))this.editing.set('')
     }catch(e){this.error.set(e instanceof Error?e.message:'读取设置失败')}
     finally{this.busy.set(false)}
   }
@@ -122,7 +139,7 @@ export class Security implements OnInit{
       this.error.set('安全入口需为 4 至 32 位字母、数字、下划线或短横线');return
     }
     const ok=await this.dialogs.confirm(
-      `确认将面板安全入口修改为 /${slug}？新地址为 ${this.origin}/${slug}。当前浏览器会自动续期，其他设备需使用新入口地址访问，请务必妥善保存！`,
+      `确认将面板安全入口修改为 /${slug}？新地址为 ${this.origin}/${slug}。当前浏览器会自动更新入口凭据，其他设备需使用新地址访问。请妥善保存新地址。`,
       '修改面板安全入口',
       false
     )
@@ -151,7 +168,13 @@ export class Security implements OnInit{
     if(!Object.values(this.draft).every(v=>typeof v==='boolean'||Number.isInteger(v))){
       this.error.set('会话有效期需为整数');return
     }
-    if(await this.dialogs.confirm('缩短期限会限制现有会话。启用单会话将注销该账号的其他登录，并为每位只读用户保留最近一次登录。','应用登录策略？',false))
+    if(this.draft.ttl_minutes<5||this.draft.ttl_minutes>4320){
+      this.error.set('会话有效期需为 5 至 4320 分钟');return
+    }
+    const hint=this.info()?.single_session===this.draft.single_session
+      ?'将会话有效期设为 '+this.duration(this.draft.ttl_minutes)+'。延长从下次登录生效，缩短会限制现有会话。'
+      :this.draft.single_session?'启用后将注销本账号的其他登录，并为每位只读用户保留最近一次登录。':'关闭后账号可同时在多个设备上登录。'
+    if(await this.dialogs.confirm(hint,'应用登录策略？',false))
       await this.request({action:'policy',...this.draft},'登录策略已更新')
   }
 

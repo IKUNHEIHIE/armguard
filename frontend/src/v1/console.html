@@ -12,7 +12,7 @@
         <svg viewBox="0 0 24 24" aria-hidden="true"><path [attr.d]="icons[t]"/></svg>{{t}}
       </button>
     }</nav>
-    <button type="button" class="identity" (click)="open('账户')" [disabled]="busy()" aria-label="账号设置"><b>{{account.username.slice(0,1).toUpperCase()}}</b><div>{{account.username}}<small>{{account.role==='admin'?'管理员':'只读账号'}}</small></div><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
+    <button type="button" class="identity" (click)="open('基础设置')" [disabled]="busy()" aria-label="账号设置"><b>{{account.username.slice(0,1).toUpperCase()}}</b><div>{{account.username}}<small>{{account.role==='admin'?'管理员':'只读账号'}}</small></div><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
   }
 </header>
 </mat-sidenav>
@@ -31,7 +31,7 @@
   }
   @if(user()){
     <span class="connection" [class.down]="offline()">{{offline()?'连接中断':'已连接'}}</span>
-    <span class="machine" [title]="host()?.hostname||''">{{host()?.hostname}}</span>
+    @if(tab()!=='概览'){<span class="machine" [title]="host()?.hostname||''">{{host()?.hostname}}</span>}
     @if(user()?.role==='admin'){
       <ag-task-center [api]="webApi" [jobs]="feed.rows()" [loaded]="feed.loaded()" [failed]="feed.failed()" (refresh)="feed.refresh()" (history)="showJobs()" (navigate)="open($event)"/>
       <ag-notifications [inbox]="inbox()" [failed]="noticeFailed()" [api]="webApi"
@@ -45,8 +45,10 @@
 </mat-toolbar>
 @if(busy()&&user()){<mat-progress-bar mode="indeterminate" class="loading" aria-label="正在处理"/>}
 <main>
-<ag-feedback [error]="user()?error():''" [notice]="message()"/>
-@if(!user()){
+<ag-feedback [error]="user()&&!editingPassword()?error():''" [notice]="message()"/>
+@if(restoring()){
+  <mat-progress-bar mode="indeterminate" aria-label="正在恢复登录状态"/>
+}@else if(!user()){
   <div class="signin">
     <div class="intro"><div class="brand"><img width="38" height="38" src="favicon.svg" alt="">MintPanel</div>
       <p>薄荷面板 · Linux 服务器管理</p>
@@ -108,7 +110,7 @@
       <h1>登录服务器</h1>
       <div class="login-host"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h18v7H3zM3 14h18v7H3zM7 6.5h1M7 17.5h1"/></svg>{{loginHost}}</div>
       <mat-form-field appearance="outline"><mat-label>用户名</mat-label>
-        <svg matIconPrefix viewBox="0 0 24 24" aria-hidden="true"><path [attr.d]="icons['账户']"/></svg>
+        <svg matIconPrefix viewBox="0 0 24 24" aria-hidden="true"><path [attr.d]="icons['基础设置']"/></svg>
         <input matInput required name="username" [readOnly]="dirty" [(ngModel)]="username" autocomplete="username" autocapitalize="none" spellcheck="false">
       </mat-form-field>
       <mat-form-field appearance="outline"><mat-label>密码</mat-label>
@@ -168,8 +170,20 @@
   @switch(view){
     @case('监控'){<ag-monitor [api]="webApi"/>}
     @case('概览'){
-      <div class="title overview-title"><h1>主机概览</h1><div class="inline">@if(data();as d){<small>最近采样 {{d.timestamp|date:'HH:mm:ss'}}</small>}
-      @if(user()?.role==='admin'){<button matButton="outlined" [attr.aria-expanded]="guide()" (click)="toggleGuide()">{{guide()?'收起引导':'入门引导'}}</button>}</div></div>
+      <div class="overview">
+       <div class="title overview-title">
+         <h1>主机概览</h1>
+         @if(host();as system){
+           <span class="host-name">
+             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v6H3zM3 14h18v6H3zM6 7h1m-1 10h1"/></svg>
+             {{system.hostname}}
+           </span>
+         }
+         <div class="inline">
+           @if(data()?.timestamp;as stamp){<small>{{offline()?'上次采样':'最近采样'}} {{stamp|date:'HH:mm:ss'}}</small>}
+           @if(user()?.role==='admin'){<button matButton="outlined" [attr.aria-expanded]="guide()" (click)="toggleGuide()">{{guide()?'收起引导':'入门引导'}}</button>}
+         </div>
+       </div>
       @if(guide()&&user()?.role==='admin'){
        <article class="first-steps">
         <div class="title">
@@ -188,7 +202,7 @@
           <section>
            <b><svg viewBox="0 0 24 24" aria-hidden="true"><path [attr.d]="icons['设置']"/></svg>管理员账户</b>
            <p>{{s.initial?'设置自己的密码，修改后需重新登录。':'已更换初始密码，可继续设置二次验证。'}}</p>
-           <button [matButton]="s.initial?'filled':'outlined'" [disabled]="busy()" (click)="open(s.initial?'账户':'设置')">{{s.initial?'修改初始密码':'面板设置'}}</button>
+           <button [matButton]="s.initial?'filled':'outlined'" [disabled]="busy()" (click)="open(s.initial?'基础设置':'设置')">{{s.initial?'修改初始密码':'面板设置'}}</button>
           </section>
           <section>
            <b><svg viewBox="0 0 24 24" aria-hidden="true"><path [attr.d]="icons['任务']"/></svg>面板备份</b>
@@ -205,44 +219,63 @@
        </article>
       }
       @if(data();as d){
-      <section class="grid">
-        @for(m of [{name:'CPU 使用率',icon:'M5 5h14v14H5zM9 9h6v6H9zM9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3',value:d.cpu.percent,hint:(host()?.cpu_cores||'—')+' 核 · '+host()?.arch},
+       <section class="resource-strip" aria-label="资源使用情况">
+        @for(m of [{name:'CPU 使用率',icon:'M5 5h14v14H5zM9 9h6v6H9zM9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3',value:d.cpu.percent,hint:(host()?.cpu_cores||'—')+' 核 · '+(host()?.arch||'—')},
                     {name:'内存使用率',icon:'M2 5h20v12H2zM6 9v4m4-4v4m4-4v4m4-4v4M5 17v3m5-3v3m4-3v3m5-3v3',value:d.memory.percent,hint:format(d.memory.used)+' / '+format(d.memory.total)},
-                    {name:'根分区使用率',icon:'M2 14l3-10h14l3 10M2 14h20v6H2zM6 17h1m3 0h1',value:d.disk.percent,hint:'可用 '+format(d.disk.free)}];track m.name){
-          <mat-card appearance="outlined" class="dashboard-card"><mat-card-content><h2>{{m.name}}</h2><strong>{{m.value??'—'}}@if(m.value!=null){<span>%</span>}</strong><small>{{m.hint}}</small></mat-card-content>
-          <svg viewBox="0 0 68 68" aria-hidden="true"><circle cx="34" cy="34" r="28" class="rim"/>@if(m.value){<circle cx="34" cy="34" r="28" pathLength="100" [attr.stroke-dasharray]="m.value+' 100'" transform="rotate(-90 34 34)"/>}
-            <path [attr.d]="m.icon" transform="translate(22 22)" stroke-width="1.9" stroke-linejoin="round"/></svg></mat-card>
+                    {name:'根分区使用率',icon:'M2 14l3-10h14l3 10M2 14h20v6H2zM6 17h1m3 0h1',value:d.disk.percent,hint:format(d.disk.used)+' / '+format(d.disk.total)}];track m.name){
+          <mat-card appearance="outlined" class="metric">
+            <div>
+              <h2>{{m.name}}</h2>
+              <strong>{{(m.value|number:'1.0-1')??'—'}}@if(m.value!=null){<span>%</span>}</strong>
+              <small>{{m.hint}}</small>
+            </div>
+            <svg viewBox="0 0 72 72" aria-hidden="true">
+              <circle cx="36" cy="36" r="30" class="rim"/>
+              @if(m.value){<circle cx="36" cy="36" r="30" pathLength="100" [attr.stroke-dasharray]="m.value+' 100'" transform="rotate(-90 36 36)"/>}
+              <path [attr.d]="m.icon" transform="translate(24 24)" stroke-width="1.7"/>
+            </svg>
+          </mat-card>
         }
-      </section>
-      <section class="pair overview-details">
-        <mat-card appearance="outlined" class="dashboard-card"><mat-card-header><mat-card-title>资源趋势</mat-card-title>@if(user()?.role==='admin'){<button matButton="text" (click)="open('监控')" [disabled]="busy()">查看监控 <span aria-hidden="true">→</span></button>}</mat-card-header><mat-card-content>
-          <div class="legend"><span>CPU</span><span>内存</span><small>@if(trend().first!==trend().last){ {{trend().first|date:'HH:mm:ss'}} – {{trend().last|date:'HH:mm:ss'}} }@else{正在采样}</small></div>
-          <div class="plot"><div><small>100%</small><small>50%</small><small>0%</small></div>
-          <svg role="img" aria-label="CPU 与内存历史曲线" viewBox="0 0 600 150" preserveAspectRatio="none">
-            <defs>
-              @for(color of ['var(--cpu)','var(--ram)'];track $index){
-                <linearGradient [attr.id]="'fill-'+$index" x1="0" y1="0" x2="0" y2="1">
-                  <stop [attr.stop-color]="color" stop-opacity=".18"/><stop offset="1" [attr.stop-color]="color" stop-opacity=".02"/>
-                </linearGradient>
-              }
-            </defs>
-            @for(y of [0,37.5,75,112.5,150];track y){<path [attr.d]="'M0 '+y+'H600'" stroke="var(--line)" stroke-dasharray="5 4"/>}
-            @for(series of trend().series;track $index){
-              @if(series.line){
-                <g [attr.stroke]="$index?'var(--ram)':'var(--cpu)'" fill="none" stroke-linejoin="round">
-                <path [attr.d]="series.area" [attr.fill]="'url(#fill-'+$index+')'" stroke="none"/>
-                <path [attr.d]="series.line" stroke-width="2.5" vector-effect="non-scaling-stroke"/>
-                @if(series.latest!=null){<circle cx="600" [attr.cy]="150-series.latest*1.5" r="3" stroke-width="3" vector-effect="non-scaling-stroke"/>}
-              </g>}
-            }
-          </svg></div>
-          <div class="traffic"><div><i aria-hidden="true">↓</i> 接收 <b>{{format(d.network.rx_bytes_sec)}}/s</b></div><div><i aria-hidden="true">↑</i> 发送 <b>{{format(d.network.tx_bytes_sec)}}/s</b></div></div>
-        </mat-card-content></mat-card>
-        <mat-card appearance="outlined" class="dashboard-card"><mat-card-header><mat-card-title>系统信息</mat-card-title><span class="system-arch">{{host()?.arch}}</span></mat-card-header><mat-card-content>
-          <dl><dt>发行版</dt><dd>{{host()?.distribution}}</dd><dt>内核</dt><dd>{{host()?.kernel}}</dd>
-          <dt>运行时间</dt><dd>{{uptime(host()?.uptime_seconds||0)}}</dd><dt>负载均值</dt><dd>{{d.load_avg.join(' · ')}}</dd><dt>面板版本</dt><dd>{{host()?.panel_version}}</dd></dl>
-        </mat-card-content></mat-card>
-      </section>
+       </section>
+       <section class="overview-details">
+        <article class="trend-panel">
+         <div class="title">
+           <h2>资源趋势</h2>
+           @if(user()?.role==='admin'){<button matButton="text" (click)="open('监控')" [disabled]="busy()">查看监控 <span aria-hidden="true">→</span></button>}
+         </div>
+         @let c=overviewCursor();
+         @if(c.point){
+           <div class="legend">
+             <span>CPU <b>{{c.point.cpu==null?'—':(c.point.cpu|number:'1.0-1')+'%'}}</b></span>
+             <span>内存 <b>{{c.point.memory==null?'—':(c.point.memory|number:'1.0-1')+'%'}}</b></span>
+             <small>{{c.active?'选中':'最新'}} {{c.point.at*1000|date:'HH:mm:ss'}}</small>
+           </div>
+           <ag-trend-chart label="CPU 与内存历史曲线" [lines]="trend().series" [cursor]="c" (preview)="trendTime.set($event)"/>
+         }@else{<p>等待首次采样</p>}
+         <div class="traffic">
+           @for(item of [{name:'接收',speed:d.network.rx_bytes_sec,total:d.network.total_rx_bytes},{name:'发送',speed:d.network.tx_bytes_sec,total:d.network.total_tx_bytes}];track item.name){
+             <div>
+               <i aria-hidden="true">{{$first?'↓':'↑'}}</i>
+               <div><small>{{item.name}}速率</small><b>{{rate(item.speed)}}</b></div>
+               <small class="total">累计 {{format(item.total)}}</small>
+             </div>
+           }
+         </div>
+        </article>
+        <article class="host-info">
+          <div class="title"><h2>系统信息</h2><span>面板 {{host()?.panel_version}}</span></div>
+          <dl>
+            <dt>发行版</dt><dd>{{host()?.distribution||host()?.os||'—'}}</dd>
+            <dt>内核</dt><dd>{{host()?.kernel||'—'}}</dd>
+            <dt>处理器</dt><dd>{{host()?.arm_board_model||host()?.cpu_model||host()?.arch||'—'}}</dd>
+            <dt>运行时间</dt><dd>{{uptime(host()?.uptime_seconds||0)}}</dd>
+            <dt>负载均值<small>1 / 5 / 15 分钟</small></dt>
+            <dd>@for(avg of d.load_avg;track $index){@if(!$first){ · }{{(avg|number:'1.2-2')??'—'}}}</dd>
+            <dt>交换空间</dt><dd>{{d.memory.swap_total===0?'未启用':d.memory.swap_total==null?'—':format(d.memory.swap_used)+' / '+format(d.memory.swap_total)}}</dd>
+            <dt>根分区可用</dt><dd>{{format(d.disk.free)}}</dd>
+          </dl>
+        </article>
+       </section>
       @if(user()?.role==='admin'){
         <section class="shortcuts" aria-label="快捷入口">
           @for(link of shortcuts;track link.tab){
@@ -253,18 +286,17 @@
           }
         </section>
       }}
+      </div>
     }
     @case('终端'){@defer (on immediate){<ag-terminal [token]="token"></ag-terminal>}@error{<p class="alert" role="alert">页面加载失败，请刷新后重试。</p>}}
     @case('文件'){
+      @if(hostMode()){
+        <ag-host [blocked]="busy()" (workspace)="workspaceFiles()" (publish)="open('网站',null,$event)" [initialPath]="hostDirectory" [api]="webApi" [request]="hostRequest" [sourceName]="revision&&!dirty?name:''" [sourceText]="content" (terminal)="open('终端')"/>
+      }@else{
       <div class="title file-title">
-        <h1>文件管理</h1>
-        @if(hostMode()){
-          <button matButton="text" [disabled]="busy()" (click)="workspaceFiles()" title="兼容原有的导入、导出和发布流程">工作区</button>
-        }@else{
-          <button matButton="outlined" [disabled]="busy()||!!dialog()||!!transfer()" (click)="hostMode.set(true)">返回服务器文件</button>
-        }
+        <h1>文件管理 · 工作区</h1>
+        <button matButton="outlined" [disabled]="busy()||!!dialog()||!!transfer()" (click)="hostMode.set(true)">返回服务器文件</button>
       </div>
-      @if(hostMode()){<ag-host (publish)="open('网站',null,$event)" [initialPath]="hostDirectory" [api]="webApi" [request]="hostRequest" [sourceName]="revision&&!dirty?name:''" [sourceText]="content" (terminal)="open('终端')"/>}@else{
       <div class="title">
         <div class="inline toolbar">
           <button matButton="outlined" [disabled]="busy()" (click)="toggleTrash()">{{recycle()?'返回文件':'回收站'}}</button>
@@ -393,45 +425,46 @@
     @case('任务'){
       <div class="title">
         <h1>任务与备份</h1>
-        <div class="switch" role="group" aria-label="任务与备份分类">
-          <button matButton="text" [class.chosen]="taskView==='backups'" [attr.aria-pressed]="taskView==='backups'" (click)="showTaskView('backups')">备份与计划</button>
+        <div class="switch page-tabs" role="group" aria-label="任务与备份分类">
+          <button matButton="text" [class.chosen]="taskView==='plans'" [attr.aria-pressed]="taskView==='plans'" (click)="showTaskView('plans')">备份计划</button>
+          <button matButton="text" [class.chosen]="taskView==='backups'" [attr.aria-pressed]="taskView==='backups'" (click)="showTaskView('backups')">备份与恢复</button>
           <button matButton="text" [class.chosen]="taskView==='history'" [attr.aria-pressed]="taskView==='history'" (click)="showTaskView('history')">执行记录</button>
         </div>
       </div>
-      @if(taskView==='backups'){@defer (on immediate){
-        <ag-schedules #schedulesView [api]="webApi" [preset]="resourcePreset" (backups)="backupsView.applyPreset($event)"/>
-        <ag-backups [feed]="feed" #backupsView [api]="webApi" [preset]="resourcePreset" (plan)="schedulesView.openFor($event)"/>
-      }@error{<p class="alert" role="alert">备份与计划加载失败，请刷新后重试。</p>}}
+      @if(taskView==='plans'){@defer (on immediate){
+        <ag-schedules [api]="webApi" [preset]="resourcePreset" (backups)="showTaskView('backups',$event)"/>
+      }@error{<p class="alert" role="alert">计划加载失败，请刷新后重试。</p>}}
+      @else if(taskView==='backups'){@defer (on immediate){
+        <ag-backups [feed]="feed" [api]="webApi" [preset]="resourcePreset" (plan)="showTaskView('plans',$event)"/>
+      }@error{<p class="alert" role="alert">备份加载失败，请刷新后重试。</p>}}
       @else if(feed.failed()){<p class="alert">任务列表读取失败 <button matButton="text" (click)="feed.refresh()">重试</button></p>}
       @else if(feed.loaded()){@defer (on immediate){<ag-records [api]="webApi" [jobs]="feed.rows()"/>}@error{<p class="alert" role="alert">记录加载失败，请刷新后重试。</p>}}
       @else if(!offline()){<mat-progress-bar mode="indeterminate" aria-label="正在读取任务"/>}
     }
     @case('安全设置'){@defer (on immediate){<ag-host-security [api]="webApi"/>}@error{<p class="alert" role="alert">安全设置加载失败，请刷新后重试。</p>}}
-    @case('日志'){@defer (on immediate){<ag-records [api]="webApi" [audit]="true"/>}@error{<p class="alert" role="alert">日志加载失败，请刷新后重试。</p>}}
+    @case('日志'){@defer (on immediate){<ag-records [api]="webApi" [audit]="true" [icons]="icons"/>}@error{<p class="alert" role="alert">日志加载失败，请刷新后重试。</p>}}
     @case('设置'){
       @defer (on immediate){
         <ag-panel-settings [feed]="feed" [api]="webApi" [admin]="user()?.role==='admin'" [pending]="busy()"
-          [section]="settingsSection" (sectionChange)="selectSettings($event)">
-          @if(settingsSection==='账户'){
-            <section class="account-grid">
-              <article><h2>当前账户</h2>
-                <dl><dt>用户名</dt><dd>{{user()?.username}}</dd><dt>权限</dt><dd>{{user()?.role==='admin'?'管理员':'只读账号'}}</dd>
-                  <dt>主机</dt><dd>{{host()?.hostname}}</dd></dl>
-                <p>当前浏览器使用{{dark()?'深色':'浅色'}}主题</p>
-                <button matButton="outlined" (click)="toggleTheme()">切换主题</button>
-              </article>
-              <form (ngSubmit)="change()" class="password-form">
-                <h2>修改密码</h2><p>修改后，当前账户的所有会话都会退出。</p>
+          [username]="user()?.username||''" [hostname]="host()?.hostname||''"
+          [theme]="theme()" (themeChange)="setTheme($event)" (editPassword)="passwordDialog(true)"
+          [section]="settingsSection" (sectionChange)="selectSettings($event)"/>
+        @if(editingPassword()){
+          <ng-template agDialog="修改密码" [pending]="busy()" (dismissed)="passwordDialog(false)">
+              <form (ngSubmit)="change()" class="password-form settings-dialog">
+                <h2><ag-dialog-icon kind="security"/>修改密码</h2><ag-feedback [error]="error()"/><p>修改后，当前账户的所有会话都会退出。</p>
                 <mat-form-field appearance="outline"><mat-label>当前密码</mat-label><input matInput required name="current" type="password" autocomplete="current-password" [(ngModel)]="password"></mat-form-field>
                 <mat-form-field appearance="outline"><mat-label>新密码</mat-label><input matInput required name="next" type="password" autocomplete="new-password" [(ngModel)]="newPassword"><mat-hint [class.danger]="passwordBytes>256||!!newPassword&&newPassword===password">{{newPassword&&newPassword===password?'新密码不能与当前密码相同':'12 至 256 字节 · 已输入 '+passwordBytes+' 字节'}}</mat-hint></mat-form-field>
                 <mat-form-field appearance="outline"><mat-label>确认新密码</mat-label><input matInput required name="repeat" type="password" autocomplete="new-password" [(ngModel)]="repeatPassword">
                   @if(repeatPassword&&repeatPassword!==newPassword){<mat-hint class="danger">两次输入的密码不一致</mat-hint>}
                 </mat-form-field>
-                <button matButton="filled" [disabled]="busy()||!password||!validPassword">保存并退出</button>
+                <div class="controls">
+                  <button matButton="text" type="button" [disabled]="busy()" (click)="passwordDialog(false)">取消</button>
+                  <button matButton="filled" [disabled]="busy()||!password||!validPassword">保存并退出</button>
+                </div>
               </form>
-            </section>
-          }
-        </ag-panel-settings>
+          </ng-template>
+        }
       }@error{<p class="alert" role="alert">页面加载失败，请刷新后重试。</p>}
     }
   }

@@ -1,6 +1,7 @@
 import {Feedback} from './feedback'
 import {EmptyState} from './empty-state'
-import {plotSeries} from './trend'
+import {plotSeries,rate,sampleCursor} from './trend'
+import {TrendChart} from './trend-chart'
 import {Component,computed,Input,OnInit,OnDestroy,signal} from '@angular/core'
 import {DatePipe,DecimalPipe} from '@angular/common'
 import {FormsModule} from '@angular/forms'
@@ -11,10 +12,10 @@ import {MatSlideToggleModule} from '@angular/material/slide-toggle'
 type Metric='cpu'|'memory'|'disk'
 interface Rule{metric:Metric;threshold:number;enabled:boolean;active:boolean}
 interface Point{at:number;cpu:number|null;memory:number|null;disk:number|null;rx:number|null;tx:number|null}
-export interface Notice{id:number;metric:Metric|'xray_expiry'|'xray_renew'|'login_ban';source_ip?:string;value:number;active:boolean;at:number;threshold:number;seen:boolean}
-export const names={login_ban:'登录保护',xray_expiry:'Xray 证书到期提醒',xray_renew:'Xray 证书同步',cpu:'CPU',memory:'内存',disk:'磁盘'}
+export interface Notice{id:number;metric:Metric|'web_renew'|'web_expiry'|'xray_expiry'|'xray_renew'|'login_ban';domain?:string;source_ip?:string;value:number;active:boolean;at:number;threshold:number;seen:boolean}
+export const names={web_renew:'SSL 证书续期',web_expiry:'网站与面板证书到期提醒',login_ban:'登录保护',xray_expiry:'Xray 证书到期提醒',xray_renew:'Xray 证书同步',cpu:'CPU',memory:'内存',disk:'磁盘'}
 interface Stats{samples:Point[];rules:Rule[]}
-@Component({selector:'ag-monitor',standalone:true,imports:[Feedback,EmptyState,MatButtonModule,MatInputModule,MatFormFieldModule,MatSlideToggleModule,FormsModule,DatePipe,DecimalPipe],templateUrl:'./monitor.html',styleUrl:'./monitor.scss'})
+@Component({selector:'ag-monitor',standalone:true,imports:[TrendChart,Feedback,EmptyState,MatButtonModule,MatInputModule,MatFormFieldModule,MatSlideToggleModule,FormsModule,DatePipe,DecimalPipe],templateUrl:'./monitor.html',styleUrl:'./monitor.scss'})
 export class Monitor implements OnInit,OnDestroy{
  @Input({required:true}) api!:<T>(path:string,method?:string,body?:unknown)=>Promise<T>
  data=signal<Stats|null>(null)
@@ -23,26 +24,28 @@ export class Monitor implements OnInit,OnDestroy{
  hours=1
  pending=signal(0)
  inspected=signal<number|null>(null)
+ readonly rate=rate
+ readonly preview=signal<number|null>(null)
+ readonly editing=signal(false)
+ readonly alarms=computed(()=>this.data()?.rules.filter(r=>r.active&&r.enabled)??[])
  readonly graph=computed(()=>{
    const samples=this.data()?.samples??[]
-   const start=samples[0]?.at??0,end=samples.at(-1)?.at??0
    const scale=samples.reduce((m,p)=>Math.max(m,p.rx??0,p.tx??0),1)
    const gap=this.hours===1?30:this.hours===24?600:3600
-   return {start,end,scale,samples,cpu:plotSeries(samples,'cpu',gap),
+   return {scale,samples,cpu:plotSeries(samples,'cpu',gap),
      memory:plotSeries(samples,'memory',gap),disk:plotSeries(samples,'disk',gap),
-     rx:plotSeries(samples,'rx',gap,scale),tx:plotSeries(samples,'tx',gap,scale)}
+     network:[plotSeries(samples,'rx',gap,scale),plotSeries(samples,'tx',gap,scale)]}
  })
- // Preserve the inspected instant when a new sample arrives.
- readonly cursor=computed(()=>{
-   const {samples,start,end}=this.graph(),at=this.inspected()
-   let index=samples.length-1
-   if(at!==null&&at>=start){
-     while(index>0&&samples[index].at>at)index--
-   }
-   const point=samples[index]
-   return {point,index,x:point&&end>start?(point.at-start)*100/(end-start):100,active:!!point&&at!==null&&at>=start}
- })
- inspect(index:number){this.inspected.set(this.graph().samples[index]?.at??null)}
+ // Store the timestamp, since the window moves on each automatic refresh.
+ readonly cursor=computed(()=>sampleCursor(this.graph().samples,this.inspected()??this.preview()))
+ inspect(index:number){
+   this.preview.set(null)
+   this.inspected.set(this.graph().samples[index]?.at??null)
+ }
+ pin(at:number){
+   this.inspect(sampleCursor(this.graph().samples,at).index)
+ }
+ latest(){this.inspected.set(null);this.preview.set(null)}
  error=signal('')
  notice=signal('')
  busy=signal(false)
@@ -56,7 +59,8 @@ export class Monitor implements OnInit,OnDestroy{
    try{
      const d=await this.api<Stats>('/monitor?hours='+h)
      if(seq!==this.seq)return
-     if(this.hours!==h)this.inspected.set(null)
+     const pinned=this.inspected()
+     if(this.hours!==h||!d.samples.length||pinned!==null&&pinned<d.samples[0].at)this.latest()
      this.hours=h;this.data.set(d);this.error.set('')
      if(!this.rules.length)this.rules=d.rules.map(r=>({...r}))
    }catch{if(seq===this.seq)this.error.set('读取监控历史失败')}
@@ -71,10 +75,5 @@ export class Monitor implements OnInit,OnDestroy{
      this.notice.set(this.names[rule.metric]+' 规则已保存')
    }catch(e){this.error.set(e instanceof Error?e.message:'保存失败')}
    finally{this.busy.set(false)}
- }
- rate(value:number|null|undefined){
-   if(value==null)return '—'
-   const k=value>=1048576?2:value>=1024?1:0
-   return (value/(1024**k)).toFixed(1)+' '+['B','KiB','MiB'][k]+'/s'
  }
 }

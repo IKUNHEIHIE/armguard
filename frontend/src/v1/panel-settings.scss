@@ -1,0 +1,32 @@
+:host{max-width:1100px;margin:0 auto}
+.settings-top{display:flex;align-items:center;justify-content:space-between;gap:14px;margin:0 0 20px;flex-wrap:wrap}
+h1{font-size:24px;font-weight:600;margin:0}
+.categories,.themes{display:flex;align-items:center;gap:4px;padding:4px;border-radius:15px;background:var(--paper);border:1px solid var(--line)}
+.categories button[matButton],.themes button{min-width:0;border-radius:11px;padding:0 18px;font-size:14px;font-weight:550;color:var(--muted)}
+.categories button.chosen[matButton],.themes button[aria-pressed=true]{color:var(--accent);background:var(--soft)}
+.themes{background:var(--bg);border-radius:12px;gap:2px}
+.themes button{display:flex;align-items:center;justify-content:center;gap:7px;cursor:pointer;min-height:34px;padding:0 16px;font-size:13px;font-family:inherit;border:0;background:none;border-radius:9px}
+.themes button:hover{color:var(--accent)}
+.themes button[aria-pressed=true]{background:var(--paper);box-shadow:var(--elevation)}
+.themes svg{width:16px;height:16px}
+.name-row{margin:0;width:100%;max-width:none;padding:14px 0;border:0;border-top:1px solid var(--line);border-radius:0;box-shadow:none}
+.name-row>div:first-child{flex:0 0 24%}
+.name-controls{display:flex;align-items:center;gap:14px;min-width:0;flex:1}
+.name-controls mat-form-field{min-width:0;flex:1;margin:0}
+.dots{letter-spacing:3px;color:var(--muted)}
+.selectable{user-select:all}
+pre{background:var(--bg);padding:14px;border-radius:14px;white-space:pre-wrap;overflow-wrap:anywhere;user-select:all}
+@media(max-width:740px){
+  .categories{display:grid;grid-template-columns:repeat(4,1fr);width:100%}
+  .categories button[matButton]{padding-inline:4px}
+  .name-row{flex-direction:column;align-items:stretch}
+  .name-controls{gap:8px}
+}
+@media(max-width:600px){
+  .categories{grid-template-columns:repeat(2,1fr)}
+  .categories button[matButton]{min-height:40px}
+  .settings-top{margin-bottom:14px}
+  .themes{width:100%;margin-top:4px}
+  .themes button{flex:auto;padding:0 3px;gap:4px;min-height:38px}
+}
+@media(max-width:360px){.themes svg{display:none}.name-controls{flex-wrap:wrap}.name-controls mat-form-field{flex-basis:100%}}

@@ -1,19 +1,27 @@
-article{margin:18px 0}
-.filters{margin:18px 0}
-.filters mat-form-field{width:auto;flex:1 1 160px;min-width:0}
-.detail{width:100%;padding:9px 14px;margin:0 0 10px;background:var(--bg);border-radius:14px}
+.title{margin-bottom:16px}
+.title h2{font-size:17px;margin:0}
+@container inventory (max-width:410px){
+ .inventory .summary-line{gap:10px}
+ .inventory .title .controls{gap:4px}
+}
+.plan-filters{margin-left:auto;display:flex;align-items:center;gap:10px}
+.plan-filters select{font:inherit;color:var(--fg);background:var(--paper);border:1px solid var(--line);border-radius:10px;padding:9px;min-width:0}
+.inventory .failed{color:var(--danger)}
+.inventory .dot.failed::before{background:var(--danger)}
+summary{cursor:pointer;font-size:13px;color:var(--accent);margin-top:5px}
+.records th:nth-child(2){width:26%}
+.records th:nth-child(3){width:20%}
+.records th:last-child{width:215px}
+form mat-form-field{width:100%;display:block}
+form small,.footnote{display:block}
+form mat-slide-toggle{margin-top:16px}
+@container inventory (max-width:720px){
+ .plan-filters{margin-left:0;width:100%}
+ .plan-filters mat-form-field{flex:1;min-width:0}
+}
 .week{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}
 .week button{background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:18px;padding:9px;cursor:pointer;flex:1 0 48px}
 .week button[aria-pressed=true]{background:var(--accent);color:white}
 
-.plan,.buttons{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
-.plan{justify-content:space-between;gap:16px;border-top:1px solid var(--line);padding:18px 0 6px;overflow-wrap:anywhere}
-small{display:block;margin-top:7px}
-.buttons button{width:auto;letter-spacing:0}
-.danger{color:var(--caution)}
-.title h2{margin-bottom:0}
-mat-form-field{width:100%;display:block}
 .timing{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(141px,100%),1fr));gap:0 12px}
 option{background:var(--paper);color:var(--fg)}
-
-@media(max-width:520px){.plan .buttons{display:grid;grid-template-columns:1fr 1fr;width:100%}}

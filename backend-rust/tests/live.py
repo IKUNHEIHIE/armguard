@@ -64,6 +64,27 @@ def login(password, username="admin", status=200):
     return check("/auth/login", method="POST", data=dict(username=username, password=password), expected=status)
 
 
+def browser_session(password, admin):
+    headers = {"Content-Type": "application/json", "Origin": base, "X-MintPanel-Session": "1",
+               "Sec-Fetch-Site": "same-origin"}
+    def post(action, data=None):
+        req = urllib.request.Request(base + "/api/v1/auth/" + action, json.dumps(data).encode(), headers)
+        with urllib.request.urlopen(req, timeout=5) as response:
+            return response.headers.get("Set-Cookie"), json.load(response)["data"]
+    cookie, session = post("login", dict(username="admin", password=password))
+    assert "HttpOnly" in cookie and "SameSite=Strict" in cookie and "Max-Age=259200" in cookie
+    headers["Cookie"] = cookie.split(";")[0]
+    headers["Sec-Fetch-Site"] = "cross-site"
+    assert post("restore")[1] is None
+    headers["Sec-Fetch-Site"] = "same-origin"
+    renewal, restored = post("restore")
+    assert renewal is None and restored["token"] == session["token"]
+    other = next(d for d in check("/security", admin)["devices"] if not d["current"])
+    check("/security", admin, "POST", dict(action="device", key=other["key"]))
+    assert post("restore")[1] is None
+    print("PASS browser session origin, fixed lifetime and device revocation")
+
+
 def identity():
     with instance():
         initial = root / "initial_admin_password"
@@ -74,14 +95,46 @@ def identity():
         assert initial.is_file()
         result = login(password)
         assert not initial.exists() and result["user"]["initial_password"]
+        with sqlite3.connect(root / "panel.sqlite3") as db:
+            assert db.execute("SELECT ttl_minutes FROM security_policy").fetchone() == (4320,)
+            assert db.execute("SELECT expires_at-created_at FROM sessions").fetchone() == (3*86400,)
+        print("PASS new admin session lasts 72 hours")
         admin = result["token"]
         check("/auth/user-info", admin)
+        browser_session(password, admin)
+        policy = check("/security", admin)
+        assert result["expires_in"] == 3 * 86400
+        for minutes, status in [(1440, 200), (4320, 200), (4321, 400), (4, 400)]:
+            change = dict(action="policy", ttl_minutes=minutes, max_failures=policy["max_failures"],
+                          lock_minutes=policy["lock_minutes"], single_session=policy["single_session"])
+            check("/security", admin, "POST", change, status)
+            updated = check("/security", admin)
+            assert updated["ttl_minutes"] == (1440 if minutes == 1440 else 4320)
+            if minutes == 1440:
+                shortened = updated["expires"]
+                assert shortened < policy["expires"]
+            else:
+                assert updated["expires"] == shortened
+        print("PASS login policy limits and existing session lifetime")
         assert check("/system/info", admin)["memory_total_bytes"] == int(Path("/proc/meminfo").read_text().split()[1])*1024
         viewer = dict(username="viewer",password=secrets.token_urlsafe(24))
         check("/users/readonly",admin,"POST",viewer)
         check("/users/readonly",admin,"POST",viewer,409)
         readonly = login(viewer["password"], "viewer")["token"]
         check("/system/monitor/realtime",readonly)
+        def set_title(value, status=200, user=admin):
+            check("/security", user, "POST", dict(action="tab_title", title=value), status)
+        set_title("  东京 & <网盘>  ")
+        set_title("no", 403, readonly)
+        set_title("a" * 49, 400)
+        set_title("A\nB", 400)
+        for url in ["/", "/security?tab=account", "/account"]:
+            with urllib.request.urlopen(base + url, timeout=5) as page:
+                assert "<title>东京 &amp; &lt;网盘&gt;</title>" in page.read().decode()
+        set_title("")
+        with urllib.request.urlopen(base + "/", timeout=5) as page:
+            assert "<title>MintPanel · 薄荷面板</title>" in page.read().decode()
+        print("PASS per-panel title, escaping, admin scope, routes and reset")
         check("/diagnostics/uname",readonly,"POST",expected=403)
         check("/diagnostics/unknown",admin,"POST",expected=400)
         for command in ["uname","uptime","free","df"]:

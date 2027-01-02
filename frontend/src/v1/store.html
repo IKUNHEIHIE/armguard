@@ -3,7 +3,10 @@
 <ag-feedback [busy]="busy()" [error]="error()&&!configuring() ? error() : ''" [notice]="notice()&&!configuring() ? notice() : ''" label="加载应用"></ag-feedback>
 
 @if(state();as s){
-  <h2>基础应用</h2>
+  <div class="section-heading">
+    <h2>基础应用</h2>
+    <span>{{readyCount(s)}} / {{modules.length}} 已就绪</span>
+  </div>
   @if(s.running){
     <p role="status">正在安装或维护应用，可离开商店，稍后返回查看结果。</p>
     <mat-progress-bar mode="indeterminate" aria-label="正在安装或维护应用"/>
@@ -12,19 +15,25 @@
   }
   <section class="catalog engines">
     @for(k of modules;track k){
-      <mat-card appearance="outlined" class="dashboard-card" [class.recommended]="focusModule?focusModule===k:k==='mariadb'">
+      @let statusKey=status(s,k);
+      <mat-card appearance="outlined" class="app-card" [class.focused]="focusModule===k">
         <div class="head">
-          <div class="icon" [attr.data-kind]="k" aria-hidden="true">{{names[k][0]}}</div>
-          <div><h2>{{names[k]}}</h2><small>{{k==='web'?'网站管理':k==='docker'?'容器管理':k==='mariadb'?'推荐 · 原生数据库':'原生数据库'}}</small></div>
+          <div class="icon" [attr.data-kind]="k" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><path [attr.d]="icons[k]"/></svg>
+          </div>
+          <div class="app-name">
+            <h2>{{names[k]}}</h2>
+            <small>{{k==='web'?'网站服务':k==='docker'?'容器引擎':k==='mariadb'?'原生数据库 · 推荐':'原生数据库'}}</small>
+          </div>
+          <span class="app-state" [attr.data-status]="statusKey">{{statusLabel[statusKey]}}</span>
         </div>
         <p>{{description(s,k)}}</p>
-        <div class="title">
-          <span class="status" [class.warn]="!s[k]">{{statusLabel[status(s,k)]}}</span>
+        <div class="app-actions">
           @if(s[k]){
-            <button matButton="outlined" [disabled]="busy()||s.running" (click)="settings(k)" [attr.aria-label]="names[k]+' 设置'">设置</button>
+            <button matButton="outlined" [disabled]="busy()||s.running" (click)="settings(k)" [attr.aria-label]="names[k]+' 设置'">管理设置</button>
           }@else if(status(s,k)==='stopped'){
             <button matButton="filled" [disabled]="busy()||s.running" (click)="service(k,'start')">启动 {{names[k]}}</button>
-          }@else if(status(s,k)==='external'){<small>未接管</small>}@else{
+          }@else if(status(s,k)==='external'){<small>由原安装渠道管理</small>}@else{
             <button matButton="filled" [disabled]="busy()||s.running" (click)="start(k)">{{actionTitle(k)}} {{names[k]}}</button>
           }
         </div>
@@ -33,7 +42,7 @@
   </section>
 }
 @if(configuring();as k){
-  <ng-template [agDialog]="names[k]+' 设置'" width="560px" [pending]="busy()" (dismissed)="closeSettings()">
+  <ng-template [agDialog]="names[k]+' 设置'" width="640px" [pending]="busy()" (dismissed)="closeSettings()">
     <article class="module-options">
       <h2><ag-dialog-icon [kind]="k==='web'?'website':k==='docker'?'box':'database'"/>{{names[k]}} 设置</h2>
       @if(busy()||state()?.running){<mat-progress-bar mode="indeterminate" aria-label="正在处理"/>}

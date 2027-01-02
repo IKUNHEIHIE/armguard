@@ -36,12 +36,33 @@ const labels:Record<string,string>={
 export class Records implements OnInit,OnDestroy{
   @Input({required:true}) api!:<T>(path:string)=>Promise<T>
   @Input() audit=false
+  @Input() icons:Partial<Record<string,string>>={}
+  iconFor(action:string){
+    if(!this.audit)return 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0M12 7v5l3 2'
+    if(action==='login')return 'M13 4h7v16h-7M3 12h12m-4-4 4 4-4 4'
+    if(action==='logout')return 'M11 4H4v16h7m-2-8h12m-4-4 4 4-4 4'
+    const group=action.split('_')[0]
+    let tab='日志'
+    if(/^(host_security|login_|factor_|password_|security_|session_)/.test(action))tab='安全设置'
+    else if(/^(host_module|host_initialize)/.test(action))tab='应用商店'
+    else if(group==='terminal')tab='终端'
+    else if(/^host_(toolbox|panel)/.test(action))tab='设置'
+    else if(['file','folder','host'].includes(group))tab='文件'
+    else if(['website','certificate','site'].includes(group))tab='网站'
+    else if(['sqlite','mysql','mariadb','pgsql','postgres','database'].includes(group))tab='数据库'
+    else if(['docker','compose','image','volume'].includes(group))tab='Docker'
+    else if(['backup','vault','schedule'].includes(group))tab='任务'
+    return this.icons[tab]??'M5 3h14v18H5zM9 8h6M9 12h6M9 16h3'
+  }
   @Input() set jobs(list:Job[]){
     this.latest=list.map(j=>({id:j.task_id,title:'#'+j.task_id+' '+jobName(j),
       time:j.created_at*1000,detail:j.detail,state:j.stage}))
     if(!this.audit)this.filterJobs()
   }
   private latest:Row[]=[]
+  readonly shortcuts=['running','queued','failed','interrupted']
+  countJobs(stage:string){return this.latest.filter(r=>r.state===stage).length}
+  toggleStage(stage:string){this.state=this.state===stage?'':stage;this.search()}
   private generation=0
   private timer?:ReturnType<typeof setTimeout>
   readonly stages=stages
@@ -60,16 +81,29 @@ export class Records implements OnInit,OnDestroy{
   readonly total=signal(0)
   readonly busy=signal(false)
   readonly error=signal('')
+  readonly results=['','success','failed','blocked']
+  action=''
+  get selectedIndex(){return this.rows().findIndex(row=>row.id===this.selected()?.id)}
+  moveDetail(offset:number){
+    const index=this.selectedIndex
+    const row=this.rows()[index+offset]
+    if(index>=0&&row)this.selected.set(row)
+  }
+  filterAction(action:string){
+    this.selected.set(null)
+    this.action=action
+    this.search()
+  }
   keyword=''
   state=''
   ascending=false
   page=0
   size=10
   columns=['title','time','detail','state']
-  ngOnInit(){if(this.audit){this.columns=['title','time','user','detail','state'];this.load()}}
+  ngOnInit(){if(this.audit){this.columns=['title','user','detail','time','state','inspect'];this.load()}}
   ngOnDestroy(){clearTimeout(this.timer);this.generation++}
   change(e:PageEvent){this.size=e.pageSize;this.page=e.pageIndex;this.load()}
-  reset(){this.keyword='';this.state='';this.page=0;this.load()}
+  reset(){this.action='';this.keyword='';this.state='';this.page=0;this.load()}
   search(delay=false){
     this.page=0
     clearTimeout(this.timer)
@@ -92,7 +126,7 @@ export class Records implements OnInit,OnDestroy{
     this.busy.set(true);this.error.set('')
     try{
       const search=this.keyword.trim()
-      const params=new URLSearchParams({page:String(this.page+1),page_size:String(this.size),search,status:this.state,ascending:String(this.ascending)})
+      const params=new URLSearchParams({page:String(this.page+1),page_size:String(this.size),search,action:this.action,status:this.state,ascending:String(this.ascending)})
       const data=await this.api<{list:Log[];total:number}>('/logs/operation?'+params)
       if(gen!==this.generation)return
       if(data.total>0&&!data.list.length&&this.page>0){

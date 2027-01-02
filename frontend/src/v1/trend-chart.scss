@@ -1,0 +1,15 @@
+:host{display:block;container:chart / inline-size;min-width:0}
+.frame{display:grid;grid-template-columns:auto minmax(0,1fr);gap:12px;align-items:stretch;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums;padding:8px 5px 0 0}
+.scale{display:flex;flex-direction:column;align-items:flex-end;justify-content:space-between;margin:-8px 0;line-height:16px}
+.plot{position:relative;cursor:crosshair;height:var(--chart-height,134px);touch-action:pan-y;user-select:none}
+.plot svg{width:100%;height:100%;overflow:visible}
+path{vector-effect:non-scaling-stroke}
+.line{stroke:currentColor;stroke-width:2;fill:none;stroke-linejoin:round;stroke-linecap:round}
+.plot em,.plot i{position:absolute;pointer-events:none}
+.plot i{inset-block:0;border-left:1px dashed var(--muted)}
+.plot em{transform:translate(-50%,50%);width:10px;height:10px;border-radius:50%;border:2px solid var(--paper)}
+.times{grid-column:2;display:flex;justify-content:space-between;gap:4px}
+@container chart (max-width:380px){
+  .frame{font-size:11px;gap:10px 8px}
+  .times span:nth-child(2):not(:last-child){display:none}
+}

@@ -30,6 +30,7 @@ mv -f /opt/armguard-v1/armguard-web.next /opt/armguard-v1/armguard-web
 install -m 0644 armguard-web.socket armguard-web@.service /etc/systemd/system/
 install -d -m 0755 /etc/letsencrypt/renewal-hooks/deploy
 install -m 0755 renew-nginx.sh /etc/letsencrypt/renewal-hooks/deploy/armguard-nginx
+install -D -m 0755 renew-status.sh /etc/letsencrypt/renewal-hooks/post/armguard-status
 systemctl daemon-reload
 systemctl enable --now certbot.timer armguard-web.socket
 systemctl is-active nginx certbot.timer armguard-web.socket

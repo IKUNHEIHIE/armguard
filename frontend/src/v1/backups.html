@@ -1,5 +1,5 @@
-<div class="title backups-head">
- <h2>备份版本与恢复</h2>
+<article class="inventory">
+ <div class="title">
  <div class="switch">
   @for(t of sections;track t.key){
     <button matButton="text" [disabled]="busy()" [attr.aria-pressed]="tab===t.key" [class.chosen]="tab===t.key" (click)="select(t.key)">{{t.title}}</button>
@@ -11,57 +11,68 @@
  </div>
 </div>
 <ag-feedback [busy]="busy()" [error]="error()&&!modal() ? error() : ''" [notice]="message()" label="正在处理备份"></ag-feedback>
-@if(warning()&&tab!=='remote'){<p class="alert">{{warning()}}</p>}
-
-<div class="inline toolbar">
- <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>资源类型</mat-label><select name="engine" matNativeControl [(ngModel)]="engine" (change)="page=0"><option value="all">全部资源</option>@for(k of keys;track k){<option [value]="k">{{labels[k]}}</option>}</select></mat-form-field>
- <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>按名称筛选</mat-label><input matInput type="search" [(ngModel)]="query" (ngModelChange)="page=0"></mat-form-field>
-</div>
-@if(tab==='sources'){
-<article>
- <h2>选择备份对象</h2><p>网站备份包含已发布的静态文件和路由配置，证书需单独管理。</p>
- @for(s of targets;track s.engine+s.name){
-  <div class="entry"><div><b>{{s.name||'面板数据库'}}</b><small>{{labels[s.engine]}} {{s.reason}}</small></div>
-   <div class="controls">
-    <button matButton="outlined" [disabled]="busy()" (click)="plan.emit(s)">定时备份</button>
-    <button matButton="filled" [disabled]="busy()||!!s.reason" (click)="run(s)">立即备份</button>
-   </div></div>
- }@empty{@if(!busy()&&!error()){
-   @if(filtered){<ag-empty class="compact" scene="search" heading="没有匹配的资源" action="清除筛选" (proceed)="resetFilters()"/>}
-   @else{<ag-empty class="compact" scene="backup" heading="暂无可备份的资源"/>}
- }}
-</article>
-}@else if(tab==='remote'&&vaultReady()===false){
- <article><h2>配置加密异地存储</h2>
- <p>在源服务器和目标服务器上配置同一个加密 S3 或 WebDAV 存储，随后刷新。密钥只保存在服务器上。</p>
- <code>sudo mintpanel vault /root/armguard-rclone.conf</code></article>
-}@else{
-<article>
- <h2>{{tab==='remote'?'异地版本':'本地版本'}} · {{visible.length}}</h2>
- @if(tab==='remote'){<p>显示最近 100 份。取回后保留为本地备份，迁移会直接创建新目标，两种操作均校验文件完整性。</p>}
- @for(c of visible.slice(page*size,(page+1)*size);track c.engine+c.name+c.id){
-  <div class="entry"><div><b>{{c.engine==='panel'?'面板数据库':c.name}}</b>
-   <small>{{labels[c.engine]}} · {{c.created_at*1000|date:'yyyy-MM-dd HH:mm:ss'}} · {{c.size/1024|number:'1.0-1'}} KiB {{c.reason}}</small></div>
-   <div class="controls">
-   @if(c.remote){
-    <button matButton="outlined" [disabled]="busy()" (click)="retrieve(c)">取回到本地</button>
-    @if(c.engine!=='panel'){<button matButton="filled" (click)="open(c)" [disabled]="busy()">迁移到新目标</button>}
-   }@else{
-    <button matButton="outlined" [disabled]="busy()" (click)="ship(c)">上传异地</button>
-    <button matButton="filled" (click)="open(c)" [disabled]="busy()">{{c.engine==='panel'?'恢复说明':'恢复到新目标'}}</button>
+ @if(warning()&&tab!=='remote'){<p class="alert">{{warning()}}</p>}
+ @if(tab==='remote'&&vaultReady()===false){
+  <div class="setup"><h2>配置加密异地存储</h2>
+   <p>在源服务器和目标服务器上配置同一个加密 S3 或 WebDAV 存储，随后刷新。密钥只保存在服务器上。</p>
+   <code>sudo mintpanel vault /root/armguard-rclone.conf</code>
+  </div>
+ }@else{
+  <div class="summary-line">
+   @if(tab==='sources'){<span>可选对象 {{targets.length}}</span>}
+   @else{<span>{{tab==='remote'?'异地版本':'本地版本'}} · {{visible.length}} 份</span>}
+   <div class="copy-filters">
+    <select name="engine" aria-label="资源类型" [(ngModel)]="engine" (change)="page=0"><option value="all">全部资源</option>@for(k of keys;track k){<option [value]="k">{{labels[k]}}</option>}</select>
+    <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>按名称筛选</mat-label><input matInput type="search" [(ngModel)]="query" (ngModelChange)="page=0"></mat-form-field>
+   </div>
+  </div>
+  @if(tab==='sources'){
+   @if(targets.length){
+    <table class="records sources"><thead><tr><th>备份对象</th><th>资源类型</th><th>操作</th></tr></thead>
+     <tbody>@for(s of targets;track s.engine+s.name){
+      <tr><td><b>{{s.name||'面板数据库'}}</b>@if(s.reason){<small>{{s.reason}}</small>}</td>
+       <td data-label="类型">{{labels[s.engine]}}</td>
+       <td><div class="row-actions">
+        <button matButton="text" [disabled]="busy()" (click)="plan.emit(s)">定时备份</button>
+        <button matButton="text" [disabled]="busy()||!!s.reason" (click)="run(s)">立即备份</button>
+       </div></td>
+      </tr>
+     }</tbody>
+    </table>
+    <small class="footnote">网站备份包含已发布的静态文件和路由配置，证书需单独管理。</small>
+   }@else if(!busy()&&!error()){
+    @if(filtered){<ag-empty class="compact" scene="search" heading="没有匹配的资源" action="清除筛选" (proceed)="resetFilters()"/>}
+    @else{<ag-empty class="compact" scene="backup" heading="暂无可备份的资源"/>}
    }
-   </div></div>
- }@empty{@if(!busy()&&!error()){
+  }@else{
+   @if(visible.length){
+    <table class="records versions"><thead><tr><th>备份对象</th><th>创建时间</th><th>文件大小</th><th>操作</th></tr></thead>
+     <tbody>@for(c of visible.slice(page*size,(page+1)*size);track c.engine+c.name+c.id){
+      <tr><td><b>{{c.engine==='panel'?'面板数据库':c.name}}</b><small>{{labels[c.engine]}} {{c.reason}}</small></td>
+       <td data-label="创建时间">{{c.created_at*1000|date:'yyyy-MM-dd HH:mm:ss'}}</td>
+       <td data-label="文件大小">{{c.size/1024|number:'1.0-1'}} KiB</td>
+       <td><div class="row-actions">
+   @if(c.remote){
+    <button matButton="text" [disabled]="busy()" (click)="retrieve(c)">取回到本地</button>
+    @if(c.engine!=='panel'){<button matButton="text" (click)="open(c)" [disabled]="busy()">迁移到新目标</button>}
+   }@else{
+    <button matButton="text" [disabled]="busy()" (click)="ship(c)">上传异地</button>
+    <button matButton="text" (click)="open(c)" [disabled]="busy()">{{c.engine==='panel'?'恢复说明':'恢复到新目标'}}</button>
+   }
+       </div></td>
+      </tr>
+     }</tbody>
+    </table>
+    <mat-paginator [length]="visible.length" [pageIndex]="page" [pageSize]="size" [pageSizeOptions]="[10,25,50]" (page)="page=$event.pageIndex;size=$event.pageSize" aria-label="备份版本翻页"/>
+    @if(tab==='remote'){<small class="footnote">显示最近 100 份。取回后保留为本地备份，迁移会直接创建新目标，两种操作均校验文件完整性。</small>}
+   }@else if(!busy()&&!error()){
    @if(filtered){<ag-empty scene="search" heading="没有匹配的备份版本" action="清除筛选" (proceed)="resetFilters()"/>}
    @else if(tab==='remote'){<ag-empty scene="backup" heading="暂无异地备份" hint="在本地版本中上传，或为计划启用自动上传。"/>}
    @else{<ag-empty scene="backup" heading="暂无本地备份" action="选择备份对象" (proceed)="select('sources')"/>}
- }}
- @if(visible.length){
-   <mat-paginator [length]="visible.length" [pageIndex]="page" [pageSize]="size" [pageSizeOptions]="[10,25,50]"
-      (page)="page=$event.pageIndex;size=$event.pageSize" aria-label="备份版本翻页"/>
+   }
+  }
  }
 </article>
-}
 @if(modal();as c){
  <ng-template agDialog="恢复备份" [pending]="busy()" (dismissed)="close()">
   <article class="backup-dialog">

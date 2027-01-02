@@ -51,7 +51,7 @@ install -m0644 src/xray/VERSION "$out/deploy/xray-version"
 install -m 0644 README.md TESTING.md GUIDE.md ../LICENSE "$out/"
 install -m 0755 deploy/setup.sh "$out/install.sh"
 install -m 0644 deploy/*.service deploy/*.socket deploy/*.timer deploy/Connect-ArmGuard.ps1 deploy/Connect-MintPanel.ps1 deploy/*.conf deploy/*-policy.example.json "$out/deploy/"
-install -m 0755 deploy/initialize.sh deploy/manage.sh deploy/restore-panel.sh deploy/configure-vault.sh deploy/docker-inventory.sh deploy/renew-nginx.sh deploy/install-*.sh "$out/deploy/"
+install -m 0755 deploy/initialize.sh deploy/manage.sh deploy/restore-panel.sh deploy/configure-vault.sh deploy/docker-inventory.sh deploy/renew-nginx.sh deploy/renew-status.sh deploy/install-*.sh "$out/deploy/"
 install -m 0755 deploy/control.sh deploy/setup.sh "$out/deploy/"
 install -m 0644 deploy/observe.py deploy/notify.example.json src/notify.py "$out/deploy/"
 if test -f "$ARMGUARD_WEB_DIR/3rdpartylicenses.txt"; then

@@ -33,3 +33,73 @@
   .data-grid button{min-height:36px;text-align:left}
   .data-grid{overscroll-behavior:contain}
 }
+
+.db-browser{display:grid;grid-template-columns:210px minmax(0,1fr);gap:24px;min-height:55dvh}
+.db-browser aside{padding-right:16px;border-right:1px solid var(--line);min-width:0}
+.db-browser aside select{display:none}
+.table-list{margin:12px 0;max-height:52dvh;overflow:auto;overscroll-behavior:contain}
+.table-name{display:flex;align-items:center;text-align:left;gap:9px;width:100%;font:inherit;color:var(--fg);background:none;border:0;border-radius:10px;cursor:pointer;padding:9px;overflow-wrap:anywhere}
+.table-name svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.5;flex:none}
+.table-name:hover{background:var(--bg)}
+.table-name[aria-pressed=true]{background:var(--soft);color:var(--accent);font-weight:600}
+.table-name:disabled{opacity:.65;cursor:default}
+.db-content{min-width:0}
+.db-content .switch{width:max-content}
+.db-content .inline mat-form-field{width:auto;max-width:100%;margin-left:auto}
+.db-content .data-grid,.db-content pre{max-height:44dvh}
+.maximized .table-list{max-height:68dvh}
+.maximized .data-grid,.maximized pre{max-height:calc(100dvh - 340px)}
+.db-backups .title{margin-bottom:14px}
+@media(max-width:780px){
+  .db-browser{display:block}
+  .db-browser aside{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px;padding:0;border:0;margin-bottom:18px}
+  .db-browser aside select{display:block;width:100%}
+  .table-list,.db-browser aside>small,.db-tool .resize{display:none}
+  .db-content .switch,.db-content .inline mat-form-field{width:100%}
+  .db-tool .db-content .data-grid{max-height:48dvh}
+}
+
+.containers th:nth-child(2){width:96px}
+.containers th:nth-child(3){width:84px}
+.containers th:nth-child(4){width:116px}
+.containers th:nth-child(5){width:21%}
+.containers th:last-child{width:176px}
+.containers td{font-size:14px}
+.port-list{font:13px/1.7 ui-monospace,monospace}
+.port-list span{display:block}
+.connections th:last-child{width:120px}
+.images th:nth-child(2){width:18%}
+.images th:last-child,.projects th:last-child{width:258px}
+.projects th:first-child{width:26%}
+.service{padding-block:5px;font-size:14px}
+.service span{margin-left:12px}
+.docker-create{flex-wrap:wrap;margin-bottom:16px}
+.docker-create .grow{flex:1 1 200px}
+.image-batch{flex-wrap:wrap}
+.image-pick mat-checkbox{flex:none}
+.container-detail .connection{grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;padding:20px}
+.container-detail .connection div:last-child{grid-column:1/-1}
+.container-detail .inline{flex-wrap:wrap}
+.docker-form h2,.docker-form small,.image-pick b{overflow-wrap:anywhere}
+.docker-form .inline{flex-wrap:wrap}
+.docker-form .port-fields,.docker-form .mount-fields{display:grid;gap:10px;align-items:center}
+.docker-form .port-fields{grid-template-columns:1.6fr 1fr 1fr 1fr auto}
+.docker-form .mount-fields{grid-template-columns:1fr 1.6fr 1.2fr auto auto}
+.docker-form details{padding-bottom:1px}
+.docker-form details[open] summary{margin-bottom:6px}
+.docker-form details:has(.ng-invalid) summary::after{content:" · 请检查配置";color:var(--danger);font-weight:400}
+.docker-form>.controls{margin-top:18px}
+@container inventory (max-width:595px){
+  .inventory .switch.docker-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:2px;border-radius:16px}
+  .inventory .switch.docker-tabs button[matButton]{font-size:13px}
+  .inventory .docker-summary{gap:10px 14px}
+  .inventory .docker-summary .filters{display:block;width:auto;margin-left:auto}
+  .inventory .docker-summary select{padding:7px}
+  .images .row-actions button[matButton],.projects .row-actions button[matButton]{padding-inline:4px;font-size:13px}
+}
+@media(max-width:760px){
+  .docker-form .port-fields,.docker-form .mount-fields{grid-template-columns:repeat(2,minmax(0,1fr));border-bottom:1px solid var(--line);padding-bottom:12px}
+  .docker-form .mount-fields mat-form-field,.docker-form .port-fields mat-form-field:first-child{grid-column:1/-1}
+  .container-detail .connection,.docker-form .pair{grid-template-columns:minmax(0,1fr);gap:0}
+  .container-detail .connection{gap:14px}
+}

@@ -21,6 +21,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/009_offsite_retries.sql"),
     include_str!("../migrations/010_native_databases.sql"),
     include_str!("../migrations/011_login_guard.sql"),
+    include_str!("../migrations/012_panel_settings.sql"),
 ];
 
 #[derive(Clone)]
@@ -115,6 +116,24 @@ pub fn audit(c: &Connection, user: &str, action: &str, target: &str, status: &st
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn three_day_default_preserves_existing_session_policy() {
+        for existing in [None, Some(60), Some(123)] {
+            let mut db=Connection::open_in_memory().unwrap();
+            db.execute_batch("PRAGMA foreign_keys=ON; PRAGMA trusted_schema=OFF;").unwrap();
+            if let Some(minutes)=existing {
+                migrate(&mut db, &MIGRATIONS[..11]).unwrap();
+                db.execute("UPDATE security_policy SET ttl_minutes=?,single_session=1", [minutes]).unwrap();
+            }
+            migrate(&mut db, MIGRATIONS).unwrap();
+            let row:(i64,bool)=db.query_row("SELECT ttl_minutes,single_session FROM security_policy", [], |r| Ok((r.get(0)?,r.get(1)?))).unwrap();
+            assert_eq!(row,(existing.unwrap_or(4320),existing.is_some()));
+            db.execute("UPDATE security_policy SET ttl_minutes=4320", []).unwrap();
+            assert!(db.execute("UPDATE security_policy SET ttl_minutes=4321", []).is_err());
+            assert!(db.execute("UPDATE security_policy SET ttl_minutes=4", []).is_err());
+        }
+    }
+
     #[test]
     fn native_upgrade_preserves_container_plans_and_retry_state() {
         let mut db = Connection::open_in_memory().unwrap();

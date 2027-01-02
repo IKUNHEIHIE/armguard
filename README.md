@@ -21,7 +21,7 @@ MintPanel 为个人开发者和自托管用户设计。Rust 后端内嵌 Angular
 )
 ```
 
-保存终端显示的**面板地址、用户名和初始密码**。首次访问前[核对证书指纹](backend-rust/GUIDE.md#首次登录)，并在云安全组中向自己的 IP 放行面板端口。管理员首次登录后，系统会删除初始密码明文，请及时在「设置 → 账户」修改密码。
+保存终端显示的**面板地址、用户名和初始密码**。首次访问前[核对证书指纹](backend-rust/GUIDE.md#首次登录)，并在云安全组中向自己的 IP 放行面板端口。管理员首次登录后，系统会删除初始密码明文，请及时在「设置 → 基础设置」修改密码。
 
 ## 一键升级
 
@@ -54,35 +54,28 @@ MintPanel v1.4.3 安装包自带插件 v1.5.1。进入「应用商店 → Xray �
 
 支持使用 systemd 的 Debian 13、Ubuntu 24.04 及更新版本。安装需要 curl、可信 CA 证书和 root 或 sudo 权限，脚本会校验安装器和安装包的 SHA-256。提供 ARM64、AMD64 和 ARMv7 构建，ARMv7 尚未完成真机验证。面板本身无需 Node.js 或 Docker。
 
-## MintPanel 1.4 界面预览
+## MintPanel 1.5 界面预览
 
-[浅色登录页](docs/screenshots/mint-login.png) · [深色登录页](docs/screenshots/mint-night.png) · [手机登录页](docs/screenshots/mint-mobile.png)
+以下截图使用演示数据。点击图片查看原图。
 
-![MintPanel 主机概览与首次使用引导（开发版演示数据）](docs/screenshots/mint-overview.png)
+![主机概览与资源趋势](docs/screenshots/mint-overview.png)
+
+| [网站与证书](docs/screenshots/mint-sites.png) | [Docker 管理](docs/screenshots/mint-docker.png) |
+| --- | --- |
+| ![网站列表与证书状态](docs/screenshots/mint-sites.png) | ![容器列表与资源快照](docs/screenshots/mint-docker.png) |
+| **应用商店** | **基础设置** |
+| ![按需安装基础应用](docs/screenshots/mint-store.png) | ![标签页名称、主题与账户](docs/screenshots/mint-settings.png) |
+
+[监控与告警](docs/screenshots/mint-monitor.png) · [数据库](docs/screenshots/mint-database.png) · [安全设置](docs/screenshots/mint-security.png) · [浅色登录页](docs/screenshots/mint-login.png) · [深色登录页](docs/screenshots/mint-night.png) · [手机登录页](docs/screenshots/mint-mobile.png)
 
 ## 功能一览
 
-<details>
-<summary>查看 v1.3.0 历史界面（原 ArmGuard）</summary>
-
-![ArmGuard 主机概览](docs/screenshots/overview.png)
-
-| [应用商店](backend-rust/GUIDE.md#基础应用设置) | [防火墙与 SSH](backend-rust/GUIDE.md#主机安全与系统工具) |
-| --- | --- |
-| ![四个按需安装的基础应用](docs/screenshots/store.png) | ![系统防火墙规则和转发](docs/screenshots/firewall.png) |
-| Nginx、MariaDB、PostgreSQL 和 Docker。优先推荐 APT 原生 MariaDB，SQLite 可直接使用。 | 管理端口、转发、SSH 账号与公钥，查看登录记录。面板登录策略独立配置。 |
-
-| [账户设置](backend-rust/GUIDE.md#账户与登录安全) | [Xray 管理](backend-rust/GUIDE.md#xray-管理) |
-| --- | --- |
-| ![账户信息、主题和密码](docs/screenshots/account.png) | ![Xray 节点管理](docs/screenshots/xray.png) |
-| 在「设置 → 账户」切换主题、修改个人密码。只读用户也能管理自己的账户。 | 管理插件可独立安装和更新。在「节点管理」配置节点，在「服务与内核」查看日志。 |
-
-</details>
-
+- **基础设置**　为每台服务器设置浏览器标签页名称。新装默认保持登录三天，升级保留原有会话有效期。可在「登录安全」调整到 5 至 4320 分钟。
+- **网站与证书**　预览 Nginx 配置差异，按历史版本回退。证书中心支持导入、复用、CSR、自签名、ZeroSSL 和托管证书续期检查。
 - **文件与网站**　从根目录浏览，支持分片续传、权限编辑、压缩和回收站。安装 Nginx 免填域名，使用 IP 访问面板也能安装。创建静态站点可自动生成首页，也能自定义反代地址和申请证书。
 - **终端与容器**　打开终端自动连接，支持多会话。可查看容器日志、调整配置并管理 Compose 项目。
 - **端口转发**　在「安全设置 → 系统防火墙」选择 IPv4 或 IPv6 入口，目标地址类型自动识别。支持 TCP 和 UDP，原有 IPv4 规则继续生效。
-- **监控与备份**　查看资源历史，从右上角铃铛处理告警。在「任务」跟踪升级和备份进度，断线后自动重连。支持备份重试、恢复到新目标和异地迁移。
+- **监控与备份**　在[概览与监控](backend-rust/GUIDE.md#主机概览与监控)中对照同一时刻的 CPU、内存、磁盘和网络数据，从右上角铃铛处理告警。在「任务」跟踪升级和备份进度，断线后自动重连。支持备份重试、恢复到新目标和异地迁移。
 - **低配置实测**　在限制为 448 MiB、0.8 核的 ARM64 隔离环境中，开发版主进程空闲 RSS 约 9.2 MiB。采样持续 60 秒，不含业务进程。[查看测量范围与历史结果](backend-rust/TESTING.md)
 
 ## 参与项目

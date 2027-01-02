@@ -9,6 +9,7 @@ import {MatSlideToggleChange,MatSlideToggleModule} from '@angular/material/slide
 import {DialogIcon,Dialogs,PanelDialog} from './dialogs'
 import {EmptyState} from './empty-state'
 
+import {Network} from './network'
 import {SshSettings} from './ssh-settings'
 interface PortRule{
   id:string;protocol:'tcp'|'udp'|'tcp/udp';ports:string;source:string
@@ -39,7 +40,7 @@ interface ForwardForm{
   imports:[
     FormsModule,DialogIcon,EmptyState,PanelDialog,
     MatButtonModule,MatCheckboxModule,MatFormFieldModule,MatInputModule,
-    SshSettings,Feedback,MatSlideToggleModule
+    Network,SshSettings,Feedback,MatSlideToggleModule
   ],
   templateUrl:'./host-security.html',
   styleUrl:'./host-security.scss'
@@ -48,7 +49,8 @@ export class HostSecurity implements OnInit{
   @Input({required:true}) api!:<T>(path:string,method?:string,body?:unknown)=>Promise<T>
   private dialogs=inject(Dialogs)
   @ViewChild(SshSettings) sshSettings?:SshSettings
-  get switchingDisabled(){return this.busy()||!!this.sshSettings?.busy()}
+  @ViewChild(Network) network?:Network
+  get switchingDisabled(){return this.busy()||!!this.network?.state.busy()||!!this.sshSettings?.busy()}
 
   private readonly state=new OperationState()
   readonly busy=this.state.busy
@@ -61,7 +63,7 @@ export class HostSecurity implements OnInit{
     return this.api<T>('/admin','POST',body)
   }
 
-  readonly section=signal<'firewall'|'ssh'>('firewall')
+  readonly section=signal<'firewall'|'network'|'ssh'>('firewall')
   readonly fwTab=signal<'rules'|'forwards'>('rules')
   // Firewall state
   readonly fw=signal<FirewallStatus|null>(null)
@@ -94,12 +96,17 @@ export class HostSecurity implements OnInit{
 
   ngOnInit(){void this.loadFirewall()}
 
-  switchSection(next:'firewall'|'ssh'){
+  switchSection(next:'firewall'|'network'|'ssh'){
     if(this.switchingDisabled || this.section()===next)return
     this.section.set(next)
     this.error.set('')
     this.notice.set('')
     if(next==='firewall')void this.loadFirewall()
+  }
+
+  selectTab(tab:'rules'|'forwards'){
+    if(tab!==this.fwTab())this.selectedRules.set([])
+    this.fwTab.set(tab)
   }
 
   // ---- Firewall actions ----

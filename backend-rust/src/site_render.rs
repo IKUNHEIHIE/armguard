@@ -2,10 +2,23 @@
 #[path = "proxy_target.rs"]
 mod proxy_target;
 use proxy_target::Target;
+#[path = "site_history.rs"]
+mod site_history;
+#[path = "site_options.rs"]
+mod site_options;
 #[path = "site_rules.rs"]
 mod site_rules;
 const WWW: &str = "/var/www/armguard-sites";
 impl Site {
+    fn set_rules(&mut self, mut rules: protocol::SiteRules) {
+        self.nginx = rules.nginx.take();
+        self.rules = Some(rules);
+    }
+    fn editable_rules(&self) -> Option<protocol::SiteRules> {
+        let mut rules = self.rules.clone()?;
+        rules.nginx = self.nginx.clone();
+        Some(rules)
+    }
     fn revision_content(&self) -> bool {
         !self.is_proxy() && self.root.is_none()
     }
@@ -26,7 +39,7 @@ fn content(site: &Site) -> String {
     }
 }
 
-fn body(site: &Site, proxy: Option<&str>) -> String {
+fn body(site: &Site, proxy: Option<&str>, tuning: Option<&str>) -> String {
     if !site.enabled {
         return "location / { return 404; }".into();
     }
@@ -38,6 +51,13 @@ fn body(site: &Site, proxy: Option<&str>) -> String {
             }
             _ => "",
         };
+        let extra = if tuning.is_some() && site.route.as_deref() == Some("socket") {
+            r#"proxy_set_header Connection "upgrade"; proxy_set_header Upgrade $http_upgrade;"#
+        } else {
+            extra
+        };
+        let defaults = "        proxy_connect_timeout 5s;";
+        let tuning = tuning.unwrap_or(defaults);
         let headers = if site.route.as_deref() == Some("socket") {
             ""
         } else {
@@ -52,7 +72,7 @@ fn body(site: &Site, proxy: Option<&str>) -> String {
         proxy_set_header X-Forwarded-Proto $scheme;
         {headers}
         {extra}
-        proxy_connect_timeout 5s;
+{tuning}
     }}"#
         )
     } else if let Some(root) = &site.root {
@@ -122,10 +142,13 @@ fn render(site: &Site) -> Result<String> {
         .map(site_rules::render)
         .transpose()?
         .unwrap_or_default();
+    let tuning = site_options::options(site)
+        .map(|options| site_options::proxy(options, site.route.as_deref() == Some("socket")))
+        .transpose()?;
     let route = if site.enabled {
-        format!("{extra}{}", body(site, proxy.as_deref()))
+        format!("{extra}{}", body(site, proxy.as_deref(), tuning.as_deref()))
     } else {
-        body(site, None)
+        body(site, None, None)
     };
     let plain = if site.tls && site.enabled && site.force_https {
         let host = if site.aliases.is_empty() {
@@ -163,12 +186,13 @@ server {{
     ssl_certificate_key /etc/letsencrypt/live/{name}/privkey.pem;
     ssl_protocols TLSv1.2 TLSv1.3;
     add_header X-Content-Type-Options nosniff always;
+    location ^~ /.well-known/acme-challenge/ {{ root {ACME}; }}
     {route}
 }}
 "#
         ));
     }
-    Ok(conf)
+    site_options::tune(site, conf)
 }
 
 fn for_listener(site: &crate::Site, conf: String) -> Result<String> {
@@ -176,6 +200,9 @@ fn for_listener(site: &crate::Site, conf: String) -> Result<String> {
     if site.tls {
         if let Some(routes) = current()? {
             routes.check(site)?;
+            if !conf.contains(DIRECT) || site_options::options(site).is_some_and(|o| o.http3) {
+                return Err(site_options::MUX);
+            }
             return Ok(conf.replace(DIRECT, LOCAL));
         }
     }

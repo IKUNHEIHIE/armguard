@@ -12,8 +12,8 @@ import {loadPage} from './plugin-page'
   template:`
     @if(available?.['xray']!==false&&!opened()){
       <h2>扩展插件</h2>
-      <mat-card appearance="outlined" class="dashboard-card store-tile">
-        <div class="row"><span class="mark" aria-hidden="true">X</span><h2>Xray 管理</h2></div>
+      <mat-card appearance="outlined" class="store-tile">
+        <div class="row"><span class="mark" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 5l14 14M5 19 19 5"/><circle cx="5" cy="5" r="2"/><circle cx="19" cy="5" r="2"/><circle cx="5" cy="19" r="2"/><circle cx="19" cy="19" r="2"/></svg></span><h2>Xray 管理</h2></div>
         <p>管理本机内核、节点和证书，分享节点链接。</p>
         <button matButton="outlined" [disabled]="loading()" (click)="open()">
           {{error()?'重新检测':disabled()?'安装插件':'打开 Xray 管理'}}
@@ -28,9 +28,11 @@ import {loadPage} from './plugin-page'
     :host{display:block}
     h2{font-size:17px;margin:0}
     .store-tile,.row{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
-    .store-tile{flex-direction:row;margin:12px 0;padding:20px}
-    .mark{display:grid;place-items:center;width:44px;height:44px;border-radius:15px;background:linear-gradient(135deg,#1769dd,#6354cc);color:white;font-weight:750;font-size:23px}
-    p{flex:1 1 210px;color:var(--muted);font-size:13px}
+    .store-tile{flex-direction:row;margin:14px 0;padding:18px 22px;border-radius:18px;background:var(--paper);border:1px solid var(--line);box-shadow:var(--elevation)}
+    .mark{display:grid;place-items:center;width:44px;height:44px;border-radius:15px;background:var(--bg);color:var(--violet)}
+    svg{width:25px;fill:var(--bg);stroke:currentColor;stroke-width:1.7}
+    .store-tile button{margin-left:auto}
+    p{margin:0;flex:1 1 210px;color:var(--muted);font-size:13px}
   `
 })
 export class Extensions{
