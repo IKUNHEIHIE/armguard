@@ -1,8 +1,10 @@
 # 1.5.0 发布验证
 
+[正式构建](https://github.com/IKUNHEIHIE/MintPanel/actions/runs/53302839261) · [正式版下载](https://github.com/IKUNHEIHIE/MintPanel/releases/tag/v1.5.0)
+
 - Ubuntu 24.04 AMD64（WSL）开发阶段通过 121 项 Rust 测试。隔离环境覆盖 Nginx 配置与证书管理，Certbot 使用替身，未向公共 CA 批量申请证书。
 - Chromium 验证登录恢复和会话撤销。界面使用演示数据检查桌面和手机布局，包含 320 像素窄屏。版本同步后通过 Angular 生产构建、脚本语法和版本一致性检查。
-- 标签工作流覆盖 ARM64、AMD64 安装和回退重试，迁移基线为 1.0.0、1.3.0 及 1.4.0 至 1.4.3。ARMv7 仅做交叉构建和包检查，无真机验证。
+- Ubuntu 24.04 ARM64、AMD64 通过安装、登录、回退及升级重试。升级迁移通过，基线为 1.0.0、1.3.0 及 1.4.0 至 1.4.3。ARMv7 仅做交叉构建和包检查，无真机验证。
 
 # Xray 管理插件 1.5.2 发布验证
 

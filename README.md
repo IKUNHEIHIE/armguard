@@ -4,7 +4,7 @@
 
 MintPanel 为个人开发者和自托管用户设计。Rust 后端内嵌 Angular Material 界面，装好就能管理文件、查看监控、打开终端。需要建站或运行应用时，再按需安装 Nginx、数据库和 Docker。
 
-**[v1.4.3 正式版](https://github.com/IKUNHEIHIE/MintPanel/releases/tag/v1.4.3)**　[端口转发](backend-rust/GUIDE.md#端口转发)现已支持 IPv6，以及 IPv4 与 IPv6 之间的双向转发。已有 ArmGuard 或 MintPanel 1.x 的用户可直接[一键升级](#一键升级)。
+**[v1.5.0 正式版](https://github.com/IKUNHEIHIE/MintPanel/releases/tag/v1.5.0)**　新版重排了主要管理页面，增加网络诊断、Nginx 配置回退、证书管理和登录状态恢复。ArmGuard 或 MintPanel 1.x 用户可直接[一键升级](#一键升级)。
 
 ## 一键安装
 
@@ -15,8 +15,8 @@ MintPanel 为个人开发者和自托管用户设计。Rust 后端内嵌 Angular
   d=$(mktemp -d) && f="$d/setup.sh" &&
   trap 'rm -f "$f"; rmdir "$d"' EXIT &&
   curl -qfsSL --proto '=https' --proto-redir '=https' --max-time 90 \
-    'https://github.com/IKUNHEIHIE/MintPanel/releases/download/v1.4.3/armguard-v1.4.3-setup.sh' -o "$f" &&
-  echo "3aadb90f3156379db2f9f969a8f6299bc3b96303ae94f492fcfc00b52eea58ef  $f" | sha256sum -c - &&
+    'https://github.com/IKUNHEIHIE/MintPanel/releases/download/v1.5.0/armguard-v1.5.0-setup.sh' -o "$f" &&
+  echo "3b5f8e035459d9a6f87967df742dc511bc03c534d6ba2d9feebdf5b921560099  $f" | sha256sum -c - &&
   bash "$f" install
 )
 ```
@@ -25,7 +25,7 @@ MintPanel 为个人开发者和自托管用户设计。Rust 后端内嵌 Angular
 
 ## 一键升级
 
-**使用 MintPanel v1.4.2**　先备份面板和业务数据，在「设置 → 版本更新 → 检查更新」选择「在线升级」，完成后重新加载面板。
+**使用 MintPanel v1.4.3**　先备份面板和业务数据，在「设置 → 版本更新 → 检查更新」选择「在线升级」，完成后重新加载面板。
 
 **在终端升级 ArmGuard 1.x 或 MintPanel 1.x**　先备份，再将下方代码块复制到服务器的 Bash 终端。预检通过后才会升级，期间面板会短暂重启。
 
@@ -33,8 +33,8 @@ MintPanel 为个人开发者和自托管用户设计。Rust 后端内嵌 Angular
 
 ```bash
 (
-  url='https://github.com/IKUNHEIHIE/MintPanel/releases/download/v1.4.3/armguard-v1.4.3-linux.tar.gz' &&
-  sha='4a5ab9f24214683fd82e2ae04bb2083f63ee563ab9eaf8eeadd72ec33ec85ade' &&
+  url='https://github.com/IKUNHEIHIE/MintPanel/releases/download/v1.5.0/armguard-v1.5.0-linux.tar.gz' &&
+  sha='3306bf105ccc295dd98e119b1266130426501d38f1143f738b5ab0d8381d5a98' &&
   sudo armguard check-update "$url" "$sha" &&
   sudo armguard update "$url" "$sha"
 )
@@ -44,7 +44,7 @@ MintPanel 为个人开发者和自托管用户设计。Rust 后端内嵌 Angular
 
 **[Xray 管理插件 v1.5.2](https://github.com/IKUNHEIHIE/MintPanel/releases/tag/xray-v1.5.2)**　新建 REALITY 节点时手填目标域名，点击「检测」即可从服务器检查证书、TLS 1.3 和 HTTP/2。[查看使用说明](backend-rust/GUIDE.md#节点与证书)
 
-MintPanel v1.4.3 安装包自带插件 v1.5.1。进入「应用商店 → Xray 管理 → 管理插件 → 检查插件更新」即可单独更新到 v1.5.2。页面会自动刷新，保留 Xray-core 和节点配置。
+MintPanel v1.5.0 自带 Xray 管理插件 v1.5.2 离线包。升级面板会保留已安装的插件版本。在「应用商店 → Xray 管理 → 管理插件 → 检查插件更新」可单独更新插件，保留 Xray-core 和节点配置。
 
 **常用命令**　`sudo mintpanel` 打开管理菜单，`sudo mintpanel info` 查看入口，`sudo mintpanel reset-password` 重置管理员密码。
 

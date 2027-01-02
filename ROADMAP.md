@@ -1,6 +1,6 @@
 # MintPanel 开发路线图
 
-当前稳定版为 **[MintPanel v1.4.3](https://github.com/IKUNHEIHIE/MintPanel/releases/tag/v1.4.3)**，独立插件为 **[Xray 管理插件 v1.5.2](https://github.com/IKUNHEIHIE/MintPanel/releases/tag/xray-v1.5.2)**。低配 ARM64 真机的 24 小时观测由维护者独立进行。已发布的变化见[变更记录](CHANGELOG.md)。
+当前稳定版为 **[MintPanel v1.5.0](https://github.com/IKUNHEIHIE/MintPanel/releases/tag/v1.5.0)**，独立插件为 **[Xray 管理插件 v1.5.2](https://github.com/IKUNHEIHIE/MintPanel/releases/tag/xray-v1.5.2)**。低配 ARM64 真机的 24 小时观测由维护者独立进行。已发布的变化见[变更记录](CHANGELOG.md)。
 
 ## Xray 管理插件 v1.5.2 · REALITY 目标检测
 
